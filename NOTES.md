@@ -6473,3 +6473,29 @@ orbital to the picture needs the same names on the atoms. The other views
 keep plain symbols unless the reader picks numbered ones — and only the
 reader's own pick carries over (`event.isTrusted`), so an orbital view
 setting the menu does not leave Structure numbered.
+
+## An orbital view keeps the reader's picks (2026-11-30)
+
+Asked for from ISSUES.md: pick an alkyl bromide's σ*(C–Br) and the two
+antiperiplanar σ(C–H), look at Structure, come back — the three should still
+be drawn. Each orbital view now remembers the reader's last pick
+(`mo-diagram.ts`), written where the reader changes it and nowhere else, so
+leaving a view, a view clearing the other's selection, and a new structure
+resetting the indices all leave it alone.
+
+**By name, not by place.** A bond turned (or a chair flipped, or a run
+optimised further) is a new structure, and its localized list is built
+afresh and sorted by ⟨φ|H|φ⟩ again — an orbital's index can change, its name
+cannot. So a localized pick is kept as names, a repeated one numbered in list
+order ("Br1(LP) 2"), and found again by name, the anchor first as it was.
+Two orbitals of one name (an atom's two lone pairs) can trade places after a
+turn; they are the same kind on the same atom. A ladder level keeps its
+number: the same drawing has the same electrons, so MO 7 is still HOMO−3.
+The memory holds only while the drawing — its atoms and bonds — is the same;
+another molecule starts from the HOMO, as before, and the same molecule
+sketched again gets its picks back.
+
+The pick waits for the structure's single point, as the HOMO did
+(`singlePointPending`, `onGfn2Orbitals`), so what comes back is the new
+structure's: checked on bromoethane turned to −60°, the same three orbitals
+returned with E(2) recomputed.
