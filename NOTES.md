@@ -6499,3 +6499,21 @@ The pick waits for the structure's single point, as the HOMO did
 (`singlePointPending`, `onGfn2Orbitals`), so what comes back is the new
 structure's: checked on bromoethane turned to −60°, the same three orbitals
 returned with E(2) recomputed.
+
+## The Thermo ledger folds to its totals (2026-11-30)
+
+Reported from ISSUES.md: on a smaller screen the vibrations could not be seen
+at all. Measured at 1366×768, the inspector scrolled, but the open ledger
+(eight rows, each three lines: the term and value, what it says, its bar)
+filled it, and the vibrations table began about 950 px down; projector mode
+makes that 1.4× worse. Folded to one line of totals — E, U, H, G, kcal/mol
+above E — the table starts at about 550 px, inside the window.
+
+The user's proposal, kept as proposed: E, U, H and G until opened. What the
+fold hides is the build-up (ZPE, E_thermal, pV, −TS) and its bars, which is
+the lesson, so it is one click away and stays open once opened. H − G is
+still TS at a glance. "Totals inline": the absolute hartrees, which had their
+own fold, are now beside U, H and G in the ledger, as E's already was. Each
+total sits over its value, not beside it: four across in the inspector's
+width overflowed by a few pixels at two-figure values, and a larger
+molecule's G runs to three.
