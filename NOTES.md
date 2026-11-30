@@ -6452,3 +6452,24 @@ OCC (the 0.9.6 tree): range-separated hybrids (ωB97X, ωB97M-V) and VV10 are
 in; ωB97X's damping parameters are in its DFT-D3(BJ) and D4 tables, the
 dispersion run by the command-line driver but not by the JS bindings. The
 2008 ωB97X-D (Chai–Head-Gordon's own dispersion) is not in OCC.
+
+## The "Atoms & bonds" box goes; the orbital views number their atoms (2026-11-30)
+
+Asked for from ISSUES.md. The box sat at the top of every view's inspector,
+and unticked it only took the molecule away; each view already set it, so it
+was a control nobody needed to touch. It is gone: the view alone decides
+(`display.showAtoms`, set by the view's preset, applied in the rebuild) —
+VSEPR leaves the atoms to its lobes, every other view draws them. The one
+case the box rescued by hand, a metal complex under VSEPR (no lobes on or
+toward the metal, so bare labels; see the [NiCl₄]²⁻ entry above), is now the
+rebuild's rule for any molecule with an element outside the valence model,
+sketched or loaded, rather than an example-loading special case in `main.ts`.
+A vibration stopping no longer restores the layer itself: it stops only at
+the end of a rebuild, which has already set it.
+
+The Localized and Delocalized views open with "Element + number" labels:
+their lists and the E(2) table name atoms C1, H7, and a reader matching an
+orbital to the picture needs the same names on the atoms. The other views
+keep plain symbols unless the reader picks numbered ones — and only the
+reader's own pick carries over (`event.isTrusted`), so an orbital view
+setting the menu does not leave Structure numbered.
