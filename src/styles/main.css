@@ -714,8 +714,9 @@ button, input, select, textarea { font-family: inherit; }
 }
 
 /* The Thermo view's readout (ui/thermo-readout.ts): a ledger building G from
-   E, the entropy by motion, the vibrations, and two folds. Numbers in the
-   mono face, right-aligned, like the orbital lists' energies. */
+   E (folded to its four totals), the entropy and heat capacity by motion, the
+   vibrations, and the model's fold. Numbers in the mono face, right-aligned,
+   like the orbital lists' energies. */
 .thermo-readout {
   display: flex;
   flex-direction: column;
@@ -737,6 +738,29 @@ button, input, select, textarea { font-family: inherit; }
   font-size: 11px;
 }
 .thermo-subhead:first-child { margin-top: 0; }
+
+/* Folded, the ledger is its four totals on one line; open, the totals are
+   in the rows themselves, so the line steps aside. */
+.ledger-fold > summary { cursor: pointer; }
+.ledger-fold > summary .thermo-subhead { margin: 0; }
+.ledger-fold[open] .ledger-totals { display: none; }
+.ledger-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+/* the term over its value: four across leave no room beside it, and a large
+   molecule's G runs to three figures */
+.ledger-total {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+}
 
 .ledger-row {
   display: grid;
@@ -843,19 +867,6 @@ button.ledger-row:hover { background: var(--hover); }
 }
 .thermo-fold { margin-top: 8px; }
 .thermo-fold p { margin: 4px 0 0; color: var(--text-muted); font-size: 11px; line-height: 1.4; }
-.thermo-fold dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 12px;
-  margin: 4px 0 0;
-}
-.thermo-fold dt { color: var(--text-muted); }
-.thermo-fold dd {
-  margin: 0;
-  text-align: right;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
 
 /* The structure's x, y, z, turning with the view (render/axis-legend.ts).
    On top of the corner buttons' column (#canvas-actions: three 36 px buttons,
