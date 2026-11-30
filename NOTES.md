@@ -6509,11 +6509,15 @@ filled it, and the vibrations table began about 950 px down; projector mode
 makes that 1.4× worse. Folded to one line of totals — E, U, H, G, kcal/mol
 above E — the table starts at about 550 px, inside the window.
 
-The user's proposal, kept as proposed: E, U, H and G until opened. What the
-fold hides is the build-up (ZPE, E_thermal, pV, −TS) and its bars, which is
-the lesson, so it is one click away and stays open once opened. H − G is
-still TS at a glance. "Totals inline": the absolute hartrees, which had their
-own fold, are now beside U, H and G in the ledger, as E's already was. Each
-total sits over its value, not beside it: four across in the inspector's
-width overflowed by a few pixels at two-figure values, and a larger
-molecule's G runs to three.
+First tried as the user proposed it: the ledger folded to E, U, H and G on
+one line until opened (`8b46ca1`). It fit, but at a glance it lost the
+build-up — G built from E piece by piece is the lesson. **The middle ground
+kept**: every row, one line high, drawn as a waterfall on one scale — each
+step (+ ZPE, + E_thermal, + pV, − TS) a bar floating where the last total
+left off, each total (U, H, G) a bar standing on E, so the running total
+grows down the column and TS visibly takes G back (below E for a small
+molecule: HF's G is −4.93). What each row says, and its relation or formula,
+are behind a click. The ledger is 165 px for 420 before; the vibrations
+table starts at about 690 px of 768, its head and first rows in sight.
+"Totals inline": the absolute hartrees, which had their own fold, now open
+with U, H and G as E's do, and that fold is gone.

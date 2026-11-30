@@ -231,8 +231,9 @@ Made with the user; the reasons are in NOTES.md under the date.
   day): a soft mode's entropy and heat capacity by Grimme's quasi-RRHO with
   xtb's **50 cm⁻¹** cut-off, and an imaginary mode above **−20 cm⁻¹** — a
   methyl rotor not quite settled — counted as real. The readout builds G from
-  E in kcal/mol, folded to its totals E, U, H and G until opened (2026-11-30,
-  so the vibrations fit a laptop's screen), the formulas behind a click; then
+  E in kcal/mol as a waterfall, one line a row (2026-11-30, so the
+  vibrations fit a laptop's screen), what each row is and its formula behind
+  a click; then
   where the entropy and the heat capacity C_p live, by motion (2026-11-10);
   the vibrations are a table of each mode's share of the ZPE and of TS and its
   C_p in units of R, the softest and stiffest few shown, the rest folded.
