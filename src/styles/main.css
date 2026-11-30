@@ -714,7 +714,7 @@ button, input, select, textarea { font-family: inherit; }
 }
 
 /* The Thermo view's readout (ui/thermo-readout.ts): a ledger building G from
-   E (folded to its four totals), the entropy and heat capacity by motion, the
+   E (a waterfall), the entropy and heat capacity by motion, the
    vibrations, and the model's fold. Numbers in the mono face, right-aligned,
    like the orbital lists' energies. */
 .thermo-readout {
@@ -739,72 +739,56 @@ button, input, select, textarea { font-family: inherit; }
 }
 .thermo-subhead:first-child { margin-top: 0; }
 
-/* Folded, the ledger is its four totals on one line; open, the totals are
-   in the rows themselves, so the line steps aside. */
-.ledger-fold > summary { cursor: pointer; }
-.ledger-fold > summary .thermo-subhead { margin: 0; }
-.ledger-fold[open] .ledger-totals { display: none; }
-.ledger-totals {
+/* One line a row, every row on one grid, so the bars share a scale and the
+   ledger reads as a waterfall: the steps float, the totals stand on E. */
+.ledger {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 6px;
+  grid-template-columns: 12px max-content minmax(0, 1fr) max-content;
+  column-gap: 6px;
 }
-/* the term over its value: four across leave no room beside it, and a large
-   molecule's G runs to three figures */
-.ledger-total {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  padding: 3px 4px;
-  border-radius: 4px;
-  background: var(--surface-sunken);
-}
-
 .ledger-row {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
-  align-items: baseline;
-  column-gap: 6px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
   width: 100%;
-  padding: 3px 0;
+  padding: 2px 0;
   border: none;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
+  cursor: pointer;
 }
-button.ledger-row { cursor: pointer; }
-button.ledger-row:hover { background: var(--hover); }
-.ledger-row.total { border-top: 1px solid var(--divider); padding-top: 4px; }
+.ledger-row:hover { background: var(--hover); }
+.ledger-row.total { border-top: 1px solid var(--divider); }
 .ledger-sign { color: var(--text-faint); font-family: var(--font-mono); }
 .ledger-term { color: var(--text); font-weight: 500; }
-.ledger-says { grid-column: 2 / 4; color: var(--text-muted); font-size: 11px; line-height: 1.35; }
+.ledger-row.total .ledger-term,
+.ledger-row.total .ledger-value { font-weight: 600; }
 .ledger-value {
   text-align: right;
   color: var(--text);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-.ledger-track { grid-column: 2 / 4; position: relative; height: 5px; margin-top: 3px; }
-.ledger-bar { position: absolute; top: 0; height: 5px; border-radius: 2px; background: var(--thermo-gain); }
+.ledger-track { position: relative; height: 7px; }
+.ledger-bar { position: absolute; top: 0; height: 7px; border-radius: 2px; background: var(--thermo-gain); }
 .ledger-bar.loss { background: var(--thermo-loss); }
-.ledger-relation,
+.ledger-bar.total { background: var(--text-faint); }
+.ledger-says { font-family: var(--font-sans); color: var(--text-2); }
 .ledger-formula {
-  grid-column: 2 / 4;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-.ledger-formula {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: 0 0 4px 20px;
+  margin: 0 0 4px 18px;
   padding: 5px 7px;
   border-radius: 6px;
   background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
   line-height: 1.45;
 }
 .ledger-formula.hidden { display: none; }
