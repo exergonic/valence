@@ -24,8 +24,9 @@
  * sets its picture by driving the existing controls (the same checkboxes and
  * menu entries a user would pick, their own handlers doing the rest), so there
  * is one code path per setting. The atoms and bonds have no control: the view
- * alone decides whether they are drawn. A new molecule under an orbital view
- * gets its own HOMO drawn.
+ * alone decides whether they are drawn. An orbital view comes back to what
+ * the reader last drew in it (mo-diagram.ts keeps it, by name, through a new
+ * structure of the same drawing); a new drawing gets its HOMO.
  */
 import type { SceneContext } from '../render';
 import type { MoPanel } from './mo-diagram';
@@ -145,7 +146,7 @@ export function setupModelViews(ctx: SceneContext, moPanel: MoPanel, thermoPanel
     } else {
       moPanel.setOnStage(true);
       moPanel.setView(preset.orbitals);
-      moPanel.selectHomo();
+      moPanel.selectRemembered();
     }
     for (const button of buttons) button.classList.toggle('active', button.dataset.model === view);
     ctx.rerender();
@@ -163,12 +164,12 @@ export function setupModelViews(ctx: SceneContext, moPanel: MoPanel, thermoPanel
   document.getElementById('inspector-collapse')!.addEventListener('click', () => setFolded(true));
   document.getElementById('inspector-rail')!.addEventListener('click', () => setFolded(false));
 
-  // A new molecule clears the drawn orbital; under an orbital view, draw the
-  // new molecule's HOMO in its place.
+  // A new structure clears the drawn orbital; under an orbital view, draw the
+  // reader's pick again if it is the same drawing, otherwise the HOMO.
   const sceneBuilt = ctx.onSceneBuilt;
   ctx.onSceneBuilt = () => {
     sceneBuilt();
-    if (active === 'localized' || active === 'delocalized') moPanel.selectHomo();
+    if (active === 'localized' || active === 'delocalized') moPanel.selectRemembered();
   };
 
   apply('structure');

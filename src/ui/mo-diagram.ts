@@ -22,7 +22,7 @@
  * are real; the filling would be a lie.
  */
 import type { SceneContext } from '../render';
-import { activeIsoValue, setActiveIsoValue, gfn2LadderOnScreen, localizedOnScreen, type LocalizedList } from '../render';
+import { activeIsoValue, setActiveIsoValue, gfn2LadderOnScreen, localizedOnScreen, singlePointPending, type LocalizedList } from '../render';
 import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
 import { MO_SURFACE_ISOVALUES, MO_SURFACE_PERCENTILES } from '../chem/extended-huckel/mo-surface';
 import type { Molecule } from '../mol-parser';
@@ -247,6 +247,9 @@ export interface MoPanel {
   setView(view: 'delocalized' | 'localized'): void;
   clearSelections(): void;
   selectHomo(): void;
+  /** Draw what the reader last picked in the view on stage, if it is still
+   *  there; otherwise its HOMO. */
+  selectRemembered(): void;
 }
 
 export function setupMoPanel(ctx: SceneContext): MoPanel {
@@ -268,8 +271,71 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
   const computedFold = document.getElementById('mo-computed') as HTMLDetailsElement;
   const showFolds = (notes: ViewNotes | null) => writeViewNotes(readingFold, computedFold, notes);
 
+  // The reader's last pick in each orbital view, kept while they look at
+  // another view: finding a donor and its acceptor again is tedious. It is
+  // kept by what the orbitals are, not where they sit, because a new
+  // structure of the same drawing (a bond turned, a chair flipped, a run
+  // optimised further) builds a new list, in which a localized orbital's
+  // place can change but its name, "C1-Br2 σ*", does not. A ladder level
+  // keeps its number. A new drawing starts again from the HOMO.
+  let rememberedLocalized: {
+    drawing: string; method: LocalizedList['method']; spin: LocalizedList['spin']; names: string[];
+  } | null = null;
+  let rememberedLevel: {
+    drawing: string; method: 'gfn2' | 'eh'; spin: 'alpha' | 'beta'; index: number;
+  } | null = null;
+
+  /** Note what the reader has drawn in the view on stage; called wherever
+   *  they change it, and only there. */
+  const rememberPick = () => {
+    const molecule = ctx.currentMolecule;
+    if (!molecule) return;
+    if (ctx.display.orbitalView === 'localized') {
+      const shown = localizedOnScreen(ctx);
+      if (!shown || shown === 'pending' || !shown.orbitals) return;
+      const names = orbitalNames(molecule, shown.orbitals);
+      rememberedLocalized = {
+        drawing: drawingOf(molecule), method: shown.method, spin: shown.spin,
+        names: ctx.display.localizedSelection.map((i) => names[i]),
+      };
+    } else {
+      const index = ctx.display.moIndex;
+      rememberedLevel = index === null ? null
+        : { drawing: drawingOf(molecule), method: ctx.display.moMethod, spin: ctx.display.moSpin, index };
+    }
+  };
+
+  /** Put the remembered pick back. True when it is drawn — or when it waits
+   *  on the single point, whose arrival (onGfn2Orbitals) comes back here. */
+  const restorePick = (): boolean => {
+    const molecule = ctx.currentMolecule;
+    if (!molecule) return false;
+    const drawing = drawingOf(molecule);
+    if (ctx.display.orbitalView === 'localized') {
+      const memory = rememberedLocalized;
+      if (!memory || memory.drawing !== drawing || memory.names.length === 0) return false;
+      const shown = localizedOnScreen(ctx);
+      if (shown === 'pending') return true;
+      if (!shown?.orbitals || shown.method !== memory.method || shown.spin !== memory.spin) return false;
+      const names = orbitalNames(molecule, shown.orbitals);
+      const picks = memory.names.map((name) => names.indexOf(name)).filter((i) => i >= 0);
+      if (picks.length === 0) return false;
+      ctx.display.localizedSelection = picks;
+      return true;
+    }
+    const memory = rememberedLevel;
+    if (!memory || memory.drawing !== drawing) return false;
+    if (memory.method !== ctx.display.moMethod || memory.spin !== ctx.display.moSpin) return false;
+    if (memory.method === 'gfn2' && singlePointPending(ctx)) return true;
+    const levels = memory.method === 'gfn2' ? gfn2LadderOnScreen(ctx)?.energies : ctx.ehResult?.energies;
+    if (!levels || memory.index >= levels.length) return false;
+    ctx.display.moIndex = memory.index;
+    return true;
+  };
+
   const select = (index: number | null) => {
     ctx.display.moIndex = ctx.display.moIndex === index ? null : index;
+    rememberPick();
     draw();
     ctx.rerender();
   };
@@ -282,6 +348,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     ctx.display.localizedSelection = selected.includes(index)
       ? selected.filter((i) => i !== index)
       : [...selected, index];
+    rememberPick();
     draw();
     ctx.rerender();
   };
@@ -293,6 +360,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     ctx.display.localizedSelection = members.every((i) => selected.includes(i))
       ? selected.filter((i) => !members.includes(i))
       : [...selected, ...members.filter((i) => !selected.includes(i))];
+    rememberPick();
     draw();
     ctx.rerender();
   };
@@ -311,6 +379,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
   clear?.addEventListener('click', () => {
     if (ctx.display.orbitalView === 'localized') {
       ctx.display.localizedSelection = [];
+      rememberPick();
       draw();
       ctx.rerender();
     } else {
@@ -389,6 +458,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       if (ctx.display.moMethod === method) return;
       ctx.display.moMethod = method;
       ctx.display.moIndex = null;
+      rememberPick();
       draw();
       ctx.rerender();
     });
@@ -413,6 +483,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       ctx.display.moSpin = spin;
       ctx.display.moIndex = null;
       ctx.display.localizedSelection = [];
+      rememberPick();
       draw();
       ctx.rerender();
     });
@@ -673,6 +744,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       node.addEventListener('click', () => {
         const pair = [Number(node.dataset.donor), Number(node.dataset.acceptor)];
         ctx.display.localizedSelection = node.classList.contains('drawn') ? [] : pair;
+        rememberPick();
         draw();
         ctx.rerender();
       });
@@ -986,17 +1058,27 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       draw();
       ctx.rerender();
     },
+    selectRemembered: () => {
+      ctx.display.moIndex = null;
+      ctx.display.localizedSelection = [];
+      if (!restorePick()) {
+        panelApi.selectHomo();
+        return;
+      }
+      draw();
+      ctx.rerender();
+    },
   };
 
   // The single point landed: its orbitals fill the GFN2 ladder and the
   // localized list, which were waiting on it. Under an orbital view with
-  // nothing drawn yet — the HOMO could not be picked from a list not yet
-  // there — draw it now, as a new molecule would.
+  // nothing drawn yet — the reader's pick or the HOMO could not be found in
+  // a list not yet there — draw it now.
   ctx.onGfn2Orbitals = () => {
     const onStage = !panel.classList.contains('off-stage');
     const nothingDrawn = ctx.display.moIndex === null && ctx.display.localizedSelection.length === 0;
     const waited = ctx.display.orbitalView === 'localized' || ctx.display.moMethod === 'gfn2';
-    if (onStage && nothingDrawn && waited) panelApi.selectHomo();
+    if (onStage && nothingDrawn && waited) panelApi.selectRemembered();
     else draw();
   };
 
@@ -1067,6 +1149,27 @@ function compositionText(basis: Array<{ label: string }>, coefficients: number[]
  * orbital is just `Deloc` — their table gives it no composition prefix. A
  * virtual that still lives on one atom reads `Cl4(virt)`.
  */
+/** Each orbital of a localized list by its name, a repeated name numbered
+ *  in list order ("O2(LP)", "O2(LP) 2") — how a pick is found again in a new
+ *  list of the same drawing. */
+function orbitalNames(molecule: Molecule, orbitals: LocalizedOrbital[]): string[] {
+  const seen = new Map<string, number>();
+  return orbitals.map((orbital) => {
+    const name = localizedType(molecule, orbital);
+    const count = (seen.get(name) ?? 0) + 1;
+    seen.set(name, count);
+    return count === 1 ? name : `${name} ${count}`;
+  });
+}
+
+/** The molecule as drawn: its atoms and bonds, not where they sit. A bond
+ *  turned or a chair flipped is the same drawing, and so is the same
+ *  molecule sketched again; another molecule is not. */
+function drawingOf(molecule: Molecule): string {
+  const bonds = molecule.bonds.map((b) => Math.min(b.atom1Index, b.atom2Index) + '-' + Math.max(b.atom1Index, b.atom2Index));
+  return molecule.atoms.map((a) => a.element).join(',') + '|' + bonds.sort().join(',');
+}
+
 export function localizedType(molecule: Molecule, orbital: LocalizedOrbital): string {
   const name = (atom: number) => `${molecule.atoms[atom].element}${atom + 1}`;
   const joined = (atoms: number[]) => atoms.map(name).join('-');

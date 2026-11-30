@@ -67,6 +67,12 @@ function gfn2ChargesFailed(ctx: SceneContext): boolean {
   return request !== null && request.molecule === ctx.currentMolecule && request.status === 'failed';
 }
 
+/** True while the structure on screen waits on its GFN2 single point — the
+ *  orbitals GFN2's ladder and the localized list are built from. */
+export function singlePointPending(ctx: SceneContext): boolean {
+  return !gfn2PropertiesOnScreen(ctx) && !gfn2ChargesFailed(ctx);
+}
+
 /** True when the Hartree–Fock single point could not be had for this molecule. */
 function hfFailed(ctx: SceneContext): boolean {
   return ctx.hfFailed !== null && ctx.hfFailed.molecule === ctx.currentMolecule;
@@ -295,9 +301,8 @@ export function gfn2LadderOnScreen(ctx: SceneContext): Gfn2Ladder | null {
 export function localizedOnScreen(ctx: SceneContext): LocalizedList | 'pending' | null {
   const molecule = ctx.currentMolecule;
   if (!molecule) return null;
-  const properties = gfn2PropertiesOnScreen(ctx);
-  if (!properties && !gfn2ChargesFailed(ctx)) return 'pending';
-  const ladder = properties ? gfn2LadderOnScreen(ctx) : null;
+  if (singlePointPending(ctx)) return 'pending';
+  const ladder = gfn2PropertiesOnScreen(ctx) ? gfn2LadderOnScreen(ctx) : null;
   const from = ladder ?? ctx.ehResult;
   if (!from) return null;
   // Every list built for this molecule is kept, not just the one on screen:
