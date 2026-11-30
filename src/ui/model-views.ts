@@ -10,9 +10,9 @@
  *                  the spin and Refine, the build's two switches
  *   VSEPR        — the hybrid orbitals and lone pairs alone, element labels
  *   Charge Model — the atoms, their partial charges, the ESP surface, the dipole
- *   Localized    — the atoms, element labels, the Pipek–Mezey orbital list
+ *   Localized    — the atoms, numbered labels (C1, H7), the orbital list
  *                  with its highest occupied orbital drawn
- *   Delocalized  — the atoms, element labels, the MO ladder (GFN2-xTB's by
+ *   Delocalized  — the atoms, numbered labels, the MO ladder (GFN2-xTB's by
  *                  default, extended Hückel's beside it)
  *                  with the HOMO drawn
  *   Thermo       — the atoms, the slowest vibration playing, and the
@@ -38,7 +38,8 @@ interface Preset {
   atoms: boolean;
   /** The VSEPR hybrid lobes and lone pairs */
   vseprOrbitals: boolean;
-  labels: 'atom' | 'charge';
+  /** 'atom-id' in the orbital views: their lists name the atoms C1, H7 */
+  labels: 'atom' | 'atom-id' | 'charge';
   esp: boolean;
   dipole: boolean;
   /** Which orbital list is on stage, if any */
@@ -64,12 +65,12 @@ const PRESETS: Record<ModelView, Preset> = {
     blurb: 'Where the electrons sit: partial charges, the potential they make, and the dipole.',
   },
   localized: {
-    atoms: true, vseprOrbitals: false, labels: 'atom', esp: false, dipole: false, orbitals: 'localized',
+    atoms: true, vseprOrbitals: false, labels: 'atom-id', esp: false, dipole: false, orbitals: 'localized',
     title: 'Localized orbitals',
     blurb: 'The calculated orbitals rearranged into bonds and lone pairs (Pipek–Mezey).',
   },
   delocalized: {
-    atoms: true, vseprOrbitals: false, labels: 'atom', esp: false, dipole: false, orbitals: 'delocalized',
+    atoms: true, vseprOrbitals: false, labels: 'atom-id', esp: false, dipole: false, orbitals: 'delocalized',
     title: 'Delocalized orbitals',
     blurb: 'The canonical molecular orbitals, GFN2-xTB’s or extended Hückel’s: each spread over the molecule.',
   },
@@ -102,11 +103,14 @@ export function setupModelViews(ctx: SceneContext, moPanel: MoPanel, thermoPanel
   const blurb = document.getElementById('inspector-blurb')!;
 
   let active: ModelView = 'structure';
-  // Numbered element labels are a reader's choice, not a view's: once picked,
-  // a view that shows element symbols shows them numbered, until plain
-  // symbols are picked again.
+  // The orbital views number their atoms, as their lists do. Elsewhere,
+  // numbered labels are a reader's choice: once picked, a view that shows
+  // element symbols shows them numbered, until plain symbols are picked
+  // again. Only the reader's own pick counts (a trusted event) — not an
+  // orbital view setting the menu itself.
   let numberedLabels = false;
   document.getElementById('ctrl-label-mode')?.addEventListener('change', (event) => {
+    if (!event.isTrusted) return;
     const mode = (event.target as HTMLSelectElement).value;
     if (mode === 'atom-id') numberedLabels = true;
     else if (mode === 'atom') numberedLabels = false;
