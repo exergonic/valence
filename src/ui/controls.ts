@@ -59,13 +59,6 @@ export function setupControls(ctx: SceneContext): { measure: MeasureTool } {
     }
   });
 
-  // Show Atoms & Bonds
-  const molToggle = document.querySelector<HTMLInputElement>('#ctrl-show-mol')!;
-  ctx.moleculeGroup.visible = molToggle.checked;
-  molToggle.addEventListener('change', () => {
-    ctx.moleculeGroup.visible = molToggle.checked;
-  });
-
   // Show Orbitals — the checkbox records the intent; visibility is resolved
   // in rebuildDisplay, because a selected MO takes the stage over the
   // VSEPR/hybrid lobes (two answers to the same question).

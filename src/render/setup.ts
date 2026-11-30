@@ -118,6 +118,10 @@ export interface DisplaySettings {
    *  picture: a filled orbital and the empty one it reaches into, each with
    *  its own phase colours. */
   localizedSelection: number[];
+  /** The atoms and bonds drawn — the view's choice, not a control: VSEPR
+   *  leaves them out, since its lobes trace the skeleton. A molecule with an
+   *  element outside the valence model shows them in any view (rebuild.ts). */
+  showAtoms: boolean;
   /** VSEPR/hybrid orbitals visible (the VSEPR view's checkbox). The MO
    *  picture takes precedence: an MO and the hybrid lobes are two different
    *  answers to the same question, so they never draw together. */
@@ -510,6 +514,7 @@ export function initScene(container: HTMLElement): SceneContext {
       localizeMethod: 'lewis',
       vibrationIndex: null,
       localizedSelection: [],
+      showAtoms: true,
       showOrbitals: true,
       showEsp: false,
       chargeModel: 'gfn2-esp',

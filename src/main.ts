@@ -24,7 +24,6 @@ import { setupAnnotations } from './ui/annotations';
 import { saveViewToFile, loadViewFromFile, buildShareLink, parseShareLink, applyViewState } from './ui/view-state';
 import { parseMolBlock, type Molecule } from './mol-parser';
 import { EXAMPLE_GROUPS, EXAMPLES } from './ui/examples';
-import { isVseprElement } from './chem/vsepr/assign-orbitals';
 import { preloadGfn2 } from './geometry/gfn2-refine';
 import { setupTheme } from './ui/theme';
 import { drawInSketcher, setupSketcherToolbar } from './ui/sketcher-toolbar';
@@ -105,18 +104,6 @@ function setupExamples(ctx: SceneContext) {
       // examples are loaded from disk, not PubChem: no record, no warnings;
       // the example's own note is the card's first
       showMoleculeHeader(ctx.currentMolecule, { source: 'example', name: ex.name, info: ex.note ? [ex.note, ...notes] : notes });
-    }
-
-    // The valence model has nothing to say about a metal centre, so a complex
-    // drawn from it has no orbital lobes to show — and the app's default hides
-    // the atom layer in favour of those lobes, which would leave an example
-    // like NiCl4(2-) opening to bare element labels. Show the molecule.
-    if (parsed.atoms.some((a) => !isVseprElement(a.element))) {
-      const toggle = document.getElementById('ctrl-show-mol') as HTMLInputElement | null;
-      if (toggle && !toggle.checked) {
-        toggle.checked = true;
-        toggle.dispatchEvent(new Event('change', { bubbles: true }));
-      }
     }
 
     // Reset to the placeholder so the dropdown never reads as the molecule's

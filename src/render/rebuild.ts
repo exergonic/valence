@@ -15,7 +15,7 @@ import { computeMoField, levelForFraction, marchMoField } from '../chem/extended
 import { renderMoIsosurface } from './mo-isosurface';
 import { applyAtomStyle } from './atom-styles';
 import { hsvToHex } from './color-schemes';
-import { assignOrbitals } from '../chem/vsepr/assign-orbitals';
+import { assignOrbitals, isVseprElement } from '../chem/vsepr/assign-orbitals';
 import {
   dipoleFromCharges, dipoleFromFullGfn2, DIPOLE_APPROXIMATE, DIPOLE_RESIDUAL_CHARGE, type DipoleResult,
 } from '../chem/charge-model/dipole';
@@ -618,6 +618,10 @@ function redrawScene(ctx: SceneContext) {
       ({ atom1Index: a, atom2Index: b, order: 1, stretched: true as const }));
     renderBonds(ctx.moleculeGroup, atoms, [...bonds, ...contacts], ctx.display, ctx.renderer);
   }
+  // The valence model draws no lobes on or toward a metal centre, so a view
+  // that leaves the atoms to the lobes (VSEPR) would show a complex as bare
+  // labels: the atoms stay.
+  ctx.moleculeGroup.visible = ctx.display.showAtoms || atoms.some((a) => !isVseprElement(a.element));
   renderHybridOrbitals(ctx.orbitalGroup, ctx.currentMolecule, ctx.display.orbitalPreset, scheme, ctx.atomOrbitals);
 
   // Pedagogical view presets

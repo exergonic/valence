@@ -55,8 +55,8 @@ function startVibration(ctx: SceneContext, mode: NormalMode): void {
     }
   });
 
-  // the atoms and bonds are the picture now, whatever the "Atoms & bonds"
-  // toggle says; nothing else follows them, so nothing else is shown
+  // the atoms and bonds are the picture now; nothing else follows them, so
+  // nothing else is shown
   ctx.moleculeGroup.visible = true;
   for (const group of [ctx.orbitalGroup, ctx.labelGroup, ctx.orbitalLabelGroup, ctx.piSystemGroup, ctx.dipoleGroup, ctx.espGroup, ctx.moGroup]) {
     group.visible = false;
@@ -81,14 +81,11 @@ function startVibration(ctx: SceneContext, mode: NormalMode): void {
   };
 }
 
-/** Stop the animation. The rebuild that follows puts every mesh and the
- *  orbital groups back; the atom layer belongs to its own toggle, so it goes
- *  back to what that says. */
+/** Stop the animation. It is stopped only from syncVibration, at the end of a
+ *  rebuild, which has already put every mesh and group back as the view
+ *  wants them — the atom layer included. */
 function stopVibration(ctx: SceneContext): void {
-  if (!ctx.frame.onFrame) return;
   ctx.frame.onFrame = null;
-  const toggle = document.getElementById('ctrl-show-mol') as HTMLInputElement | null;
-  if (toggle) ctx.moleculeGroup.visible = toggle.checked;
 }
 
 /**

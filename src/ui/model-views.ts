@@ -23,8 +23,9 @@
  * clearing the selection would leave the panel naming nothing. Choosing a view
  * sets its picture by driving the existing controls (the same checkboxes and
  * menu entries a user would pick, their own handlers doing the rest), so there
- * is one code path per setting. A new molecule under an orbital view gets its
- * own HOMO drawn.
+ * is one code path per setting. The atoms and bonds have no control: the view
+ * alone decides whether they are drawn. A new molecule under an orbital view
+ * gets its own HOMO drawn.
  */
 import type { SceneContext } from '../render';
 import type { MoPanel } from './mo-diagram';
@@ -33,7 +34,7 @@ import type { ThermoPanel } from './thermo-panel';
 export type ModelView = 'structure' | 'vsepr' | 'charge' | 'localized' | 'delocalized' | 'thermo';
 
 interface Preset {
-  /** Atoms & bonds */
+  /** The atoms and bonds drawn (no control: the view decides) */
   atoms: boolean;
   /** The VSEPR hybrid lobes and lone pairs */
   vseprOrbitals: boolean;
@@ -120,7 +121,7 @@ export function setupModelViews(ctx: SceneContext, moPanel: MoPanel, thermoPanel
     title.textContent = preset.title;
     railLabel.textContent = preset.title;
     blurb.textContent = preset.blurb;
-    setChecked('ctrl-show-mol', preset.atoms);
+    ctx.display.showAtoms = preset.atoms;
     setChecked('ctrl-show-orb', preset.vseprOrbitals);
     setSelected('ctrl-label-mode', preset.labels === 'atom' && numberedLabels ? 'atom-id' : preset.labels);
     setChecked('ctrl-show-esp', preset.esp);
