@@ -714,9 +714,8 @@ button, input, select, textarea { font-family: inherit; }
 }
 
 /* The Thermo view's readout (ui/thermo-readout.ts): a ledger building G from
-   E (a waterfall), the entropy and heat capacity by motion, the
-   vibrations, and the model's fold. Numbers in the mono face, right-aligned,
-   like the orbital lists' energies. */
+   E, the entropy by motion, the vibrations, and two folds. Numbers in the
+   mono face, right-aligned, like the orbital lists' energies. */
 .thermo-readout {
   display: flex;
   flex-direction: column;
@@ -739,56 +738,49 @@ button, input, select, textarea { font-family: inherit; }
 }
 .thermo-subhead:first-child { margin-top: 0; }
 
-/* One line a row, every row on one grid, so the bars share a scale and the
-   ledger reads as a waterfall: the steps float, the totals stand on E. */
-.ledger {
-  display: grid;
-  grid-template-columns: 12px max-content minmax(0, 1fr) max-content;
-  column-gap: 6px;
-}
 .ledger-row {
   display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 6px;
   width: 100%;
-  padding: 2px 0;
+  padding: 3px 0;
   border: none;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
 }
-.ledger-row:hover { background: var(--hover); }
-.ledger-row.total { border-top: 1px solid var(--divider); }
+button.ledger-row { cursor: pointer; }
+button.ledger-row:hover { background: var(--hover); }
+.ledger-row.total { border-top: 1px solid var(--divider); padding-top: 4px; }
 .ledger-sign { color: var(--text-faint); font-family: var(--font-mono); }
 .ledger-term { color: var(--text); font-weight: 500; }
-.ledger-row.total .ledger-term,
-.ledger-row.total .ledger-value { font-weight: 600; }
+.ledger-says { grid-column: 2 / 4; color: var(--text-muted); font-size: 11px; line-height: 1.35; }
 .ledger-value {
   text-align: right;
   color: var(--text);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-.ledger-track { position: relative; height: 7px; }
-.ledger-bar { position: absolute; top: 0; height: 7px; border-radius: 2px; background: var(--thermo-gain); }
+.ledger-track { grid-column: 2 / 4; position: relative; height: 5px; margin-top: 3px; }
+.ledger-bar { position: absolute; top: 0; height: 5px; border-radius: 2px; background: var(--thermo-gain); }
 .ledger-bar.loss { background: var(--thermo-loss); }
-.ledger-bar.total { background: var(--text-faint); }
-.ledger-says { font-family: var(--font-sans); color: var(--text-2); }
+.ledger-relation,
 .ledger-formula {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0 0 4px 18px;
-  padding: 5px 7px;
-  border-radius: 6px;
-  background: var(--surface-sunken);
+  grid-column: 2 / 4;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;
+}
+.ledger-formula {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 4px 20px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--surface-sunken);
   line-height: 1.45;
 }
 .ledger-formula.hidden { display: none; }
@@ -819,7 +811,8 @@ button, input, select, textarea { font-family: inherit; }
 .mode-row,
 .mode-sum {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr;
+  /* the first a little wider, so "Σ, 18 modes" stays one line */
+  grid-template-columns: 1.4fr 1fr 1fr 1fr;
   width: 100%;
   padding: 2px 4px;
   font-family: var(--font-mono);
@@ -851,6 +844,19 @@ button, input, select, textarea { font-family: inherit; }
 }
 .thermo-fold { margin-top: 8px; }
 .thermo-fold p { margin: 4px 0 0; color: var(--text-muted); font-size: 11px; line-height: 1.4; }
+.thermo-fold dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 4px 0 0;
+}
+.thermo-fold dt { color: var(--text-muted); }
+.thermo-fold dd {
+  margin: 0;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
 
 /* The structure's x, y, z, turning with the view (render/axis-legend.ts).
    On top of the corner buttons' column (#canvas-actions: three 36 px buttons,
@@ -1216,6 +1222,9 @@ button, input, select, textarea { font-family: inherit; }
 #inspector[data-view="localized"] .for-localized,
 #inspector[data-view="delocalized"] .for-delocalized,
 #inspector[data-view="thermo"] .for-thermo { display: flex; }
+/* Thermo plays a vibration, which hides the labels, and its readout needs
+   the height (2026-11-30): no Labels menu there */
+#inspector[data-view="thermo"] .labels-section { display: none; }
 
 /* the ESP colour key, negative to positive: its gradient is set from the
    surface's own colour function (controls.ts) */

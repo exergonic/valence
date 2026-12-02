@@ -3,26 +3,25 @@
  * numbers in three units was hard to parse, even for the teacher). Clean at
  * first sight, more the deeper one digs, rigorous all the way down:
  *
- *   - a ledger that builds G from E, every row in kcal/mol above E and one
- *     line high, drawn as a waterfall: each step a bar floating where the
- *     last total left off (+ ZPE, + the thermal energy, + pV, − TS), each
- *     total a bar from E (= U, = H, = G), so the build-up reads at a glance
- *     (2026-11-30: three lines a row filled a laptop's inspector and pushed
- *     the vibrations out of sight; folded to its totals, it lost the
- *     build-up). E is the ledger's zero (2026-11-05: absolute totals and
- *     "E + 67.13" were both tried live; one unit and one zero read best).
- *     A click on a row opens what it is — its absolute energy in hartrees,
- *     for E and the totals — and its relation or statistical-mechanics
- *     formula, kept out of sight so a general-chemistry class is not met
- *     with partition functions;
- *   - where the entropy lives: translation, rotation, vibration (and spin);
- *   - where the heat capacity lives, the same way (2026-11-10, the user's
- *     order in a lesson: the total, where it lives, then each vibration);
  *   - the vibrations, each with its share of the ZPE and of TS and its heat
  *     capacity in units of R — the stiff bonds hold the zero-point energy and
  *     are frozen (C ≈ 0), the soft motions hold the entropy and take up heat
  *     (C → R) — the softest and stiffest few shown, the rest folded away; a
- *     click plays one;
+ *     click plays one. First, since one is playing on screen (2026-11-30);
+ *   - a ledger that builds G from E, every row in kcal/mol above E, each step
+ *     a bar to scale: + ZPE, + the thermal energy, = U, + pV, = H, − TS, = G.
+ *     E is the ledger's zero, with GFN2's own energy in hartrees beside it in
+ *     plain sight, so the zero explains itself (2026-11-05: absolute totals
+ *     and "E + 67.13" were both tried live; one unit and one zero read best).
+ *     U, H and G carry theirs too, and ZPE its own size (2026-12-02): two
+ *     conformers compare by these, not by their G above E — each ledger has
+ *     its own zero, a trap the user fell into on a ring flip.
+ *     The "=" rows carry their defining relation; a click on a "+" or "−"
+ *     row opens its statistical-mechanics formula, kept out of sight so a
+ *     general-chemistry class is not met with partition functions;
+ *   - where the entropy lives: translation, rotation, vibration (and spin);
+ *   - where the heat capacity lives, the same way (2026-11-10, the user's
+ *     order in a lesson: the total, then where it lives);
  *   - folded away: the model.
  *
  * What is drawn is what thermochemistry.ts computed; the sums on screen are
@@ -36,9 +35,6 @@ const SOFTEST_SHOWN = 4;
 const STIFFEST_SHOWN = 3;
 
 const kcal = (eh: number) => (eh * KCAL_PER_HARTREE).toFixed(2);
-/** An absolute energy, as GFN2 gives it: hartrees, six places. */
-const hartrees = (eh: number) => `${eh.toFixed(6).replace('-', '−')} Eh`;
-
 const calPerK = (ehPerK: number) => (ehPerK * KCAL_PER_HARTREE * 1000).toFixed(2);
 
 interface LedgerRow {
@@ -47,11 +43,11 @@ interface LedgerRow {
   says: string;
   /** kcal/mol above E, formatted. */
   value: string;
-  /** The bar: from and to, kcal/mol above E; a step's floats, a total's
-   *  starts at E; absent on E itself. */
-  bar?: { from: number; to: number; loss?: boolean; total?: boolean };
-  /** The relation or the formula, behind a click with `says`. */
-  formula: string[];
+  /** The bar: from and to, kcal/mol above E; absent on a total. */
+  bar?: { from: number; to: number; loss?: boolean };
+  /** The relation an "=" row always shows, or the formula behind a click. */
+  relation?: string;
+  formula?: string[];
 }
 
 function ledgerRows(t: Thermochemistry, modeCount: number): LedgerRow[] {
@@ -66,18 +62,19 @@ function ledgerRows(t: Thermochemistry, modeCount: number): LedgerRow[] {
   const minus = (text: string) => text.replace('-', '−');
   const step = (kcalPerMol: number) => minus(kcalPerMol.toFixed(2));
   const rotation = t.linear ? 'RT (linear: two axes)' : '³⁄₂RT';
-  // a total runs from E, below it when TS takes G there
-  const total = (x: number) => ({ from: Math.min(0, x), to: Math.max(0, x), total: true });
   return [
     {
-      sign: '', term: 'E', says: `electronic energy, ${hartrees(t.energy)}: the zero of this ledger`,
+      sign: '', term: 'E', says: `electronic energy, ${minus(t.energy.toFixed(6))} Eh: the zero of this ledger`,
       value: step(0),
       formula: ['GFN2-xTB’s energy at this minimum: the atoms at rest at the bottom of the well.',
         'Semiempirical, and meaningful only in differences: with an isomer, a conformer. '
-          + 'Every row below is kcal/mol above it; add it back for an absolute energy.'],
+          + 'Every row below is kcal/mol above it, its absolute energy beside it.',
+        'Two conformers compare by their absolute energies: each ledger’s zero is its own E, '
+          + 'so their G above E are on different scales.'],
     },
     {
-      sign: '+', term: 'ZPE', says: 'zero-point energy: no vibration ever stops', value: step(zpe), bar: { from: 0, to: zpe },
+      sign: '+', term: 'ZPE', says: `zero-point energy, ${t.zeroPoint.toFixed(6)} Eh<br>no vibration ever stops`,
+      value: step(zpe), bar: { from: 0, to: zpe },
       formula: [`ZPE = Σ ½hcν̃, over the ${modeCount} vibrations — the ½hcν̃ column below`],
     },
     {
@@ -87,15 +84,12 @@ function ledgerRows(t: Thermochemistry, modeCount: number): LedgerRow[] {
       value: step(thermal), bar: { from: zpe, to: u },
       formula: ['translation  ³⁄₂RT', `rotation  ${rotation}`, 'vibration  Σ hcν̃ / (e<sup>hcν̃/kT</sup> − 1)'],
     },
-    {
-      sign: '=', term: 'U', says: `internal energy, ${hartrees(t.internalEnergy)}`, value: step(u),
-      bar: total(u), formula: ['U = E + ZPE + E<sub>thermal</sub>'],
-    },
+    { sign: '=', term: 'U', says: `internal energy, ${minus(t.internalEnergy.toFixed(6))} Eh`, value: step(u), relation: 'U = E + ZPE + E<sub>thermal</sub>' },
     {
       sign: '+', term: 'pV', says: 'making room against the atmosphere', value: step(h - u), bar: { from: u, to: h },
       formula: ['pV = nRT: RT for a mole of ideal gas'],
     },
-    { sign: '=', term: 'H', says: `enthalpy, ${hartrees(t.enthalpy)}`, value: step(h), bar: total(h), formula: ['H = U + pV'] },
+    { sign: '=', term: 'H', says: `enthalpy, ${minus(t.enthalpy.toFixed(6))} Eh`, value: step(h), relation: 'H = U + pV' },
     {
       sign: '−', term: 'TS', says: `${t.temperature} K × ${calPerK(t.entropy)} cal/(mol·K)`, value: step(h - g),
       bar: { from: g, to: h, loss: true },
@@ -111,26 +105,28 @@ function ledgerRows(t: Thermochemistry, modeCount: number): LedgerRow[] {
         'S<sub>spin</sub> = R ln(2S + 1)',
       ],
     },
-    { sign: '=', term: 'G', says: `free energy, ${hartrees(t.freeEnergy)}`, value: step(g), bar: total(g), formula: ['G = H − TS'] },
+    { sign: '=', term: 'G', says: `free energy, ${minus(t.freeEnergy.toFixed(6))} Eh`, value: step(g), relation: 'G = H − TS' },
   ];
 }
 
-/** The ledger: a waterfall, one line a row, each opening on a click. */
 function ledgerHtml(t: Thermochemistry, modeCount: number): string {
   const rows = ledgerRows(t, modeCount);
-  // One scale for every row, from E (or from G, when TS takes it below E) to the top.
+  // The track runs from E (or from G, when TS takes it below E) to the top.
   const low = Math.min(0, ...rows.map((r) => r.bar?.from ?? 0));
   const span = Math.max(...rows.map((r) => r.bar?.to ?? 0)) - low || 1e-9;
   return rows.map((row, i) => {
     const bar = row.bar
-      ? `<span class="ledger-bar${row.bar.loss ? ' loss' : ''}${row.bar.total ? ' total' : ''}" `
-        + `style="left:${((row.bar.from - low) / span) * 100}%;width:${Math.max(0.5, ((row.bar.to - row.bar.from) / span) * 100)}%"></span>`
+      ? `<span class="ledger-track"><span class="ledger-bar${row.bar.loss ? ' loss' : ''}" style="left:${((row.bar.from - low) / span) * 100}%;`
+        + `width:${Math.max(0.5, ((row.bar.to - row.bar.from) / span) * 100)}%"></span></span>`
       : '';
-    const details = [`<span class="ledger-says">${row.says}</span>`, ...row.formula.map((line) => `<span>${line}</span>`)].join('');
-    return `<button class="ledger-row${row.sign === '=' ? ' total' : ''}" data-formula="${i}" aria-expanded="false" title="${row.says.replace(/<[^>]+>/g, '')}">`
-      + `<span class="ledger-sign">${row.sign}</span><span class="ledger-term">${row.term}</span>`
-      + `<span class="ledger-track">${bar}</span><span class="ledger-value">${row.value}</span></button>`
-      + `<div class="ledger-formula hidden" data-formula-of="${i}">${details}</div>`;
+    const head = `<span class="ledger-sign">${row.sign}</span><span class="ledger-term">${row.term}</span>`
+      + `<span class="ledger-value">${row.value}</span><span class="ledger-says">${row.says}</span>${bar}`;
+    if (row.relation) {
+      return `<div class="ledger-row total">${head}<span class="ledger-relation">${row.relation}</span></div>`;
+    }
+    const formula = (row.formula ?? []).map((line) => `<span>${line}</span>`).join('');
+    return `<button class="ledger-row" data-formula="${i}" aria-expanded="false">${head}</button>`
+      + `<div class="ledger-formula hidden" data-formula-of="${i}">${formula}</div>`;
   }).join('');
 }
 
@@ -192,8 +188,7 @@ function modesHtml(t: Thermochemistry): string {
     : modes.map(row).join('');
   const sum = `<div class="mode-sum"><span>Σ, ${modes.length} modes</span><span>${kcal(t.zeroPoint)}</span>`
     + `<span>${kcal(t.temperature * t.entropyParts.vibrational)}</span><span>${inR(t.heatCapacityParts.vibrational)}</span></div>`;
-  return '<div class="thermo-subhead">Vibrations · ½hcν̃ and TS in kcal/mol; C<sub>p</sub> in units of R, '
-    + '0 frozen to 1 classical · click one to play it, hover the molecule for more</div>'
+  return '<div class="thermo-subhead">Vibrations · kcal/mol; C<sub>p</sub>/R, 0 frozen to 1 classical · click one to play it</div>'
     + `${head}${body}${sum}`;
 }
 
@@ -217,9 +212,12 @@ function foldedHtml(t: Thermochemistry): string {
  *  with a mode's index (into the structure's normal modes) when its row is
  *  clicked. */
 export function drawThermoReadout(el: HTMLElement, t: Thermochemistry, onPlay: (index: number) => void): void {
-  el.innerHTML = '<div class="thermo-subhead">Building G from E · kcal/mol above E · click a row for more</div>'
+  // The vibrations first: they are what is playing on screen, and the ledger
+  // below builds from them (2026-11-30, so both fit a laptop's screen).
+  el.innerHTML = modesHtml(t)
+    + `<div class="thermo-subhead">Building G from E · kcal/mol above E · click a step for its formula</div>`
     + `<div class="ledger">${ledgerHtml(t, t.modes.length)}</div>`
-    + entropyHtml(t) + heatCapacityHtml(t) + modesHtml(t) + foldedHtml(t);
+    + entropyHtml(t) + heatCapacityHtml(t) + foldedHtml(t);
   el.querySelectorAll<HTMLButtonElement>('.ledger-row[data-formula]').forEach((row) => {
     row.addEventListener('click', () => {
       const formula = el.querySelector(`[data-formula-of="${row.dataset.formula}"]`);

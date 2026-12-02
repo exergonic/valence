@@ -78,7 +78,7 @@ const PRESETS: Record<ModelView, Preset> = {
   thermo: {
     atoms: true, vseprOrbitals: false, labels: 'atom', esp: false, dipole: false, orbitals: 'none',
     title: 'Thermochemistry',
-    blurb: 'The molecule never stands still: its vibrations, and the energy, enthalpy, entropy and free energy they give at 298 K.',
+    blurb: 'The molecule never stands still.',
   },
 };
 
