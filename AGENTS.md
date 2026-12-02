@@ -138,7 +138,11 @@ Made with the user; the reasons are in NOTES.md under the date.
   belong to the **anchor**, the first orbital
   drawn; removing it hands the anchor on. A Donations entry draws its pair
   and the list marks that donation alone (2026-12-02), until a click in the
-  list hands the cues back to the anchor.
+  list hands the cues back to the anchor. An atom's several lone pairs are
+  named by kind (2026-12-02): LPσ, s-rich, and LPπ, pure p, a halogen's
+  second LPπ′ — only when the split is clean (one σ at **25 %** s or more,
+  the rest at **5 %** or less), plain LP otherwise; Pipek–Mezey's keep
+  their own classes.
 - **The Donations table** (2026-12-02): its columns sort; a click on an atom
   in the picture, through any orbital drawn, narrows it to the donations
   that atom takes part in, and a shift-click to those involving both —

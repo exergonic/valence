@@ -6607,3 +6607,52 @@ had the axial C–H σ (2.9 each).
 
 On screen two lone pairs of one atom still read alike, "S1(LP)" twice,
 as they do in the orbital list.
+
+## Lone pairs named σ and π (2026-12-02)
+
+Two lone pairs of one atom both read "S1(LP)" in the Lewis-structure list
+and the Donations table; the copy numbered them ("S1(LP) 2"), and the user
+found a number confusing beside atom numbers and energies. Decided with the
+user: name them by kind, as NBO's literature does, n(σ) and n(π) — one
+s-rich lone pair pointing away from the bonds, the rest pure p across them —
+and use a prime for a halogen's second π, which is equivalent by symmetry
+(CH₃Br) or differs only by a plane (bromoethane), so has no name of its own.
+Gen-chem students reading a localized-orbital list are not far from the
+idea; it may be a teaching moment.
+
+The s character first, before trusting a cut-off: each lone pair's s share
+on its atom (shell populations), GFN2-xTB Lewis-structure orbitals, at the
+local pipeline's minima.
+
+| molecule | atom | σ, % s | π, % s |
+|---|---|---|---|
+| water | O | 57.2 | 0.5 |
+| methanol | O | 57.4 | 0.0 |
+| dimethyl ether | O | 57.1 | 0.0 |
+| formaldehyde | O | 67.1 | 0.0 |
+| acetone | O | 68.4 | 0.0 |
+| acetic acid | O (C=O) | 68.3 | 0.0 |
+| acetic acid | O (OH) | 52.7 | 0.0 |
+| H₂S | S | 82.4 | 0.0 |
+| methanethiol | S | 83.9 | 0.0 |
+| dimethyl sulfide | S | 85.4 | 0.0 |
+| cyclohexanethiol | S | 81.4 | 0.4 |
+| HF | F | 63.9 | 0.0, 0.0 |
+| CH₃F | F | 68.1 | 0.0, 0.0 |
+| HCl | Cl | 93.7 | 0.0, 0.0 |
+| CH₃Cl | Cl | 94.6 | 0.0, 0.0 |
+| bromoethane | Br | 91.5 | 0.5, 0.0 |
+| CH₃I | I | 93.2 | 0.0, 0.0 |
+
+Nothing between 0.5 % and 52.7 %, so the gates (σ at 25 % or more, π at 5 %
+or less, exactly one σ) are far from every case; an atom whose split is not
+clean keeps plain LP. The σ lies 70–370 kcal/mol below the π, the deeper
+the heavier the atom (its s), and the π is the donor: in cyclohexanethiol,
+S1(LPπ) → C2–C3 σ* 2.1 kcal/mol where S1(LPσ) gives 0.2; methanethiol's π
+gives more than twice the σ's strongest (tests/lewis-orbitals.test.ts).
+
+Pipek–Mezey's lone pairs are not named so: they mix the two kinds into
+equivalent hybrids, and keep avo_ibo's LP and LP-s classes.
+
+Changing the names means a pick remembered under "S1(LP)" is not found
+the first time the view comes back; the HOMO stands in, once.
