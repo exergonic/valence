@@ -869,14 +869,19 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
   // frontier is brought into view once, when a ladder first appears; after
   // that the list keeps the reader's scroll.
   let framed: { result: unknown; view: string } | null = null;
+  // The localized list it was last drawn from, the same way.
+  let localizedFramed: LocalizedList | null = null;
 
   function draw(): void {
     const view = ctx.display.orbitalView;
     const gfn2 = view === 'delocalized' && ctx.display.moMethod === 'gfn2';
+    // Both scrolls are read before anything is emptied: reading one forces a
+    // layout, and an emptied list laid out loses its own (reported
+    // 2026-12-02: the Lewis list jumped to the top on every click).
     const scrolled = list.scrollTop;
-    list.innerHTML = '';
     const entries = e2Panel?.querySelector('.e2-list');
     if (entries && e2Scroll) e2Scroll.top = entries.scrollTop;
+    list.innerHTML = '';
     if (e2Panel) {
       e2Panel.innerHTML = '';
       e2Panel.classList.add('hidden');
@@ -910,6 +915,11 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     if (view === 'localized') {
       framed = null;
       drawLocalized();
+      // a redraw of the same list keeps the reader's place in it
+      const shown = localizedOnScreen(ctx);
+      const drawnFrom = shown && shown !== 'pending' ? shown : null;
+      if (drawnFrom && drawnFrom === localizedFramed) list.scrollTop = scrolled;
+      localizedFramed = drawnFrom;
       syncMethodRows(view); // again: the spin row needs the list, just built
       return;
     }
