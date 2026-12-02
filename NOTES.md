@@ -6548,3 +6548,25 @@ elsewhere:
 At 1366×768 with bromoethane the readout begins about 115 px down, the
 vibrations end at about 385 px, and the ledger runs E through H in the
 window, TS and G a short scroll below.
+
+## The Donations table keeps its scroll, and marks its pair alone (2026-12-02)
+
+Reported from ISSUES.md, while comparing the thiol's E(2) in axial and
+equatorial cyclohexanethiol (all within about 0.4 kcal/mol of each other,
+within E(2)'s noise; the table made it painful to find):
+
+- every click rebuilt the table, which jumped back to the top. Its scroll is
+  now read at the redraw and put back while it is the same molecule's table;
+- an entry drew its donor as the anchor, and the list then cued all of the
+  donor's donations and couplings, not just the pair's. Those read as the
+  pair's own: the S lone pair donates into a C–H σ*, and that σ*'s other
+  donors, the neighbouring C–H σ, looked like they interacted with the thiol
+  too. They were second-order to it, and nearly misread. An entry's pair is
+  now marked alone, its E(2) on the acceptor; the first click in the list
+  (dropping either orbital, or adding one) hands the cues back to the anchor
+  as before.
+
+Checked on cyclohexanethiol (PubChem's conformer): an entry scrolled ~970 px
+down stays in sight when clicked, and the list cues one acceptor and no
+couplings; dropping the acceptor brings back the anchor's three donations and
+eleven couplings.

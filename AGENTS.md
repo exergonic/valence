@@ -136,7 +136,9 @@ Made with the user; the reasons are in NOTES.md under the date.
   two-centre bonds, anything else refused with the reason, and Pipek–Mezey
   stands in, the switch showing which method is on screen. The list's cues
   belong to the **anchor**, the first orbital
-  drawn; removing it hands the anchor on.
+  drawn; removing it hands the anchor on. A Donations entry draws its pair
+  and the list marks that donation alone (2026-12-02), until a click in the
+  list hands the cues back to the anchor.
 - **Metals in the VSEPR picture** (2026-10-20, 2026-10-21): a drawn bond to an
   alkali metal is ionic — no electron domain, the metal's electron to the
   atom it touches (NaOH's O is hydroxide), and the Lewis structure takes it
