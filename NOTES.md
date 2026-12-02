@@ -6521,3 +6521,30 @@ are behind a click. The ledger is 165 px for 420 before; the vibrations
 table starts at about 690 px of 768, its head and first rows in sight.
 "Totals inline": the absolute hartrees, which had their own fold, now open
 with U, H and G as E's do, and that fold is gone.
+
+## The Thermo ledger, whole again; the vibrations first (2026-12-02)
+
+The waterfall above was tried for a few days and given up, with three more
+layouts tried side by side in the app (the totals only, with the steps behind
+one line; the totals with each gap naming its steps; the readout in tabs).
+The user's verdict: the full ledger, every term laid out with what it is,
+makes too good a first impression on a student meeting thermochemistry to
+fold any of it, and something a short scroll away beats something behind a
+click. So the 2026-11-05 ledger is back as it was, and the room is found
+elsewhere:
+
+- the vibrations table comes first, since a vibration is playing on screen;
+  it is always in sight now;
+- the Labels menu is hidden in Thermo (a playing vibration hides the labels
+  anyway), and the blurb is "The molecule never stands still.";
+- the vibrations heading is one line shorter, and the table's first column
+  a little wider, so "Σ, 18 modes" stays on one line;
+- the "Totals, in hartrees" fold is gone: U, H and G carry their absolute
+  energies beside what they are, as E always did, and ZPE its own size in
+  hartrees. The user compared two ring-flip chairs by their G above E,
+  which sit on two different zeros; the absolute G, in plain sight, is what
+  compares, and E's formula now says so.
+
+At 1366×768 with bromoethane the readout begins about 115 px down, the
+vibrations end at about 385 px, and the ledger runs E through H in the
+window, TS and G a short scroll below.
