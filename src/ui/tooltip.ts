@@ -25,7 +25,7 @@ import { ATOM_LAYER, type OrbitalTag, type SceneContext } from '../render';
 import { shellPopulations } from '../chem/localized-orbitals/mulliken-populations';
 import { kineticEnergyShares, type NormalMode } from '../chem/gfn2-xtb/normal-modes';
 import { GAS_CONSTANT_HARTREE_PER_K } from '../chem/gfn2-xtb/thermochemistry';
-import { localizedType } from './mo-diagram';
+import { localizedType, orbitalNameHtml } from './mo-diagram';
 import { ENERGY_UNIT, KCAL_PER_EV, formatEnergy } from './units';
 
 const KCAL_PER_HARTREE = 627.5094740631;
@@ -190,7 +190,7 @@ function orbitalLines(ctx: SceneContext, tag: OrbitalTag, at: THREE.Vector3, pha
   if (tag.kind === 'localized') {
     const orbital = tag.list.orbitals![tag.index];
     const lines = [
-      localizedType(molecule, orbital),
+      orbitalNameHtml(localizedType(molecule, orbital)),
       `on ${atomName(ctx, atom)}: ${hybrid(shells[atom])} · ${share} of it`,
     ];
     const donation = donationLine(ctx, tag);
@@ -217,7 +217,8 @@ function donationLine(ctx: SceneContext, tag: Extract<OrbitalTag, { kind: 'local
   if (kcal < 0.05) return null;
   const molecule = ctx.currentMolecule!;
   const [donor, acceptor] = orbitals[anchor].occupied ? [anchor, tag.index] : [tag.index, anchor];
-  return `E(2) ${localizedType(molecule, orbitals[donor])} → ${localizedType(molecule, orbitals[acceptor])}: `
+  return `E(2) ${orbitalNameHtml(localizedType(molecule, orbitals[donor]))} → `
+    + `${orbitalNameHtml(localizedType(molecule, orbitals[acceptor]))}: `
     + `${kcal.toFixed(1)} kcal/mol`;
 }
 

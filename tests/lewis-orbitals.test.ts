@@ -229,3 +229,32 @@ describe('an alkali metal: the drawn Na–O bond is ionic (2026-10-21)', () => {
     expect('refusal' in result && result.refusal).toMatch(/one electron/);
   });
 });
+
+describe('an atom’s lone pairs are named by kind: σ, s-rich, and π, pure p', () => {
+  const kinds = (set: LewisOrbitals, molecule: Molecule, element: string) => set.orbitals
+    .filter((o) => o.character === 'lone pair' && molecule.atoms[o.atoms[0]].element === element)
+    .sort((a, b) => a.energy - b.energy)
+    .map((o) => o.lonePairKind);
+
+  it('water: n(σ) below n(π)', async () => {
+    const molecule = await optimisedExample('Water');
+    expect(kinds(await lewis(molecule), molecule, 'O')).toEqual(['σ', 'π']);
+  });
+
+  it('bromoethane: one σ and two π, the higher primed', async () => {
+    const molecule = await fromSketch(['C', 'C', 'Br'], [[0, 1, 1], [1, 2, 1]]);
+    expect(kinds(await lewis(molecule), molecule, 'Br')).toEqual(['σ', 'π', 'π′']);
+  });
+
+  it('ammonia: one lone pair, no kind to name', async () => {
+    const molecule = await optimisedExample('Ammonia');
+    expect(kinds(await lewis(molecule), molecule, 'N')).toEqual([undefined]);
+  });
+
+  it('methanethiol: the π lone pair is the one that donates', async () => {
+    const molecule = await fromSketch(['C', 'S'], [[0, 1, 1]]);
+    const set = await lewis(molecule);
+    const pair = (kind: string) => set.orbitals.findIndex((o) => o.lonePairKind === kind);
+    expect(strongestFrom(set, pair('π')).kcal).toBeGreaterThan(2 * strongestFrom(set, pair('σ')).kcal);
+  });
+});

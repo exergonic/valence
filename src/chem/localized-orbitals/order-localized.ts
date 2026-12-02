@@ -90,6 +90,10 @@ export interface LocalizedOrbital {
    *  Pipek–Mezey orbital spans the occupied or the empty space exactly, so
    *  it has none to report. */
   occupancy?: number;
+  /** A Lewis-structure lone pair's kind, on an atom with more than one:
+   *  σ, s-rich, or π, pure p (NBO's n(σ) and n(π)); a halogen's second π is
+   *  π′ (lewis-orbitals.ts, kindsOfLonePairs). */
+  lonePairKind?: 'σ' | 'π' | 'π′';
 }
 
 /**

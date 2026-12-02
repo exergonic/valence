@@ -651,7 +651,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       // Delocalized ladder prints an MO's in; the section header names the unit
       return `<button class="${classes}" data-index="${index}"${cue}>`
         + dot
-        + `<span class="orb-type">${localizedType(molecule, orbital)}</span>`
+        + `<span class="orb-type">${orbitalNameHtml(localizedType(molecule, orbital))}</span>`
         + (gives ? `<span class="orb-e2">${formatEnergy(e2)}</span>` : '')
         + `<span class="orb-energy">${formatEnergy(orbital.energy)}</span>`
         + '</button>';
@@ -781,7 +781,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
         return `<button class="e2-entry${drawn ? ' drawn' : ''}${faint ? ' faint' : ''}" data-donor="${donor}" `
           + `data-acceptor="${acceptor}" title="${drawn ? 'Clear the picture' : `Draw ${name(donor)} and ${name(acceptor)} together`}`
           + `${faint ? ' (under NBO’s 0.5 kcal/mol threshold)' : ''}">`
-          + `<span class="e2-donor">${name(donor)}</span><span class="e2-acceptor">→ ${name(acceptor)}</span>`
+          + `<span class="e2-donor">${orbitalNameHtml(name(donor))}</span>`
+          + `<span class="e2-acceptor">→ ${orbitalNameHtml(name(acceptor))}</span>`
           + `<span class="e2-value">${formatEnergy(e2)}</span></button>`;
       }).join('')
       + '</div></details>';
@@ -1295,6 +1296,13 @@ function drawingOf(molecule: Molecule): string {
   return molecule.atoms.map((a) => a.element).join(',') + '|' + bonds.sort().join(',');
 }
 
+/** An orbital's name for HTML: a lone pair's kind as a subscript,
+ *  S1(LP<sub>π</sub>). The plain name serves text: a tooltip's title, the
+ *  readout, the copy. */
+export function orbitalNameHtml(name: string): string {
+  return name.replace(/\(LP([σπ]′?)\)/, '(LP<sub>$1</sub>)');
+}
+
 export function localizedType(molecule: Molecule, orbital: LocalizedOrbital): string {
   const name = (atom: number) => `${molecule.atoms[atom].element}${atom + 1}`;
   const joined = (atoms: number[]) => atoms.map(name).join('-');
@@ -1302,7 +1310,8 @@ export function localizedType(molecule: Molecule, orbital: LocalizedOrbital): st
 
   if (orbital.character === 'lone pair' || orbital.character === 'lone pair s' || orbital.character === 'virtual'
     || orbital.character === 'lone vacancy') {
-    return `${joined(orbital.atoms.slice(0, 1))}(${kind})`;
+    // a lone pair of an atom with several says which kind it is: S1(LPσ), S1(LPπ)
+    return `${joined(orbital.atoms.slice(0, 1))}(${kind}${orbital.lonePairKind ?? ''})`;
   }
   if (orbital.character === 'delocalized') return kind;
   if (orbital.character === 'three-centre') {

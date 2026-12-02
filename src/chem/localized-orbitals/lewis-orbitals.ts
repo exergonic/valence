@@ -45,13 +45,20 @@
  * with qᵢ the donor's occupancy. This is NBO's E(2): a perturbative estimate
  * of what the donation is worth. It overstates strong resonance, and GFN2's
  * empty orbitals sit low (smaller εⱼ − εᵢ), so the numbers are for trends.
+ *
+ * An atom with two or three lone pairs has them in two kinds, as NBO's do:
+ * one s-rich, pointing away from the bonds (σ), and the rest pure p, across
+ * them (π) — water's n(σ) and n(π), a halogen's one σ and two π. They are
+ * named so (kindsOfLonePairs): the π lone pair is the higher, and the one
+ * that donates.
  */
 import type { Molecule } from '../../mol-parser';
 import { jacobiSymmetric } from '../../utils/eigen';
 import { isAlkaliMetal, isDBlock, showsOnlyValenceS } from '../elements';
 import { ionicContacts } from '../vsepr/assign-orbitals';
 import { VALENCE_ELECTRONS } from '../valence-electrons';
-import { atomicPopulations } from './mulliken-populations';
+import { atomicPopulations, shellPopulations } from './mulliken-populations';
+import type { BasisFunction } from '../extended-huckel/assign-basis';
 import type { OrbitalSpace } from './localize-pm';
 import type { LocalizedCharacter, LocalizedOrbital } from './order-localized';
 
@@ -269,6 +276,7 @@ export function lewisOrbitals(molecule: Molecule, space: OrbitalSpace): LewisRes
       occupancy: o.occupancy,
     };
   });
+  kindsOfLonePairs(orbitals, overlap, basis, atoms.length);
   return {
     lewis: {
       orbitals,
@@ -278,6 +286,44 @@ export function lewisOrbitals(molecule: Molecule, space: OrbitalSpace): LewisRes
       rydbergs: built.filter((o) => o.rydberg).length,
     },
   };
+}
+
+/** A σ lone pair's s share on its atom, at least; a π one's, at most. On
+ *  every atom surveyed (O, S, F, Cl, Br, I; NOTES.md, 2026-12-02) the σ ran
+ *  53–95 % s and the π 0–0.5 %, so the gate is wide on both sides. */
+const SIGMA_LONE_PAIR_S = 0.25;
+const PI_LONE_PAIR_S = 0.05;
+
+/**
+ * Name the lone pairs of each atom that has more than one: the s-rich one
+ * σ, the pure-p ones π, and a second π (a halogen's) π′, the higher in
+ * energy — the two are equivalent by symmetry in CH₃Br, and differ only by
+ * a plane in bromoethane, so a prime, not a name. Only when the split is
+ * clean: exactly one σ and the rest π. Otherwise they stay plain lone pairs.
+ */
+export function kindsOfLonePairs(
+  orbitals: LocalizedOrbital[],
+  overlap: number[][],
+  basis: BasisFunction[],
+  atomCount: number,
+): void {
+  const byAtom = new Map<number, LocalizedOrbital[]>();
+  for (const orbital of orbitals) {
+    if (orbital.character !== 'lone pair') continue;
+    byAtom.set(orbital.atoms[0], [...(byAtom.get(orbital.atoms[0]) ?? []), orbital]);
+  }
+  for (const [atom, pairs] of byAtom) {
+    if (pairs.length < 2) continue;
+    const sShare = (orbital: LocalizedOrbital) => {
+      const { s, p, d } = shellPopulations(orbital.coefficients, overlap, basis, atomCount)[atom];
+      return s / (s + p + d);
+    };
+    const sigma = pairs.filter((orbital) => sShare(orbital) >= SIGMA_LONE_PAIR_S);
+    const pi = pairs.filter((orbital) => sShare(orbital) <= PI_LONE_PAIR_S).sort((a, b) => a.energy - b.energy);
+    if (sigma.length !== 1 || sigma.length + pi.length !== pairs.length) continue;
+    sigma[0].lonePairKind = 'σ';
+    pi.forEach((orbital, i) => { orbital.lonePairKind = i === 0 ? 'π' : 'π′'; });
+  }
 }
 
 /** One donation: a filled Lewis orbital into an empty one, E(2) in eV. */
