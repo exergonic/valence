@@ -22,7 +22,7 @@
  * are real; the filling would be a lie.
  */
 import type { SceneContext } from '../render';
-import { activeIsoValue, setActiveIsoValue, gfn2LadderOnScreen, localizedOnScreen, singlePointPending, type LocalizedList } from '../render';
+import { activeIsoValue, setActiveIsoValue, gfn2LadderOnScreen, gfn2PropertiesOnScreen, localizedOnScreen, singlePointPending, type LocalizedList } from '../render';
 import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
 import { MO_SURFACE_ISOVALUES, MO_SURFACE_PERCENTILES } from '../chem/extended-huckel/mo-surface';
 import type { Molecule } from '../mol-parser';
@@ -33,8 +33,11 @@ import { MO_PHASE_PAIRS, MO_SIGNIFICANT } from '../render/mo-lobes';
 import type { LocalizedCharacter, LocalizedOrbital } from '../chem/localized-orbitals/order-localized';
 import { SP_ONLY_METALS } from '../chem/extended-huckel/parameters';
 import { spinName } from '../chem/elements';
-import { ENERGY_UNIT, KCAL_PER_EV, formatEnergy } from './units';
-import { rankDonations } from '../chem/localized-orbitals/lewis-orbitals';
+import { ENERGY_UNIT, formatEnergy } from './units';
+import {
+  BY_E2, E2_SHOWN_EV, donationRows, donationsText, orderDonations, type DonationColumn, type DonationOrder,
+} from './donation-table';
+import { computeFormula } from '../geometry/resolve3d';
 import { GFN2_NOTE } from '../geometry/gfn2-refine';
 import { writeNote, writeViewNotes, type ViewNotes } from './info-note';
 
@@ -87,6 +90,10 @@ function lewisNotes(list: LocalizedList): ViewNotes {
         + 'A tick marks two orbitals of one section that mix.',
       '“Donations” above lists every donation in the molecule, strongest first; an entry draws its pair, and the '
         + 'list marks that donation alone. Click an orbital in the list for the rest of the anchor’s.',
+      'Its column heads sort it. Click an atom in the picture for every donation it takes part in, on the donor, '
+        + 'the acceptor or both — down to 0.05 kcal/mol, the weak ones faint, so two conformers compare row for '
+        + 'row; shift-click a second atom for the donations involving both. Copy gives the rows shown, with the gap '
+        + 'E(j) − E(i), the coupling F(i,j) and the donor’s occupancy q, so each E(2) = q·F²/ΔE can be checked.',
       'Compare E(2) values with each other, not with NBO’s: the estimate overstates strong resonance, and '
         + 'GFN2-xTB’s empty orbitals sit low. To see another resonance structure, draw it.',
     ],
@@ -179,10 +186,6 @@ const TOP_CONTRIBUTORS = 6;
  *  P–Cl bond 4.57); under a tenth of an eV is a ripple. */
 const COUPLING_SHOWN_EV = 0.1;
 
-/** The smallest E(2) the Lewis-structure list marks, eV: NBO's own print
- *  threshold, 0.5 kcal/mol. */
-const E2_SHOWN_EV = 0.5 / KCAL_PER_EV;
-
 /** What the anchor gives (a filled orbital) or takes (an empty one), for the
  *  readout: its partners above the threshold, strongest first, the first four
  *  named, and their total. Empty for a list without donations (Pipek–Mezey). */
@@ -251,6 +254,9 @@ export interface MoPanel {
   /** Draw what the reader last picked in the view on stage, if it is still
    *  there; otherwise its HOMO. */
   selectRemembered(): void;
+  /** An atom clicked in the picture (with shift, `addTo`): narrows the
+   *  Donations table. False when no table is on screen to narrow. */
+  chooseAtom(atom: number, addTo: boolean): boolean;
 }
 
 export function setupMoPanel(ctx: SceneContext): MoPanel {
@@ -275,6 +281,12 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
   // like the thiol's). A change made in the list hands the cues back to the
   // anchor.
   let tablePair: [number, number] | null = null;
+  // The table's order, and the atoms it is narrowed to: a click on an atom
+  // in the picture, a shift-click for a second (2026-12-02). The atoms are
+  // kept by number for the drawing, so a chair flipped or a bond turned
+  // keeps the same atoms' donations in view, to compare.
+  let e2Order: DonationOrder = BY_E2;
+  let e2Atoms: { drawing: string; atoms: number[] } | null = null;
   const clear = document.getElementById('ctrl-mo-clear') as HTMLButtonElement | null;
   // The note under the list says what is particular to what is on screen now
   // (still computing, a refusal, an open shell, a degenerate set); how to
@@ -734,23 +746,42 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
    * from what matters rather than exploring orbital by orbital. An entry
    * draws its donor (the anchor) and its acceptor together; the entry that
    * is exactly what is drawn is marked, and clicking it again clears it.
+   * Its columns sort, an atom clicked in the picture narrows it to that
+   * atom's donations, and Copy puts what is shown on the clipboard
+   * (donation-table.ts).
    */
   function drawDonationTable(shown: LocalizedList, molecule: Molecule): void {
     if (!e2Panel) return;
     const orbitals = shown.orbitals!;
-    const table = rankDonations(orbitals, shown.donation!, E2_SHOWN_EV);
-    if (table.length === 0) return;
-    const [anchor, partner, extra] = ctx.display.localizedSelection;
+    const atoms = e2Atoms?.drawing === drawingOf(molecule) ? e2Atoms.atoms : [];
     const name = (index: number) => localizedType(molecule, orbitals[index]);
+    const rows = orderDonations(donationRows(orbitals, shown.donation!, atoms), e2Order, name);
+    if (rows.length === 0 && atoms.length === 0) return;
+    const [anchor, partner, extra] = ctx.display.localizedSelection;
+    const atomName = (atom: number) => `${molecule.atoms[atom].element}${atom + 1}`;
+    const focus = atoms.length > 0
+      ? `<button class="e2-focus" title="Show every donation again">Involving ${atoms.map(atomName).join(' and ')} ×</button>`
+      : '<span class="e2-hint">Click an atom for its donations; shift-click a second for both</span>';
+    const heading = (column: DonationColumn, label: string) => {
+      const on = e2Order.column === column;
+      return `<button class="e2-sort${on ? ' on' : ''}" data-column="${column}" title="Sort by ${label}">`
+        + `${label}${on ? (e2Order.descending ? ' ▾' : ' ▴') : ''}</button>`;
+    };
     e2Panel.innerHTML = `<details class="e2-table"${e2Open ? ' open' : ''}>`
       + `<summary title="Every donation from a filled orbital into an empty one, strongest first; an entry draws the pair">`
-      + `<span>Donations, E(2) · ${table.length}</span><span class="orb-unit">${ENERGY_UNIT}</span></summary>`
+      + `<span>Donations, E(2) · ${rows.length}</span><span class="orb-unit">${ENERGY_UNIT}</span></summary>`
+      + `<div class="e2-tools">${focus}<button class="e2-copy" title="Copy these rows, with the gap E(j) − E(i), `
+      + `the coupling F(i,j) and the donor's occupancy, as tab-separated text for a spreadsheet">Copy</button></div>`
+      + `<div class="e2-head">${heading('donor', 'Donor')}${heading('acceptor', 'Acceptor')}${heading('e2', 'E(2)')}</div>`
       + '<div class="e2-list">'
-      + table.map(({ donor, acceptor, e2 }) => {
+      + rows.map(({ donor, acceptor, e2 }) => {
         const drawn = anchor === donor && partner === acceptor && extra === undefined;
-        return `<button class="e2-entry${drawn ? ' drawn' : ''}" data-donor="${donor}" data-acceptor="${acceptor}" `
-          + `title="${drawn ? 'Clear the picture' : `Draw ${name(donor)} and ${name(acceptor)} together`}">`
-          + `<span class="e2-pair">${name(donor)} → ${name(acceptor)}</span>`
+        // under NBO's threshold, shown only for chosen atoms: there, but faint
+        const faint = e2 < E2_SHOWN_EV;
+        return `<button class="e2-entry${drawn ? ' drawn' : ''}${faint ? ' faint' : ''}" data-donor="${donor}" `
+          + `data-acceptor="${acceptor}" title="${drawn ? 'Clear the picture' : `Draw ${name(donor)} and ${name(acceptor)} together`}`
+          + `${faint ? ' (under NBO’s 0.5 kcal/mol threshold)' : ''}">`
+          + `<span class="e2-donor">${name(donor)}</span><span class="e2-acceptor">→ ${name(acceptor)}</span>`
           + `<span class="e2-value">${formatEnergy(e2)}</span></button>`;
       }).join('')
       + '</div></details>';
@@ -771,7 +802,66 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
         ctx.rerender();
       });
     });
+    e2Panel.querySelectorAll<HTMLButtonElement>('button.e2-sort').forEach((node) => {
+      node.addEventListener('click', () => {
+        const column = node.dataset.column as DonationColumn;
+        // a new column starts the way it reads best: names A to Z, E(2) strongest first
+        e2Order = column === e2Order.column
+          ? { column, descending: !e2Order.descending }
+          : { column, descending: column === 'e2' };
+        e2Scroll = null;
+        draw();
+      });
+    });
+    e2Panel.querySelector('button.e2-focus')?.addEventListener('click', () => {
+      e2Atoms = null;
+      e2Scroll = null;
+      draw();
+    });
+    const copy = e2Panel.querySelector<HTMLButtonElement>('button.e2-copy')!;
+    copy.addEventListener('click', async () => {
+      const energy = shown.source === 'gfn2' ? gfn2PropertiesOnScreen(ctx)?.energy : undefined;
+      const text = donationsText(rows, orbitals, shown.couplings!, orbitalNames(molecule, orbitals), [
+        `Valence · second-order donations, E(2) = q(i)·F(i,j)² / (E(j) − E(i)), between the Lewis-structure orbitals `
+          + `of ${shown.source === 'gfn2' ? 'GFN2-xTB' : 'extended Hückel'}`,
+        `${computeFormula(molecule.atoms.map((a) => a.element)).formula}`
+          + (energy === undefined ? '' : ` · GFN2-xTB energy ${energy.toFixed(6)} Eh`),
+        atoms.length > 0
+          ? `Donations involving ${atoms.map(atomName).join(' and ')}, down to 0.05 kcal/mol`
+          : 'Every donation of 0.5 kcal/mol or more (NBO’s print threshold)',
+      ]);
+      try {
+        await navigator.clipboard.writeText(text);
+        copy.textContent = `Copied ${rows.length}`;
+      } catch (err) {
+        // a refused clipboard (permission, a window without focus) said out loud
+        console.error('Copying the donations failed:', err);
+        copy.textContent = 'Copy failed';
+      }
+      window.setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+    });
   }
+
+  /** A click on an atom in the picture, under the Lewis-structure list:
+   *  narrow the table to that atom's donations, or, with shift, to those
+   *  involving it as well as the atoms already chosen. The same click again
+   *  takes it away. False when there is no table to narrow. */
+  const chooseAtom = (atom: number, addTo: boolean): boolean => {
+    const molecule = ctx.currentMolecule;
+    if (!molecule || panel.classList.contains('off-stage') || ctx.display.orbitalView !== 'localized') return false;
+    const shown = localizedOnScreen(ctx);
+    if (!shown || shown === 'pending' || !shown.donation || shown.refusal) return false;
+    const drawing = drawingOf(molecule);
+    const atoms = e2Atoms?.drawing === drawing ? e2Atoms.atoms : [];
+    const next = addTo
+      ? (atoms.includes(atom) ? atoms.filter((a) => a !== atom) : [...atoms, atom])
+      : (atoms.length === 1 && atoms[0] === atom ? [] : [atom]);
+    e2Atoms = next.length > 0 ? { drawing, atoms: next } : null;
+    e2Open = true;
+    e2Scroll = null;
+    draw();
+    return true;
+  };
 
   // The ladder the list was last framed on. Every click redraws the list, and
   // centring the selected row each time scrolled the levels under the pointer
@@ -1042,6 +1132,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
   const panelApi: MoPanel = {
     setOnStage,
     setView,
+    chooseAtom,
     /** Stop drawing any MO or localized orbital — the VSEPR lobes and the
      *  plain molecule are then what is on stage. */
     clearSelections: () => {

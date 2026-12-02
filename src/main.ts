@@ -14,7 +14,7 @@ import { mountJsmePanel, toggleJsmeCollapsed, setJsmeCollapsed, snapToSymmetry, 
 import { setupControls, type MeasureTool } from './ui/controls';
 import { setupTooltip } from './ui/tooltip';
 import { setupContextMenu } from './ui/context-menu';
-import { setupMoPanel } from './ui/mo-diagram';
+import { setupMoPanel, type MoPanel } from './ui/mo-diagram';
 import { setupModelViews } from './ui/model-views';
 import { setupThermoPanel } from './ui/thermo-panel';
 import { setupHfPanel } from './ui/hf-panel';
@@ -154,21 +154,36 @@ function setupKeyboardShortcuts() {
   });
 }
 
-function setupMeasureMode(ctx: SceneContext, measure: MeasureTool) {
+/** A click on an atom in the scene: Measure's, in the Structure view; the
+ *  Donations table's, in the Localized view (an atom's donations, through
+ *  any orbital drawn over it). */
+function setupAtomClicks(ctx: SceneContext, measure: MeasureTool, moPanel: MoPanel) {
   const raycaster = new THREE.Raycaster();
   // Atom meshes of the lit styles sit on the atom layer; picking must see them.
   raycaster.layers.enable(ATOM_LAYER);
   const mouse = new THREE.Vector2();
   const container = document.getElementById('canvas-container')!;
+  // a drag turns the molecule, and ends in a click the table must not take
+  let pressedAt = { x: 0, y: 0 };
+  container.addEventListener('pointerdown', (e) => { pressedAt = { x: e.clientX, y: e.clientY }; });
+  // a shift-click otherwise stretches a text selection across the panel
+  container.addEventListener('mousedown', (e) => { if (e.shiftKey) e.preventDefault(); });
 
   container.addEventListener('click', (e) => {
-    if (!measure.active) return;
-
     const rect = container.getBoundingClientRect();
     mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
     raycaster.setFromCamera(mouse, ctx.camera);
+
+    if (!measure.active) {
+      if (Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > 4) return;
+      // the atoms alone: a drawn orbital is not in the way of its own atoms
+      const atom = raycaster.intersectObjects(ctx.moleculeGroup.children, true)
+        .map((hit) => hit.object.userData?.atomIndex as number | undefined)
+        .find((index) => index !== undefined);
+      if (atom !== undefined) moPanel.chooseAtom(atom, e.shiftKey);
+      return;
+    }
 
     // Collect all meshes from molecule and orbital groups
     const objects: THREE.Object3D[] = [];
@@ -245,7 +260,7 @@ async function main() {
   setupTurnPanel(ctx);
   setupFlipPanel(ctx);
   setupKeyboardShortcuts();
-  setupMeasureMode(ctx, measure);
+  setupAtomClicks(ctx, measure, moPanel);
   setupViewStateUI(ctx, annotations);
   setupAnnotationsUI(annotations);
 
