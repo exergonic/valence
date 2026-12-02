@@ -85,7 +85,8 @@ function lewisNotes(list: LocalizedList): ViewNotes {
         + 'underlined by their share of the strongest; an empty anchor shows its donors instead.',
       'Draw more beside it and the numbers stay with the anchor; take it away and the next one drawn takes over. '
         + 'A tick marks two orbitals of one section that mix.',
-      '“Donations” above lists every donation in the molecule, strongest first; an entry draws its pair.',
+      '“Donations” above lists every donation in the molecule, strongest first; an entry draws its pair, and the '
+        + 'list marks that donation alone. Click an orbital in the list for the rest of the anchor’s.',
       'Compare E(2) values with each other, not with NBO’s: the estimate overstates strong resonance, and '
         + 'GFN2-xTB’s empty orbitals sit low. To see another resonance structure, draw it.',
     ],
@@ -261,8 +262,19 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
   const e2Panel = document.getElementById('mo-e2');
   // Closed until asked for: at first sight the view is the Lewis structure's
   // orbitals, and the anchor's own donations already show E(2) beside them.
-  // The open/closed state outlives the redraws that rebuild the table.
+  // The open/closed state outlives the redraws that rebuild the table, and
+  // so does its scroll: an entry clicked far down the list stays in sight
+  // (reported 2026-12-02: it jumped back to the top on every click).
   let e2Open = false;
+  let e2Scroll: { table: LocalizedList; top: number } | null = null;
+  // The donation a table entry drew, while it is still what is drawn. The
+  // list then marks that donation alone, not the rest of its donor's: drawn
+  // as the anchor, the donor brought its other donations and its couplings
+  // along, and they read as the pair's own (reported 2026-12-02 on
+  // cyclohexanethiol: the S lone pair's σ* and that σ*'s own donors looked
+  // like the thiol's). A change made in the list hands the cues back to the
+  // anchor.
+  let tablePair: [number, number] | null = null;
   const clear = document.getElementById('ctrl-mo-clear') as HTMLButtonElement | null;
   // The note under the list says what is particular to what is on screen now
   // (still computing, a refusal, an open shell, a degenerate set); how to
@@ -348,6 +360,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     ctx.display.localizedSelection = selected.includes(index)
       ? selected.filter((i) => i !== index)
       : [...selected, index];
+    tablePair = null;
     rememberPick();
     draw();
     ctx.rerender();
@@ -360,6 +373,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     ctx.display.localizedSelection = members.every((i) => selected.includes(i))
       ? selected.filter((i) => !members.includes(i))
       : [...selected, ...members.filter((i) => !selected.includes(i))];
+    tablePair = null;
     rememberPick();
     draw();
     ctx.rerender();
@@ -576,7 +590,9 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     // away hands it to the next orbital drawn, so following a thread is still
     // one deliberate click.
     const pick = selection.length > 0 ? selection[0] : null;
-    const couplingTo = pick !== null && shown.couplings ? shown.couplings[pick] : null;
+    const pairOnly = tablePair !== null && selection.length === 2
+      && selection[0] === tablePair[0] && selection[1] === tablePair[1];
+    const couplingTo = pick !== null && shown.couplings && !pairOnly ? shown.couplings[pick] : null;
     const coupled = (index: number) => couplingTo !== null && index !== pick
       && orbitals[index].occupied === orbitals[pick!].occupied
       && Math.abs(couplingTo[index]) >= COUPLING_SHOWN_EV;
@@ -584,7 +600,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       ? Math.max(0, ...orbitals.map((_, i) => (coupled(i) ? Math.abs(couplingTo[i]) : 0)))
       : 0;
     const donationTo = pick !== null && shown.donation ? shown.donation[pick] : null;
-    const donates = (index: number) => donationTo !== null && donationTo[index] >= E2_SHOWN_EV;
+    const donates = (index: number) => donationTo !== null && donationTo[index] >= E2_SHOWN_EV
+      && (!pairOnly || index === selection[1]);
     const strongestDonation = donationTo
       ? Math.max(0, ...orbitals.map((_, i) => (donates(i) ? donationTo[i] : 0)))
       : 0;
@@ -738,12 +755,17 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       }).join('')
       + '</div></details>';
     e2Panel.classList.remove('hidden');
+    const entries = e2Panel.querySelector<HTMLElement>('.e2-list')!;
+    if (e2Scroll?.table === shown) entries.scrollTop = e2Scroll.top;
+    else e2Scroll = { table: shown, top: 0 };
     const details = e2Panel.querySelector('details')!;
     details.addEventListener('toggle', () => { e2Open = details.open; });
     e2Panel.querySelectorAll<HTMLButtonElement>('button.e2-entry').forEach((node) => {
       node.addEventListener('click', () => {
-        const pair = [Number(node.dataset.donor), Number(node.dataset.acceptor)];
-        ctx.display.localizedSelection = node.classList.contains('drawn') ? [] : pair;
+        const pair: [number, number] = [Number(node.dataset.donor), Number(node.dataset.acceptor)];
+        const drawn = node.classList.contains('drawn');
+        ctx.display.localizedSelection = drawn ? [] : pair;
+        tablePair = drawn ? null : pair;
         rememberPick();
         draw();
         ctx.rerender();
@@ -763,6 +785,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     const gfn2 = view === 'delocalized' && ctx.display.moMethod === 'gfn2';
     const scrolled = list.scrollTop;
     list.innerHTML = '';
+    const entries = e2Panel?.querySelector('.e2-list');
+    if (entries && e2Scroll) e2Scroll.top = entries.scrollTop;
     if (e2Panel) {
       e2Panel.innerHTML = '';
       e2Panel.classList.add('hidden');
