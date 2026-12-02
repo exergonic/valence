@@ -139,6 +139,14 @@ Made with the user; the reasons are in NOTES.md under the date.
   drawn; removing it hands the anchor on. A Donations entry draws its pair
   and the list marks that donation alone (2026-12-02), until a click in the
   list hands the cues back to the anchor.
+- **The Donations table** (2026-12-02): its columns sort; a click on an atom
+  in the picture, through any orbital drawn, narrows it to the donations
+  that atom takes part in, and a shift-click to those involving both —
+  narrowed, it lists down to **0.05 kcal/mol**, the rows under NBO's
+  **0.5** faint, so conformers compare row for row; the atoms outlast a
+  flipped chair or a turned bond. Copy gives the rows shown, tab-separated,
+  with NBO's gap and coupling in hartrees and the donor's occupancy. "Either
+  atom" is a separate question, not a mode of this table.
 - **Metals in the VSEPR picture** (2026-10-20, 2026-10-21): a drawn bond to an
   alkali metal is ionic — no electron domain, the metal's electron to the
   atom it touches (NaOH's O is hydroxide), and the Lewis structure takes it
@@ -321,7 +329,7 @@ Each module's header comment says what it does and why; this list says where.
   the active view's controls); everything global in the settings drawer.
   `model-views.ts`, `controls.ts`, `jsme-panel.ts`, `sketcher-toolbar.ts`,
   `x-atom-labels.ts`, `periodic-table.ts`, `functional-groups.ts`,
-  `mo-diagram.ts`, `thermo-panel.ts`, `thermo-readout.ts`, `hf-panel.ts`,
+  `mo-diagram.ts`, `donation-table.ts`, `thermo-panel.ts`, `thermo-readout.ts`, `hf-panel.ts`,
   `turn-panel.ts`, `flip-panel.ts`, `long-runs.ts` (the 15 s gate they share), `tooltip.ts`, `context-menu.ts`, `examples.ts`, the export
   (`sdf-data.ts`, `mo-data.ts`), `theme.ts` (the three looks)
 - `src/utils/` — generic math, no chemistry: `vec3.ts`, `eigen.ts`,

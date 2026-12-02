@@ -6570,3 +6570,40 @@ Checked on cyclohexanethiol (PubChem's conformer): an entry scrolled ~970 px
 down stays in sight when clicked, and the list cues one acceptor and no
 couplings; dropping the acceptor brings back the anchor's three donations and
 eleven couplings.
+
+## The Donations table sorts, narrows to an atom, and copies (2026-12-02)
+
+Asked for after the cyclohexanethiol comparison above. Sorting alone was
+the first idea, but it does not gather an atom: sulfur's donations sit in
+both columns (S1(LP) and S–H σ give; S–H σ* and C–S σ* take) and in either
+place within a name, and a highlight scattered through a 170 px scroll box
+still means hunting. So the table narrows instead, decided with the user:
+
+- **a click on an atom** in the picture, through any orbital drawn over it
+  (the drawn orbitals are what one wants to keep up while looking);
+- **a shift-click means "both"**: the donations involving every chosen
+  atom, on the donor, the acceptor, or one on each. "Either atom" is a
+  different investigation, with its own table and copy, if it comes;
+- **narrowed, down to 0.05 kcal/mol**, the rows under NBO's 0.5 threshold
+  faint. The thiol's axial and equatorial donations differ by about
+  0.4 kcal/mol; at the threshold, a row at 0.55 in one chair and 0.45 in
+  the other would be in one table and missing from the other — a difference
+  made by the cut, not the chemistry;
+- the atoms are kept by number for the drawing, so the chair flip shows the
+  other chair's table at once;
+- **Copy** gives the rows shown with NBO's other two columns, E(j) − E(i)
+  and F(i,j), in hartrees as NBO prints them, and the donor's occupancy q,
+  so each E(2) = q·F²/ΔE checks (to the printed digits; the test does it on
+  methanethiol). The user wants these in place before a DFT method comes,
+  when the gap and coupling matter more. Two lone pairs of one name are
+  numbered in the copy ("S1(LP) 2"), as the remembered picks number them.
+
+Checked on cyclohexanethiol (PubChem's conformer, S1 axial): S1 narrows 44
+rows to 39, 27 of them faint; S1 with H19, to 14; the copy's first row,
+1.9852 × 0.02874² / 0.48981 Eh = 2.10 kcal/mol, as printed. Flipped to the
+equatorial chair (1.40 kcal/mol lower), still S1, 38 rows: S1–C2 σ* now
+takes from the antiperiplanar ring C–C σ (2.7 each) where the axial chair
+had the axial C–H σ (2.9 each).
+
+On screen two lone pairs of one atom still read alike, "S1(LP)" twice,
+as they do in the orbital list.
