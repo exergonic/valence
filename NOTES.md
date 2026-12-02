@@ -6656,3 +6656,23 @@ equivalent hybrids, and keep avo_ibo's LP and LP-s classes.
 
 Changing the names means a pick remembered under "S1(LP)" is not found
 the first time the view comes back; the HOMO stands in, once.
+
+## No E(2) total in the Donations table (2026-12-02)
+
+The user's cyclohexanethiol tallies (every donation involving S7, down to
+0.05 kcal/mol, from the copy): axial 19.14 kcal/mol, equatorial 19.20 — a
+0.06 kcal/mol difference beside GFN2's 1.92 kcal/mol electronic preference
+for the equatorial chair. At NBO's 0.5 threshold alone the sums were 15.36
+and 15.08, the other way round: the cut-off had flipped the sign, which is
+what listing the faint rows was for.
+
+The difference does not explain the preference, and was not going to: an
+axial penalty is mostly the 1,3-diaxial contacts, which live in the Lewis
+structure's own energy (NBO's $DEL splits it off), not in any donation; a
+filter on S7 leaves out the ring's own donations that the flip reshuffles;
+and E(2)s are separate second-order estimates, not additive. A "Σ E(2)"
+line was offered and declined: a total invites the sum. The qualitative
+story is the real one at this level — axial, C3–S7 σ* takes from the
+antiperiplanar axial C–H σ (3.2, 3.1); equatorial, from the ring C–C σ
+(2.7 each); the S lone pair that donates is LPπ. Revisit with v2, if OCC's
+build gets threads and a DFT method.
