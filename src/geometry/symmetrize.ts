@@ -125,7 +125,7 @@ function multiply(a: Mat3, b: Mat3): Mat3 {
   return out;
 }
 
-const determinant = (m: Mat3) =>
+const determinant = (m: number[][]) =>
   m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
   - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
   + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
@@ -281,10 +281,11 @@ function closeGroup(seed: Operation[]): Operation[] | null {
   return group;
 }
 
-/** The axis a proper rotation turns about: the antisymmetric part gives it
+/** The axis a rotation turns about: the antisymmetric part gives it
  *  directly, except at 180° where the matrix is symmetric and any column of
- *  (M + I) is parallel to the axis. */
-function rotationAxis(m: Mat3): Vec3 {
+ *  (M + I) is parallel to the axis. An improper rotation's antisymmetric part
+ *  lies along its axis too (S_n = σ_h·C_n, and σ_h is symmetric). */
+export function rotationAxis(m: number[][]): Vec3 {
   const antisymmetric: Vec3 = [m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1]];
   if (length(antisymmetric) > 1e-9) return unit(antisymmetric);
   const columns: Vec3[] = [
@@ -297,7 +298,7 @@ function rotationAxis(m: Mat3): Vec3 {
 
 /** Rotation angle of an operation: for a proper rotation the trace is
  *  1 + 2cosθ, for an improper one (S_n = σ·C_n) it is 2cosθ - 1. */
-function rotationAngle(m: Mat3): number {
+export function rotationAngle(m: number[][]): number {
   const trace = m[0][0] + m[1][1] + m[2][2];
   const proper = determinant(m) > 0;
   const cos = Math.max(-1, Math.min(1, (trace + (proper ? -1 : 1)) / 2));
