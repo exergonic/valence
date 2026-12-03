@@ -6676,3 +6676,66 @@ story is the real one at this level — axial, C3–S7 σ* takes from the
 antiperiplanar axial C–H σ (3.2, 3.1); equatorial, from the ring C–C σ
 (2.7 each); the S lone pair that donates is LPπ. Revisit with v2, if OCC's
 build gets threads and a DFT method.
+
+## Symmetry elements in the Structure view (2026-12-02)
+
+ISSUES.md's "symmetry elements in Structure view?" — phase 1, the elements
+drawn. A checkbox under the Structure view's tools, "Symmetry elements",
+draws the point group's elements over the molecule: each mirror a
+translucent disc with a rim, each proper axis a line labelled Cₙ (the
+principal axis thicker, in orange; the others coloured by order, so
+methane's C₃ and C₂ read apart), the inversion centre a point. The panel
+names the group (D₆h) and lists the elements by kind, as a character
+table's header counts them (3 σv), each row the colour its elements are
+drawn in: hovering a row lights that kind and fades the rest, unticking it
+takes it off the picture. Off outside the Structure view and back with it,
+like the tools; the checkbox keeps the reader's choice.
+
+What it builds on. symmetrize.ts already finds the operations, closed into
+a group; `symmetryElements` (src/geometry/symmetry-elements.ts) gathers
+them into elements — every rotation about one line one axis (benzene's C₆,
+C₃ and C₂ about its principal axis are one element, listed as a C₆ that is
+also a C₃ and a C₂), every reflection one plane — and names them by the
+tables' conventions, set out in its header. Two choices worth stating:
+
+- An Sₙ is not an element of its own on screen: it always lies along a
+  proper axis (Sₙ² is a rotation about the same line; S₂ is i), so it is
+  named beside it — methane's three C₂ are each "C₂ / S₄", benzene's
+  principal axis "C₆ / S₆".
+- The principal axis is marked only when one axis has the highest order
+  (an S₂ₙ breaking a tie, as allene's S₄ does). The cubic groups and D₂h
+  have none, and nothing is drawn thicker there.
+
+The order of a rotation is the smallest n that brings it back, not
+round(2π/θ): a C₅² turns by 144°, which rounds to a C₃.
+
+Tested on the DFT minima (tests/symmetry-elements.test.ts), snapped and
+as ORCA left them: water (C₂, 2 σv), ammonia (C₃, 3 σv), methane (4 C₃,
+3 C₂/S₄, 6 σd), benzene (the D₆h set, C₂′ through the atoms and σv
+containing them, C₂″ and σd between), allene, XeF₄, PCl₅, BrF₅, SF₆,
+ethene, CHCl₂F, ethyne, HF and PubChem's L-alanine (C₁); and every element's
+own operation is checked to carry the atoms onto themselves.
+
+Checked in the browser on water, ammonia, methane, benzene, CHBrClF (C₁,
+"only the identity"), ethyne (D∞h: the axis, σh and i drawn, ∞σv and ∞C₂′
+said in words) and SF₆ (all 22 of Oh's elements).
+
+The drawing. The axes and the centre draw on top of the atoms (no depth
+test): an axis through an atom, or SF₆'s centre inside its S, must still be
+seen, at the cost of an axis crossing in front of an atom it runs through.
+The discs are depth-tested and write no depth, so the molecule shows
+through them and they never hide each other. The Structure view's hover is
+"none" (Decisions), so which element is which is the panel list's job, not a
+tooltip in the scene.
+
+Left for later: a long linear molecule's axis label can sit past the edge
+of the first view (the camera frames the atoms); the elements are not drawn
+in the other views, though a mirror plane beside an MO's nodal plane is the
+obvious next lesson.
+
+Phase 2, not built — NMR and chemical equivalence. A static point group is
+not that: bromoethane's frozen conformer is Cs, yet rotation about C–C makes
+its three methyl H's equivalent. Equivalence wants time-averaged or graph
+symmetry (homotopic, enantiotopic, diastereotopic), for which OpenChemLib's
+symmetry ranks are one source; using OCL for it goes past "reading a
+structure", so it waits on the user.
