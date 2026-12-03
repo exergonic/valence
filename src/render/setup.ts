@@ -6,6 +6,7 @@ import type { DipoleResult } from '../chem/charge-model/dipole';
 import type { ResolvedCharges } from '../chem/charge-model/bci-charges';
 import type { Gfn2Properties, Gfn2ChargeSets } from '../geometry/gfn2-refine';
 import type { HfSinglePoint } from '../geometry/hf-single-point';
+import type { SymmetryElements } from '../geometry/symmetry-elements';
 import type { Gfn2Ladder } from '../chem/gfn2-xtb/orbital-ladder';
 import type { NormalMode } from '../chem/gfn2-xtb/normal-modes';
 import type { Thermochemistry } from '../chem/gfn2-xtb/thermochemistry';
@@ -138,6 +139,11 @@ export interface DisplaySettings {
   smoothMo: boolean;
   /** Opacity of the MO picture (both views) — 0.15..0.9. */
   moOpacity: number;
+  /** The point group's symmetry elements over the molecule: the Structure
+   *  view's checkbox, and only while that view is on (ui/symmetry-panel.ts). */
+  showSymmetry: boolean;
+  /** Classes of elements the reader has unticked, by label ('σd', 'C₂′'). */
+  hiddenSymmetry: string[];
   /** Which quantity the level control sets: the fraction of the orbital's own
    *  weight the surface encloses (the default — the only setting that means
    *  the same thing on every orbital and element), or an absolute amplitude in
@@ -244,6 +250,11 @@ export interface SceneContext {
   /** The selected orbitals' surfaces or lobes (see display.moIndex and
    *  display.localizedSelection). */
   moGroup: THREE.Group;
+  /** The symmetry elements' discs, axes and centre (render/symmetry-elements.ts). */
+  symmetryGroup: THREE.Group;
+  /** The elements of the structure on screen, found once when first shown
+   *  and paired with their molecule, like the GFN2 bundles. */
+  symmetry: { molecule: Molecule; elements: SymmetryElements } | null;
   atomRig: { key: THREE.DirectionalLight; fill: THREE.DirectionalLight; rim: THREE.DirectionalLight };
   display: DisplaySettings;
   currentMolecule?: Molecule;
@@ -426,6 +437,9 @@ export function initScene(container: HTMLElement): SceneContext {
   // Off by default, like the dipole — the ESP surface is a thing you ask to see.
   espGroup.visible = false;
   scene.add(espGroup);
+  const symmetryGroup = new THREE.Group();
+  symmetryGroup.visible = false;
+  scene.add(symmetryGroup);
 
   let autoRotate = false;
   const frame: SceneContext['frame'] = { onFrame: null };
@@ -454,6 +468,7 @@ export function initScene(container: HTMLElement): SceneContext {
       dipoleGroup.rotation.y += 0.005;
       espGroup.rotation.y += 0.005;
       moGroup.rotation.y += 0.005;
+      symmetryGroup.rotation.y += 0.005;
     }
     // fires 'change' while the camera is still moving, which asks for the next frame
     controls.update();
@@ -500,7 +515,7 @@ export function initScene(container: HTMLElement): SceneContext {
   };
 
   return {
-    scene, camera, renderer, controls, moleculeGroup, orbitalGroup, labelGroup, orbitalLabelGroup, piSystemGroup, dipoleGroup, espGroup, moGroup, atomRig,
+    scene, camera, renderer, controls, moleculeGroup, orbitalGroup, labelGroup, orbitalLabelGroup, piSystemGroup, dipoleGroup, espGroup, moGroup, symmetryGroup, symmetry: null, atomRig,
     display: {
       atomScale: 1, bondScale: 1, labelMode: 'atom', orbitalPreset: 'metallic', atomStyle: 'glossy', bgColor: '#ffffff',
       colors: { scheme: 'element', sigma: [0, 0, 1], pi: [0.58, 0.7, 1], lonePair: [0.1, 0.7, 1] },
@@ -521,6 +536,8 @@ export function initScene(container: HTMLElement): SceneContext {
       espOpacity: 0.5,
       smoothMo: true,
       moOpacity: 0.85,
+      showSymmetry: false,
+      hiddenSymmetry: [],
       isoMode: 'percentile',
       moIsovalue: MO_SURFACE_ISOVALUE,
       localizedIsovalue: LOCALIZED_ISOVALUE,

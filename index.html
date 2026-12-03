@@ -399,6 +399,28 @@
             </div>
           </section>
 
+          <!-- the point group's symmetry elements, drawn over the molecule -->
+          <section class="inspector-section for-structure">
+            <label class="ctrl-toggle" title="Draw the structure's symmetry elements: each mirror plane a disc, each rotation axis a line, the inversion centre a point. Hover a row of the list to pick one kind out.">
+              <input type="checkbox" id="ctrl-show-symmetry" />
+              <span>Symmetry elements</span>
+            </label>
+            <div id="symmetry-panel" class="hidden">
+              <p id="symmetry-group" class="symmetry-group"></p>
+              <ul id="symmetry-list" class="symmetry-list"></ul>
+              <p id="symmetry-note" class="measure-hint hidden"></p>
+              <details class="view-notes" id="symmetry-reading">
+                <summary>Reading the elements</summary>
+                <div class="view-notes-body">
+                  <p>An element is the line, plane or point a symmetry operation is performed about. A Cₙ axis turns the molecule by 360°/n onto itself; a mirror σ reflects it through the plane; the inversion centre i sends every atom through the centre to the far side.</p>
+                  <p>The principal axis, drawn thicker, is the axis of highest order, when only one has it. A mirror perpendicular to it is σh; one containing it is σv, or σd when it bisects two C₂ axes that lie across the principal axis. Where those C₂ axes fall into two kinds, C₂′ passes through atoms and C₂″ between them.</p>
+                  <p>An improper axis Sₙ — turn by 360°/n, then reflect through the plane perpendicular to the axis — always lies along a proper one, so it is named beside it: methane’s three C₂ axes are each an S₄.</p>
+                  <p>The elements are those of the point group the structure on screen has to within 0.02 Å, the same group “Snap to point group” snaps it to. A structure turned by hand or caught mid-vibration has fewer.</p>
+                </div>
+              </details>
+            </div>
+          </section>
+
           <!-- the Thermo view: the molecule moving, and what its motion is worth -->
           <section class="inspector-section for-thermo">
             <p id="thermo-status" class="measure-hint hidden"></p>

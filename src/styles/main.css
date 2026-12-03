@@ -1966,7 +1966,53 @@ html.projector #tooltip { font-size: 17px; padding: 6px 12px; }
 #hf-compute.hidden,
 #hf-note.hidden,
 #measure-points:empty,
-#measure-result:empty { display: none; }
+#measure-result:empty,
+#symmetry-panel.hidden,
+#symmetry-note.hidden { display: none; }
+
+/* ── Symmetry elements: the point group, and its elements by kind ── */
+
+.symmetry-group {
+  margin: 6px 0 4px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.symmetry-group .symmetry-symbol { font-weight: 600; }
+
+.symmetry-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.symmetry-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.symmetry-row:hover { background: var(--accent-soft); }
+.symmetry-row input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
+
+/* the colour the element is drawn in, set inline from the scene's own */
+.symmetry-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.symmetry-count { font-family: var(--font-mono); color: var(--text-muted); min-width: 1.4em; text-align: right; }
+.symmetry-what { margin-left: auto; font-size: 10.5px; color: var(--text-muted); }
 
 /* ── Flip a ring: its two chairs, the one on screen marked ── */
 

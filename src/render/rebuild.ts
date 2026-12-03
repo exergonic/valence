@@ -36,6 +36,8 @@ import type { Molecule } from '../mol-parser';
 import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
 import { resolveCharges } from '../chem/charge-model/bci-charges';
 import { labelPaletteFor } from './label-colors';
+import { renderSymmetryElements, clearSymmetryElements } from './symmetry-elements';
+import { symmetryElements, type SymmetryElements } from '../geometry/symmetry-elements';
 
 // Remove every mesh from a group (recursively into nested groups),
 // disposing GPU resources. The molecule, orbital, and label groups are
@@ -579,6 +581,13 @@ function showDipoleReadout(ctx: SceneContext, dipole: DipoleResult | null, model
   }
 }
 
+/** The symmetry elements of the structure on screen, found on first ask. */
+export function symmetryOnScreen(ctx: SceneContext): SymmetryElements {
+  const molecule = ctx.currentMolecule!;
+  if (ctx.symmetry?.molecule !== molecule) ctx.symmetry = { molecule, elements: symmetryElements(molecule) };
+  return ctx.symmetry.elements;
+}
+
 // Rebuild all molecule meshes from ctx.currentMolecule without touching the
 // camera. Used for display settings (atom size, orbital style, colors).
 export function rebuildDisplay(ctx: SceneContext) {
@@ -727,6 +736,14 @@ function redrawScene(ctx: SceneContext) {
   }
   showDipoleReadout(ctx, ctx.dipole, shown.model,
     ctx.dipole === null && ((gfn2Dipole && !gfn2ChargesFailed(ctx)) || hfDipole), fullDipole !== null);
+
+  // The symmetry elements, found once per structure and only when asked for:
+  // the detection runs over every pair of atoms.
+  clearSymmetryElements(ctx.symmetryGroup);
+  if (ctx.display.showSymmetry) {
+    renderSymmetryElements(ctx.symmetryGroup, ctx.currentMolecule, symmetryOnScreen(ctx), new Set(ctx.display.hiddenSymmetry));
+  }
+  ctx.symmetryGroup.visible = ctx.display.showSymmetry;
 
   // The ESP. Under GFN2: its own 0.001 au density surface, built in the
   // worker, coloured by the exact potential of its charge distribution — the
