@@ -6739,3 +6739,26 @@ its three methyl H's equivalent. Equivalence wants time-averaged or graph
 symmetry (homotopic, enantiotopic, diastereotopic), for which OpenChemLib's
 symmetry ranks are one source; using OCL for it goes past "reading a
 structure", so it waits on the user.
+
+## Symmetry elements picked as orbitals are (2026-12-08)
+
+After a couple of days' use the user asked for the list to work like the
+localized orbitals': no checkbox to show the elements at all, and no
+checkbox per kind. The Structure view lists the elements whenever the
+structure has any (a C₁ structure has no section); a hover brings a kind
+forward on the molecule, picked or not, fading what is picked behind it; a
+click keeps it drawn and another takes it away. Nothing is drawn until
+picked. Each row's dot is ringed in the kind's colour and filled while it
+is drawn, as an orbital's dot carries its phase colour.
+
+Every element is now built for any structure in the Structure view, the
+picked ones visible, so a hover needs no rebuild; the detection then runs
+for every structure there, and measured 2–6 ms at 16–20 atoms (naphthalene,
+cubane, hexane), so it costs a bond turned by hand nothing noticeable.
+Picks are kept by name across structures, as the orbital views keep
+theirs: σv picked on water is drawn on ammonia.
+
+Still to come, one at a time as the user asked: the elements in the other
+views (an MO's nodal planes often are the mirrors), and the Structure
+panel reordered — Refine above the tools, the spin under Refine, the
+symmetry list last.
