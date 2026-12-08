@@ -6758,7 +6758,19 @@ cubane, hexane), so it costs a bond turned by hand nothing noticeable.
 Picks are kept by name across structures, as the orbital views keep
 theirs: σv picked on water is drawn on ammonia.
 
-Still to come, one at a time as the user asked: the elements in the other
-views (an MO's nodal planes often are the mirrors), and the Structure
-panel reordered — Refine above the tools, the spin under Refine, the
-symmetry list last.
+Then, the same day, the rest of what the user asked for, one at a time:
+
+- The Structure panel reordered. Refine heads it, since it re-optimises
+  the whole structure, above the tools that change one part of it; the spin
+  sits under Refine, the setting Refine runs at rather than a property it
+  serves; Snap to point group stays with them; the symmetry list is last.
+- The elements in every view. The list stays the Structure view's, and
+  what is picked there is drawn in every view: benzene's σh and σv beside
+  its e1g HOMO, a mirror beside each vibration. The user's workflow: pick
+  in the Structure view, then read the orbitals or the modes against it,
+  the picks carried from one structure to the next by name. The elements
+  no longer go off outside the Structure view — there is no gate left.
+
+Single elements of a kind (water's one σv in the molecular plane) stay
+unpickable: the kinds are enough for lessons, the user says, until a
+clear use for the members comes up.
