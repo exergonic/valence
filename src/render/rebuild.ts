@@ -737,11 +737,12 @@ function redrawScene(ctx: SceneContext) {
   showDipoleReadout(ctx, ctx.dipole, shown.model,
     ctx.dipole === null && ((gfn2Dipole && !gfn2ChargesFailed(ctx)) || hfDipole), fullDipole !== null);
 
-  // The symmetry elements, found once per structure and only when asked for:
-  // the detection runs over every pair of atoms.
+  // The symmetry elements, found once per structure and only in a view that
+  // lists them: the detection runs over every pair of atoms. Every element is
+  // built; the picked kinds are visible, and a hover shows another.
   clearSymmetryElements(ctx.symmetryGroup);
   if (ctx.display.showSymmetry) {
-    renderSymmetryElements(ctx.symmetryGroup, ctx.currentMolecule, symmetryOnScreen(ctx), new Set(ctx.display.hiddenSymmetry));
+    renderSymmetryElements(ctx.symmetryGroup, ctx.currentMolecule, symmetryOnScreen(ctx), ctx.display.symmetrySelection);
   }
   ctx.symmetryGroup.visible = ctx.display.showSymmetry;
 

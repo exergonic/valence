@@ -1967,8 +1967,10 @@ html.projector #tooltip { font-size: 17px; padding: 6px 12px; }
 #hf-note.hidden,
 #measure-points:empty,
 #measure-result:empty,
-#symmetry-panel.hidden,
 #symmetry-note.hidden { display: none; }
+
+/* a structure with no element has no list (beats the view's own display rule) */
+#inspector #symmetry-section.hidden { display: none; }
 
 /* ── Symmetry elements: the point group, and its elements by kind ── */
 
@@ -1989,30 +1991,20 @@ html.projector #tooltip { font-size: 17px; padding: 6px 12px; }
   gap: 1px;
 }
 
-.symmetry-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 12px;
-  color: var(--text);
-  cursor: pointer;
+.symmetry-list .orb-item { width: 100%; align-items: center; }
+
+/* the dot is ringed in the element's own colour, filled when it is drawn */
+.symmetry-list .orb-dot { border-width: 2px; }
+
+.symmetry-count {
+  min-width: 1.4em;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
-.symmetry-row:hover { background: var(--accent-soft); }
-.symmetry-row input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
-
-/* the colour the element is drawn in, set inline from the scene's own */
-.symmetry-swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  flex: none;
-}
-
-.symmetry-count { font-family: var(--font-mono); color: var(--text-muted); min-width: 1.4em; text-align: right; }
-.symmetry-what { margin-left: auto; font-size: 10.5px; color: var(--text-muted); }
+.symmetry-list .orb-type { font-family: inherit; font-size: 12px; }
 
 /* ── Flip a ring: its two chairs, the one on screen marked ── */
 

@@ -1,13 +1,15 @@
 /**
- * The Structure view's "Symmetry elements": a checkbox that draws the point
- * group's elements over the molecule, the group named, and a list of the
- * elements by kind — the way a character table's header counts them (3 σv) —
- * each row the colour its elements are drawn in. Hovering a row lights that
- * kind and fades the rest, which is how methane's six σd are told from one
- * another; unticking it takes that kind off the picture.
+ * The Structure view's "Symmetry elements": the point group named, and its
+ * elements listed by kind — the way a character table's header counts them
+ * (3 σv) — for any structure that has one. The list works as the localized
+ * orbitals' does: a hover brings a kind forward on the molecule, picked or
+ * not, and fades the rest; a click keeps it drawn, and another takes it away.
+ * Nothing is drawn until picked: methane's thirteen elements at once are a
+ * thicket, and the lesson is usually one kind at a time.
  *
- * Like the Structure view's tools, the elements go off outside the view and
- * come back with it; the checkbox keeps the reader's choice.
+ * Each row's dot is ringed in the colour its elements are drawn in, and
+ * filled while they are drawn. Like the Structure view's tools, the elements
+ * go off outside the view and come back with it, picks kept.
  */
 import type { SceneContext } from '../render';
 import { highlightSymmetryElements, symmetryColor, symmetryOnScreen } from '../render';
@@ -79,79 +81,66 @@ function elementKinds(elements: SymmetryElements): ElementKind[] {
 }
 
 export function setupSymmetryPanel(ctx: SceneContext): void {
-  const toggle = document.getElementById('ctrl-show-symmetry') as HTMLInputElement;
-  const panel = document.getElementById('symmetry-panel')!;
+  const section = document.getElementById('symmetry-section')!;
   const group = document.getElementById('symmetry-group')!;
   const list = document.getElementById('symmetry-list')!;
   const note = document.getElementById('symmetry-note')!;
-  let inStructureView = true;
+
+  const toggle = (label: string) => {
+    const picked = ctx.display.symmetrySelection;
+    ctx.display.symmetrySelection = picked.includes(label) ? picked.filter((l) => l !== label) : [...picked, label];
+    fill();
+    ctx.rerender();
+  };
 
   const fill = () => {
     list.replaceChildren();
-    if (!toggle.checked || !ctx.currentMolecule) {
-      group.textContent = '';
-      note.classList.add('hidden');
-      return;
-    }
-    const elements = symmetryOnScreen(ctx);
+    const elements = ctx.currentMolecule ? symmetryOnScreen(ctx) : null;
+    const kinds = elements ? elementKinds(elements) : [];
+    // only a structure that has an element lists any: C1 (and an empty scene)
+    // has no section at all
+    section.classList.toggle('hidden', kinds.length === 0);
+    if (!elements || kinds.length === 0) return;
     group.innerHTML = `Point group <span class="symmetry-symbol">${pointGroupHtml(elements.symbol)}</span>`;
-    const hidden = new Set(ctx.display.hiddenSymmetry);
-    for (const kind of elementKinds(elements)) {
-      const row = document.createElement('li');
-      row.innerHTML = `<label class="symmetry-row" title="${kind.about}">`
-        + `<input type="checkbox"${hidden.has(kind.label) ? '' : ' checked'} />`
-        + `<span class="symmetry-swatch" style="background:${symmetryColor(kind.label, kind.order, kind.principal)}"></span>`
+    for (const kind of kinds) {
+      const picked = ctx.display.symmetrySelection.includes(kind.label);
+      const colour = symmetryColor(kind.label, kind.order, kind.principal);
+      const row = document.createElement('button');
+      row.className = `orb-item${picked ? ' selected' : ''}`;
+      row.title = kind.about;
+      row.setAttribute('aria-pressed', String(picked));
+      row.innerHTML = `<span class="orb-dot" style="border-color:${colour}${picked ? `;background:${colour}` : ''}"></span>`
         + `<span class="symmetry-count">${kind.count > 1 ? kind.count : ''}</span>`
-        + `<span>${labelHtml(kind.label)}</span>`
-        + (kind.principal ? '<span class="symmetry-what">principal</span>' : '')
-        + '</label>';
-      const box = row.querySelector('input')!;
-      box.addEventListener('change', () => {
-        const rest = ctx.display.hiddenSymmetry.filter((l) => l !== kind.label);
-        ctx.display.hiddenSymmetry = box.checked ? rest : [...rest, kind.label];
-        ctx.rerender();
-      });
+        + `<span class="orb-type">${labelHtml(kind.label)}</span>`
+        + (kind.principal ? '<span class="orb-tag">PRINCIPAL</span>' : '');
+      row.addEventListener('click', () => toggle(kind.label));
       row.addEventListener('mouseenter', () => {
-        highlightSymmetryElements(ctx.symmetryGroup, kind.label);
+        highlightSymmetryElements(ctx.symmetryGroup, kind.label, ctx.display.symmetrySelection);
         ctx.requestRender();
       });
       row.addEventListener('mouseleave', () => {
-        highlightSymmetryElements(ctx.symmetryGroup, null);
+        highlightSymmetryElements(ctx.symmetryGroup, null, ctx.display.symmetrySelection);
         ctx.requestRender();
       });
       list.appendChild(row);
     }
-    const said = elements.symbol === 'C1'
-      ? ['Only the identity, E: no axis, plane or centre of symmetry.']
-      : elements.continuous.map((s) => `${s}.`);
-    note.textContent = said.join(' ');
-    note.classList.toggle('hidden', said.length === 0);
+    note.textContent = elements.continuous.map((s) => `${s}.`).join(' ');
+    note.classList.toggle('hidden', elements.continuous.length === 0);
   };
 
-  const sync = () => {
-    ctx.display.showSymmetry = toggle.checked && inStructureView;
-    panel.classList.toggle('hidden', !toggle.checked);
-    fill();
-  };
-
-  toggle.addEventListener('change', () => {
-    sync();
-    ctx.rerender();
-  });
   // model-views.ts asks on every change of view, and rebuilds after
   document.addEventListener('structure-tool-off', () => {
-    inStructureView = false;
     ctx.display.showSymmetry = false;
   });
   document.addEventListener('structure-tool-resume', () => {
-    inStructureView = true;
-    ctx.display.showSymmetry = toggle.checked;
+    ctx.display.showSymmetry = true;
   });
-  // a new structure has its own elements
+  // a new structure has its own elements; picks are kept by name, so a kind
+  // the new one has too (σv from water to ammonia) stays drawn
   const sceneBuilt = ctx.onSceneBuilt;
   ctx.onSceneBuilt = () => {
     sceneBuilt();
-    if (toggle.checked) fill();
+    fill();
   };
-  sync();
+  ctx.display.showSymmetry = true;
 }

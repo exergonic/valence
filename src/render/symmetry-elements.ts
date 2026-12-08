@@ -9,8 +9,10 @@
  * and write no depth, so the molecule shows through them and they never hide
  * each other.
  *
- * Every object carries its element's label in userData.symmetryLabel, so the
- * panel's list can light up one class (all six of methane's σd) by name.
+ * Every element is built and only the kinds the reader picked are visible:
+ * a hover over another kind in the panel's list shows it without a rebuild.
+ * Every object carries its element's label in userData.symmetryLabel, so a
+ * kind (all six of methane's σd) is found by name.
  */
 import * as THREE from 'three';
 import type { Molecule } from '../mol-parser';
@@ -76,14 +78,13 @@ function tag(object: THREE.Object3D, label: string): void {
   object.userData.restingOpacity = material.opacity;
 }
 
-export function renderSymmetryElements(group: THREE.Group, molecule: Molecule, elements: SymmetryElements, hidden: ReadonlySet<string>): void {
+export function renderSymmetryElements(group: THREE.Group, molecule: Molecule, elements: SymmetryElements, selection: readonly string[]): void {
   const centre = new THREE.Vector3(...elements.centre);
   const offsets = molecule.atoms.map((a) => new THREE.Vector3(a.x, a.y, a.z).sub(centre));
   const reach = Math.max(0, ...offsets.map((p) => p.length())) + MARGIN;
   const up = new THREE.Vector3(0, 1, 0);
 
   for (const axis of elements.axes) {
-    if (hidden.has(axis.label)) continue;
     const direction = new THREE.Vector3(...axis.direction);
     const radius = axis.principal ? PRINCIPAL_RADIUS : AXIS_RADIUS;
     const line = new THREE.Mesh(
@@ -103,7 +104,6 @@ export function renderSymmetryElements(group: THREE.Group, molecule: Molecule, e
   }
 
   for (const mirror of elements.mirrors) {
-    if (hidden.has(mirror.label)) continue;
     const normal = new THREE.Vector3(...mirror.normal);
     // the disc's radius: the farthest atom measured in the plane
     const inPlane = Math.max(0, ...offsets.map((p) => p.clone().addScaledVector(normal, -p.dot(normal)).length())) + MARGIN;
@@ -131,7 +131,7 @@ export function renderSymmetryElements(group: THREE.Group, molecule: Molecule, e
     group.add(rim);
   }
 
-  if (elements.inversion && !hidden.has('i') && elements.symbol !== 'Kh') {
+  if (elements.inversion && elements.symbol !== 'Kh') {
     const point = new THREE.Mesh(
       new THREE.SphereGeometry(0.09, 20, 14),
       new THREE.MeshBasicMaterial({ color: INVERSION_COLOR, transparent: true, opacity: 0.95, depthTest: false }),
@@ -145,15 +145,20 @@ export function renderSymmetryElements(group: THREE.Group, molecule: Molecule, e
     tag(label, 'i');
     group.add(label);
   }
+  highlightSymmetryElements(group, null, selection);
 }
 
-/** Light one class of elements and fade the rest; null puts them all back. */
-export function highlightSymmetryElements(group: THREE.Group, label: string | null): void {
+/** Bring one kind of element forward, picked or not, and fade the picked
+ *  ones behind it; null shows the picked kinds alone, as they rest. */
+export function highlightSymmetryElements(group: THREE.Group, label: string | null, selection: readonly string[]): void {
   for (const object of group.children) {
     const material = (object as THREE.Mesh).material as THREE.Material;
     const resting = object.userData.restingOpacity as number;
+    const kind = object.userData.symmetryLabel as string;
+    const picked = selection.includes(kind);
+    object.visible = picked || kind === label;
     if (label === null) material.opacity = resting;
-    else if (object.userData.symmetryLabel === label) material.opacity = Math.min(1, resting * 2.2);
+    else if (kind === label) material.opacity = Math.min(1, resting * 2.2);
     else material.opacity = resting * FADED;
   }
 }

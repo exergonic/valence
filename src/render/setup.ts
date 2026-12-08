@@ -139,11 +139,13 @@ export interface DisplaySettings {
   smoothMo: boolean;
   /** Opacity of the MO picture (both views) — 0.15..0.9. */
   moOpacity: number;
-  /** The point group's symmetry elements over the molecule: the Structure
-   *  view's checkbox, and only while that view is on (ui/symmetry-panel.ts). */
+  /** Whether the view on screen draws the symmetry elements at all — the
+   *  Structure view does (ui/symmetry-panel.ts). */
   showSymmetry: boolean;
-  /** Classes of elements the reader has unticked, by label ('σd', 'C₂′'). */
-  hiddenSymmetry: string[];
+  /** The kinds of symmetry element drawn, by label ('σd', 'C₂′'), in the
+   *  order they were picked: none until the reader picks one, as the
+   *  localized orbitals. A hover shows a kind without picking it. */
+  symmetrySelection: string[];
   /** Which quantity the level control sets: the fraction of the orbital's own
    *  weight the surface encloses (the default — the only setting that means
    *  the same thing on every orbital and element), or an absolute amplitude in
@@ -537,7 +539,7 @@ export function initScene(container: HTMLElement): SceneContext {
       smoothMo: true,
       moOpacity: 0.85,
       showSymmetry: false,
-      hiddenSymmetry: [],
+      symmetrySelection: [],
       isoMode: 'percentile',
       moIsovalue: MO_SURFACE_ISOVALUE,
       localizedIsovalue: LOCALIZED_ISOVALUE,
