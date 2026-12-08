@@ -737,14 +737,13 @@ function redrawScene(ctx: SceneContext) {
   showDipoleReadout(ctx, ctx.dipole, shown.model,
     ctx.dipole === null && ((gfn2Dipole && !gfn2ChargesFailed(ctx)) || hfDipole), fullDipole !== null);
 
-  // The symmetry elements, found once per structure and only in a view that
-  // lists them: the detection runs over every pair of atoms. Every element is
-  // built; the picked kinds are visible, and a hover shows another.
+  // The symmetry elements, found once per structure. Every element is built;
+  // the kinds picked in the Structure view's list are visible in every view —
+  // an MO's nodal planes are so often the molecule's mirrors — and a hover
+  // over the list shows another.
   clearSymmetryElements(ctx.symmetryGroup);
-  if (ctx.display.showSymmetry) {
-    renderSymmetryElements(ctx.symmetryGroup, ctx.currentMolecule, symmetryOnScreen(ctx), ctx.display.symmetrySelection);
-  }
-  ctx.symmetryGroup.visible = ctx.display.showSymmetry;
+  renderSymmetryElements(ctx.symmetryGroup, ctx.currentMolecule, symmetryOnScreen(ctx), ctx.display.symmetrySelection);
+  ctx.symmetryGroup.visible = true;
 
   // The ESP. Under GFN2: its own 0.001 au density surface, built in the
   // worker, coloured by the exact potential of its charge distribution — the

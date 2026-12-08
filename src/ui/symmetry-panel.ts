@@ -8,8 +8,9 @@
  * thicket, and the lesson is usually one kind at a time.
  *
  * Each row's dot is ringed in the colour its elements are drawn in, and
- * filled while they are drawn. Like the Structure view's tools, the elements
- * go off outside the view and come back with it, picks kept.
+ * filled while they are drawn. The list is the Structure view's, but what
+ * is picked there stays drawn in every view: an MO's nodal planes, a
+ * vibration's symmetry, are read against the same mirrors and axes.
  */
 import type { SceneContext } from '../render';
 import { highlightSymmetryElements, symmetryColor, symmetryOnScreen } from '../render';
@@ -128,13 +129,6 @@ export function setupSymmetryPanel(ctx: SceneContext): void {
     note.classList.toggle('hidden', elements.continuous.length === 0);
   };
 
-  // model-views.ts asks on every change of view, and rebuilds after
-  document.addEventListener('structure-tool-off', () => {
-    ctx.display.showSymmetry = false;
-  });
-  document.addEventListener('structure-tool-resume', () => {
-    ctx.display.showSymmetry = true;
-  });
   // a new structure has its own elements; picks are kept by name, so a kind
   // the new one has too (σv from water to ammonia) stays drawn
   const sceneBuilt = ctx.onSceneBuilt;
@@ -142,5 +136,4 @@ export function setupSymmetryPanel(ctx: SceneContext): void {
     sceneBuilt();
     fill();
   };
-  ctx.display.showSymmetry = true;
 }

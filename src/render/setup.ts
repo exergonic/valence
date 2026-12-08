@@ -139,9 +139,6 @@ export interface DisplaySettings {
   smoothMo: boolean;
   /** Opacity of the MO picture (both views) — 0.15..0.9. */
   moOpacity: number;
-  /** Whether the view on screen draws the symmetry elements at all — the
-   *  Structure view does (ui/symmetry-panel.ts). */
-  showSymmetry: boolean;
   /** The kinds of symmetry element drawn, by label ('σd', 'C₂′'), in the
    *  order they were picked: none until the reader picks one, as the
    *  localized orbitals. A hover shows a kind without picking it. */
@@ -538,7 +535,6 @@ export function initScene(container: HTMLElement): SceneContext {
       espOpacity: 0.5,
       smoothMo: true,
       moOpacity: 0.85,
-      showSymmetry: false,
       symmetrySelection: [],
       isoMode: 'percentile',
       moIsovalue: MO_SURFACE_ISOVALUE,
