@@ -219,6 +219,12 @@ Made with the user; the reasons are in NOTES.md under the date.
   groups gets a note: GFN2-xTB puts a sugar's chairs far too close. The
   Labels option "Axial / equatorial" marks every group on a ring in a chair,
   ax or eq, on the atom bonded to the ring.
+- **Symmetry elements** (2026-12-02, 2026-12-08): the Structure view lists
+  the point group's elements by kind, as a character table counts them, for
+  any structure that has one. A hover brings a kind forward; a click keeps
+  it drawn, as the localized orbitals are picked. What is picked there is
+  drawn in every view and carried from structure to structure by name. An
+  Sₙ is named on the proper axis it shares.
 - **The structure card; the views' fine print folded** (2026-11-09): what
   is known of the structure on screen, wherever it came from, is in the card
   its source chip opens under the header — source, charge, spin, how the run
@@ -321,20 +327,21 @@ Each module's header comment says what it does and why; this list says where.
   `esp-surface.ts` (the 0.001 au surface either engine's density gives),
   `worker-client.ts` (the two engines' worker plumbing),
   `mmff94-molecule.ts`, `parameter-warnings.ts`, `stereo-wedge.ts`,
-  `bond-integrity.ts`, `ring-pucker.ts`, `symmetrize.ts`, `torsion.ts` (a
+  `bond-integrity.ts`, `ring-pucker.ts`, `symmetrize.ts`, `symmetry-elements.ts` (the
+  operations gathered into the elements they are done about), `torsion.ts` (a
   bond turned by hand), `ring-flip.ts` (a chair flipped by hand, and the
   chair a build starts in)
 - `src/render/` — the Three.js layer, files named for what they draw:
   `bonds.ts`, `lobes.ts`, `hybrid-orbitals.ts` (VSEPR), `mo-lobes.ts` (MOs),
   `pi-systems.ts`, `atom-styles.ts`, `labels.ts`, `label-colors.ts`,
   `chem-data.ts`, `vibration.ts`, `view-orientation.ts`, `axis-legend.ts`,
-  `rebuild.ts`
+  `symmetry-elements.ts`, `rebuild.ts`
 - `src/ui/` — the sketcher (left), the scene, and the inspector (right, only
   the active view's controls); everything global in the settings drawer.
   `model-views.ts`, `controls.ts`, `jsme-panel.ts`, `sketcher-toolbar.ts`,
   `x-atom-labels.ts`, `periodic-table.ts`, `functional-groups.ts`,
   `mo-diagram.ts`, `donation-table.ts`, `thermo-panel.ts`, `thermo-readout.ts`, `hf-panel.ts`,
-  `turn-panel.ts`, `flip-panel.ts`, `long-runs.ts` (the 15 s gate they share), `tooltip.ts`, `context-menu.ts`, `examples.ts`, the export
+  `turn-panel.ts`, `flip-panel.ts`, `symmetry-panel.ts`, `long-runs.ts` (the 15 s gate they share), `tooltip.ts`, `context-menu.ts`, `examples.ts`, the export
   (`sdf-data.ts`, `mo-data.ts`), `theme.ts` (the three looks)
 - `src/utils/` — generic math, no chemistry: `vec3.ts`, `eigen.ts`,
   `march-tetrahedra.ts`
