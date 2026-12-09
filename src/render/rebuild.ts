@@ -38,6 +38,7 @@ import { resolveCharges } from '../chem/charge-model/bci-charges';
 import { labelPaletteFor } from './label-colors';
 import { renderSymmetryElements, clearSymmetryElements } from './symmetry-elements';
 import { renderNmrEnvironments, clearNmrEnvironments } from './nmr-environments';
+import { renderStereodescriptors, clearStereodescriptors } from './stereodescriptors';
 import { symmetryElements, type SymmetryElements } from '../geometry/symmetry-elements';
 
 // Remove every mesh from a group (recursively into nested groups),
@@ -752,6 +753,12 @@ function redrawScene(ctx: SceneContext) {
   const nmr = ctx.nmr?.molecule === ctx.currentMolecule ? ctx.nmr.environments : null;
   if (ctx.display.showNmr && nmr) renderNmrEnvironments(ctx.nmrGroup, ctx.currentMolecule, nmr, ctx.display);
   ctx.nmrGroup.visible = ctx.display.showNmr;
+
+  // R/S and E/Z, the same way: every mark built, the picked ones visible
+  clearStereodescriptors(ctx.stereoGroup);
+  const stereo = ctx.stereo?.molecule === ctx.currentMolecule ? ctx.stereo.descriptors : null;
+  if (ctx.display.showStereo && stereo) renderStereodescriptors(ctx.stereoGroup, ctx.currentMolecule, stereo, ctx.display);
+  ctx.stereoGroup.visible = ctx.display.showStereo;
 
   // The ESP. Under GFN2: its own 0.001 au density surface, built in the
   // worker, coloured by the exact potential of its charge distribution — the

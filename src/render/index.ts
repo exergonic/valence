@@ -9,3 +9,4 @@ export {
 } from './rebuild';
 export { highlightSymmetryElements, symmetryColor } from './symmetry-elements';
 export { highlightNmrEnvironment, nmrColor } from './nmr-environments';
+export { highlightStereodescriptor } from './stereodescriptors';

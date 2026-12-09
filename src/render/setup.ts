@@ -8,6 +8,7 @@ import type { Gfn2Properties, Gfn2ChargeSets } from '../geometry/gfn2-refine';
 import type { HfSinglePoint } from '../geometry/hf-single-point';
 import type { SymmetryElements } from '../geometry/symmetry-elements';
 import type { NmrEnvironments } from '../chem/nmr-environments';
+import type { Stereodescriptors } from '../chem/stereodescriptors';
 import type { Gfn2Ladder } from '../chem/gfn2-xtb/orbital-ladder';
 import type { NormalMode } from '../chem/gfn2-xtb/normal-modes';
 import type { Thermochemistry } from '../chem/gfn2-xtb/thermochemistry';
@@ -152,6 +153,12 @@ export interface DisplaySettings {
   /** Whether the view on screen draws them: the Structure view only, since
    *  a playing vibration would carry the atoms out of their halos. */
   showNmr: boolean;
+  /** The stereocentres and stereogenic bonds marked, by their keys (the same
+   *  in every conformer). None until picked. */
+  stereoSelection: string[];
+  /** Whether the view on screen draws their marks: the Structure view only,
+   *  as the NMR halos. */
+  showStereo: boolean;
   /** Which quantity the level control sets: the fraction of the orbital's own
    *  weight the surface encloses (the default — the only setting that means
    *  the same thing on every orbital and element), or an absolute amplitude in
@@ -269,6 +276,11 @@ export interface SceneContext {
    *  null inside when OpenChemLib could not read it. Filled by the Structure
    *  panel once OpenChemLib has loaded (ui/nmr-panel.ts). */
   nmr: { molecule: Molecule; environments: NmrEnvironments | null } | null;
+  /** The rings and labels of the stereodescriptors (render/stereodescriptors.ts). */
+  stereoGroup: THREE.Group;
+  /** R/S and E/Z of the structure on screen, paired with it; filled by the
+   *  Structure panel once OpenChemLib has read it (ui/stereo-panel.ts). */
+  stereo: { molecule: Molecule; descriptors: Stereodescriptors | null } | null;
   atomRig: { key: THREE.DirectionalLight; fill: THREE.DirectionalLight; rim: THREE.DirectionalLight };
   display: DisplaySettings;
   currentMolecule?: Molecule;
@@ -457,6 +469,9 @@ export function initScene(container: HTMLElement): SceneContext {
   const nmrGroup = new THREE.Group();
   nmrGroup.visible = false;
   scene.add(nmrGroup);
+  const stereoGroup = new THREE.Group();
+  stereoGroup.visible = false;
+  scene.add(stereoGroup);
 
   let autoRotate = false;
   const frame: SceneContext['frame'] = { onFrame: null };
@@ -487,6 +502,7 @@ export function initScene(container: HTMLElement): SceneContext {
       moGroup.rotation.y += 0.005;
       symmetryGroup.rotation.y += 0.005;
       nmrGroup.rotation.y += 0.005;
+      stereoGroup.rotation.y += 0.005;
     }
     // fires 'change' while the camera is still moving, which asks for the next frame
     controls.update();
@@ -533,7 +549,7 @@ export function initScene(container: HTMLElement): SceneContext {
   };
 
   return {
-    scene, camera, renderer, controls, moleculeGroup, orbitalGroup, labelGroup, orbitalLabelGroup, piSystemGroup, dipoleGroup, espGroup, moGroup, symmetryGroup, symmetry: null, nmrGroup, nmr: null, atomRig,
+    scene, camera, renderer, controls, moleculeGroup, orbitalGroup, labelGroup, orbitalLabelGroup, piSystemGroup, dipoleGroup, espGroup, moGroup, symmetryGroup, symmetry: null, nmrGroup, nmr: null, stereoGroup, stereo: null, atomRig,
     display: {
       atomScale: 1, bondScale: 1, labelMode: 'atom', orbitalPreset: 'metallic', atomStyle: 'glossy', bgColor: '#ffffff',
       colors: { scheme: 'element', sigma: [0, 0, 1], pi: [0.58, 0.7, 1], lonePair: [0.1, 0.7, 1] },
@@ -558,6 +574,8 @@ export function initScene(container: HTMLElement): SceneContext {
       nmrNucleus: 'H',
       nmrSelection: [],
       showNmr: true,
+      stereoSelection: [],
+      showStereo: true,
       isoMode: 'percentile',
       moIsovalue: MO_SURFACE_ISOVALUE,
       localizedIsovalue: LOCALIZED_ISOVALUE,

@@ -31,7 +31,7 @@ export function nmrColor(nucleus: 'H' | 'C', position: number): string {
 }
 
 /** Around the atom as drawn: well clear of a ball, just clear of a vdW sphere. */
-function haloRadius(element: string, display: DisplaySettings): number {
+export function haloRadius(element: string, display: DisplaySettings): number {
   if (display.representation === 'space-filling') return getVdwRadius(element) * 1.08;
   const drawn = display.representation === 'stick' ? stickRadius(display) : getVisualRadius(element) * display.atomScale;
   return Math.max(drawn * 1.6, drawn + 0.2);

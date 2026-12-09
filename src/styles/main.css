@@ -27,6 +27,7 @@
   --text-faint: #7d8590;
 
   --accent: #7aa7ff;
+  --stereo-mark: #f59f00; /* the scene's stereo rings (render/stereodescriptors.ts) */
   --accent-hover: #9ec1ff;
   --accent-ink: #0b0c0e;      /* text on an accent fill */
   --accent-soft: rgba(122, 167, 255, 0.14);
@@ -81,6 +82,7 @@
   --text-faint: #7a8ba1;
 
   --accent: #8fb8e8;
+  --stereo-mark: #f59f00; /* the scene's stereo rings (render/stereodescriptors.ts) */
   --accent-hover: #b4d0f2;
   --accent-ink: #08101b;
   --accent-soft: rgba(143, 184, 232, 0.16);
@@ -129,6 +131,7 @@
   --text-faint: #646b76;
 
   --accent: #2f6fe0;
+  --stereo-mark: #f59f00; /* the scene's stereo rings (render/stereodescriptors.ts) */
   --accent-hover: #1f5bc8;
   --accent-ink: #ffffff;
   --accent-soft: rgba(47, 111, 224, 0.1);
@@ -1971,7 +1974,8 @@ html.projector #tooltip { font-size: 17px; padding: 6px 12px; }
 
 /* a structure with no element has no list (beats the view's own display rule) */
 #inspector #symmetry-section.hidden,
-#inspector #nmr-section.hidden { display: none; }
+#inspector #nmr-section.hidden,
+#inspector #stereo-section.hidden { display: none; }
 
 /* ── Symmetry elements: the point group, and its elements by kind ── */
 
@@ -2006,6 +2010,18 @@ html.projector #tooltip { font-size: 17px; padding: 6px 12px; }
 }
 
 .symmetry-list .orb-type { font-family: inherit; font-size: 12px; }
+
+/* Stereochemistry: the dot ringed in the marks' colour, filled while marked,
+   and the descriptor right-aligned */
+.symmetry-list .stereo-dot { border-color: var(--stereo-mark); }
+.symmetry-list .stereo-dot.picked { background: var(--stereo-mark); }
+
+.stereo-descriptor {
+  flex: 0 0 auto;
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--text);
+}
 
 /* ── Flip a ring: its two chairs, the one on screen marked ── */
 

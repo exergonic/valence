@@ -441,6 +441,22 @@
             </details>
           </section>
 
+          <!-- R/S at each stereocentre, E/Z at each stereogenic double bond -->
+          <section id="stereo-section" class="inspector-section for-structure hidden">
+            <span class="ctrl-label">Stereochemistry</span>
+            <p id="stereo-count" class="symmetry-group"></p>
+            <div id="stereo-list" class="symmetry-list" role="group" aria-label="Stereocentres and stereogenic double bonds: hover one to see it, click to keep it marked"></div>
+            <details class="view-notes" id="stereo-reading">
+              <summary>Reading the descriptors</summary>
+              <div class="view-notes-body">
+                <p>Hover a stereocentre or a double bond to see it on the molecule; click it to keep it marked, and again to take the mark away.</p>
+                <p>R and S, E and Z are the Cahn–Ingold–Prelog names, read from the structure on screen, not the sketch: a double bond turned by hand past 90° is renamed. An allene’s central carbon, or the axis of a hindered biaryl, is named M or P.</p>
+                <p>A nitrogen with three groups and a lone pair is not listed: it inverts far faster than it can be isolated.</p>
+                <p>The descriptors are OpenChemLib’s; the numbers are the atoms’, as Labels → Element + number shows them.</p>
+              </div>
+            </details>
+          </section>
+
           <!-- the point group's symmetry elements, drawn over the molecule -->
           <section id="symmetry-section" class="inspector-section for-structure hidden">
             <span class="ctrl-label">Symmetry elements</span>
