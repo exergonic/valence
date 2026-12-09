@@ -47,16 +47,20 @@ export function stereodescriptors(molecule: Molecule): Stereodescriptors | null 
   if (!reading) return null;
   const { mol, valenceIndex } = reading;
   const M = OCL.Molecule;
-  let ids: string[];
   try {
-    ids = mol.getDiastereotopicAtomIDs();
     mol.ensureHelperArrays(M.cHelperCIP);
   } catch {
     return null;
   }
-  // the atom's graph code, made unique by its index: two centres equivalent
-  // by symmetry (both of (R,R)-tartaric acid's) share a code
-  const keyOf = (j: number) => `${ids[j]}@${valenceIndex[j]}`;
+  // A pick's key: the molecule's bond graph — its elements and bonds, no
+  // geometry — and the atom's index. A turned bond or a flipped ring keeps
+  // both, so the pick survives even a double bond turned from E to Z, which
+  // is a different diastereomer to OpenChemLib (its atom codes change, and
+  // stripping the stereo flags does not help: it reads them again from the
+  // coordinates). A different molecule, or the same one drawn again in
+  // another order, lets the pick lapse.
+  const graph = `${molecule.atoms.map((a) => a.element).join(',')}|${molecule.bonds.map((b) => `${b.atom1Index}-${b.atom2Index}:${b.order}`).join(',')}`;
+  const keyOf = (j: number) => `${graph}#${valenceIndex[j]}`;
   const doubleBonds = (i: number) => molecule.bonds.filter((b) => (b.atom1Index === i || b.atom2Index === i) && b.order === 2).length;
 
   const centres: Stereocentre[] = [];
@@ -81,7 +85,7 @@ export function stereodescriptors(molecule: Molecule): Stereodescriptors | null 
     const descriptor = parity === M.cBondCIPParityEorP ? (double ? 'E' : 'P')
       : parity === M.cBondCIPParityZorM ? (double ? 'Z' : 'M')
         : '?';
-    bonds.push({ key: `${keyOf(j)}=${keyOf(k)}`, atoms, descriptor });
+    bonds.push({ key: `${graph}#${atoms[0]}=${atoms[1]}`, atoms, descriptor });
   }
 
   centres.sort((a, b) => a.atom - b.atom);

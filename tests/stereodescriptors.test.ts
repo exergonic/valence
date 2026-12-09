@@ -49,7 +49,10 @@ describe('the stereodescriptors', () => {
     const doubleBond = trans.bonds.findIndex((b) => b.order === 2);
     const about = torsionAbout(trans, doubleBond);
     if (!('torsion' in about)) throw new Error(about.refusal);
-    expect(names(turnTorsion(trans, about.torsion, 0))).toEqual({ centres: [], bonds: ['Z'] });
+    const turned = turnTorsion(trans, about.torsion, 0);
+    expect(names(turned)).toEqual({ centres: [], bonds: ['Z'] });
+    // and its pick survives the turn: the key is the graph's, not the stereo's
+    expect(stereodescriptors(turned)!.bonds[0].key).toBe(stereodescriptors(trans)!.bonds[0].key);
   }, 120_000);
 
   it('keeps two centres equivalent by symmetry apart', async () => {
