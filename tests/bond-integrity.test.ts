@@ -249,7 +249,8 @@ describe('a three-membered ring that closes', () => {
   });
 
   it('builds the wedged cation: the open cation held, the bromonium behind the button', async () => {
-    const local = await localGeometry(parseMolBlock(BROMOETHYL_CATION_WEDGED));
+    // the held run is timed by the work done, as the bromonium's above is
+    const local = await onCpuClock(() => localGeometry(parseMolBlock(BROMOETHYL_CATION_WEDGED)));
     expect(local?.engine).toBe('held');
     expect(local!.bondingChange).toMatch(/three-membered ring/);
     const [, c2, br] = local!.molecule.atoms;

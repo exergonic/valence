@@ -6921,6 +6921,7 @@ runs converged) in 12.3 s of CPU — SMT and cache contention inflate CPU time
 too, 1.8× here, but that leaves 2.4× of room under the budget — and 62 s of
 wall.
 
-The other pipeline tests run on the wall clock still. The wedged
-2-bromoethyl cation's held test, in the same file, takes the same path and
-could fail the same way on a slow enough day; it has not yet.
+The wedged 2-bromoethyl cation's held test, in the same file, takes the same
+path and could fail the same way on a slow enough day, though it had not
+yet; it runs on the CPU clock too. The other pipeline tests run on the wall
+clock still.
