@@ -377,13 +377,17 @@ Each module's header comment says what it does and why; this list says where.
 
 ## Conventions
 - **One cheminformatics library: OpenChemLib** (2026-11-24, replacing "no
-  cheminformatics libraries"). It may do what Valence does not teach and
+  cheminformatics libraries"; widened 2026-12-09). It may do what Valence
   would otherwise hand-roll with gaps: reading a structure (kekulization,
-  aromaticity, stereo, hydrogens) and ring conformations. Never the chemistry
-  the views teach — the VSEPR picture, the orbitals, the charges — and never
-  an acyclic torsion (Wedges say what leaves the plane). Nothing it produces
-  is trusted: its structure passes the same guard, and the embedder's own
-  start stands in when it fails. Any other toolkit, ask first.
+  aromaticity, stereo, hydrogens, functional groups), ring conformations,
+  and what the bond graph alone says — which atoms are equivalent (the ¹H
+  and ¹³C environments) and the stereodescriptors (R/S, E/Z). Never the
+  chemistry the views teach from the electrons — the VSEPR picture, the
+  orbitals, the charges — and never an acyclic torsion (Wedges say what
+  leaves the plane). Nothing it produces is trusted: its structure passes
+  the same guard, and the embedder's own start stands in when it fails; its
+  version is pinned exactly, and what Valence takes from it is pinned in
+  `tests/openchemlib.test.ts`. Any other toolkit, ask first.
 - Hybridization is an electron-domain count from the bond graph (σ bonds + lone
   pairs, shifted by formal charge) — never a measured angle, which is the output.
 - Orbital lobes are surfaces of revolution → `THREE.LatheGeometry`.

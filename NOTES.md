@@ -6774,3 +6774,35 @@ Then, the same day, the rest of what the user asked for, one at a time:
 Single elements of a kind (water's one σv in the molecular plane) stay
 unpickable: the kinds are enough for lessons, the user says, until a
 clear use for the members comes up.
+
+## OpenChemLib installed; its rule widened (2026-12-09)
+
+Decided with the user: OpenChemLib goes in (openchemlib 9.26.0, BSD-3,
+pinned exactly) for the ¹H and ¹³C environments, for stereodescriptors as
+a Labels option, for functional groups, and to retire the hand-rolled
+structure reading behind three Known limitations (kekulization of
+monocycles only, aromatic bond order 4 in molfiles, the H filler at ±1).
+A couple of megabytes (1.1 MB of JavaScript, 1.3 MB of resources.json that
+only the conformer generator reads) is worth it. It loads in the browser in
+about 0.4 s (the dev server, uncached).
+
+What a probe found, before anything was built on it:
+- `getDiastereotopicAtomIDs` groups every atom, hydrogens included, as NMR
+  in the fast-exchange limit sees them: bromoethane 2 ¹H environments,
+  ethanol 3 (its CH₂ enantiotopic, one signal), (R)-2-bromobutane 5 (its
+  CH₂ diastereotopic, two), cyclohexane 1, DMF 2 for ¹H and 2 for ¹³C.
+- `getSymmetryRank` ranks the heavy atoms but returns nothing for explicit
+  hydrogens, and on 9.25.0 (the playground's copy) nothing at all; the
+  `Canonizer`'s ranks returned nothing on 9.25.0 either. So the IDs, not
+  the ranks, are the route to equivalence.
+- `getAtomCIPParity` and `getBondCIPParity` give R/S and E/Z.
+
+DMF is the teaching moment the user wants kept: the bond graph has one
+N-methyl environment, as a student reading the C–N single bond of the Lewis
+structure would expect, and the slow rotation about the amide's partial
+double bond makes it two at room temperature. The graph answer is the
+fast-exchange limit; what is slower than the NMR time-scale is the lesson.
+
+The answers Valence relies on are pinned in `tests/openchemlib.test.ts`,
+so an upgrade that changes one fails there first. Nothing in the app uses
+it yet; the equivalence colouring is first.
