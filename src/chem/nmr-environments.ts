@@ -20,14 +20,12 @@
  * the amide's partial double bond makes them two at room temperature — what
  * is slower than the NMR time-scale is a lesson of its own.
  *
- * The structure goes to OpenChemLib as a molfile with its 3D coordinates, so
- * each stereocentre's configuration is read from the geometry on screen.
- * OpenChemLib moves hydrogens to the end of its atom table and flips y and z,
- * so its atoms are matched back to Valence's by element and position, never
- * by index.
+ * The structure is read by OpenChemLib as it stands on screen
+ * (read-openchemlib.ts), so each stereocentre's configuration is the
+ * geometry's.
  */
-import * as OCL from 'openchemlib';
 import type { Molecule } from '../mol-parser';
+import { readWithOpenChemLib } from './read-openchemlib';
 
 export interface NmrEnvironment {
   /** OpenChemLib's code for it: the same in every conformer of the molecule,
@@ -45,55 +43,17 @@ export interface NmrEnvironments {
   carbon: NmrEnvironment[];
 }
 
-/** Within this (Å) an OpenChemLib atom is the Valence atom at that position:
- *  the molfile carries four decimals. */
-const SAME_POSITION = 1e-3;
-
-/** A V2000 molfile of the structure: elements, 3D coordinates, bonds, charges
- *  and radicals — what OpenChemLib needs to read its graph and stereo. */
-function molfileOf(molecule: Molecule): string {
-  const { atoms, bonds } = molecule;
-  const lines = ['', '  Valence', ''];
-  lines.push(`${String(atoms.length).padStart(3)}${String(bonds.length).padStart(3)}  0  0  0  0  0  0  0  0999 V2000`);
-  for (const a of atoms) {
-    lines.push(`${a.x.toFixed(4).padStart(10)}${a.y.toFixed(4).padStart(10)}${a.z.toFixed(4).padStart(10)} ${a.element.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`);
-  }
-  for (const b of bonds) {
-    lines.push(`${String(b.atom1Index + 1).padStart(3)}${String(b.atom2Index + 1).padStart(3)}${String(b.order).padStart(3)}  0  0  0  0`);
-  }
-  atoms.forEach((a, i) => {
-    if (a.charge) lines.push(`M  CHG  1${String(i + 1).padStart(4)}${String(a.charge).padStart(4)}`);
-    // a doublet for one dot; two dots are a carbene, singlet or triplet alike to the graph
-    if (a.radical) lines.push(`M  RAD  1${String(i + 1).padStart(4)}${String(a.radical === 2 ? 1 : 2).padStart(4)}`);
-  });
-  lines.push('M  END');
-  return lines.join('\n');
-}
-
 /** The environments of the hydrogens and the carbons, each in order of its
  *  first atom; null when OpenChemLib cannot read the structure. */
 export function nmrEnvironments(molecule: Molecule): NmrEnvironments | null {
-  let mol: OCL.Molecule;
+  const reading = readWithOpenChemLib(molecule);
+  if (!reading) return null;
+  const { mol, valenceIndex } = reading;
   let ids: string[];
   try {
-    mol = OCL.Molecule.fromMolfile(molfileOf(molecule));
     ids = mol.getDiastereotopicAtomIDs();
   } catch {
     return null;
-  }
-  if (mol.getAllAtoms() !== molecule.atoms.length) return null;
-
-  // OpenChemLib's atom → Valence's, by element and position (y and z flipped)
-  const valenceIndex: number[] = [];
-  for (let j = 0; j < mol.getAllAtoms(); j++) {
-    const x = mol.getAtomX(j);
-    const y = -mol.getAtomY(j);
-    const z = -mol.getAtomZ(j);
-    const label = mol.getAtomLabel(j);
-    const i = molecule.atoms.findIndex((a) => a.element === label
-      && Math.abs(a.x - x) < SAME_POSITION && Math.abs(a.y - y) < SAME_POSITION && Math.abs(a.z - z) < SAME_POSITION);
-    if (i < 0) return null;
-    valenceIndex[j] = i;
   }
 
   const neighbour = (i: number): number => {
