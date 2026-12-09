@@ -317,8 +317,9 @@ Each module's header comment says what it does and why; this list says where.
     `lewis-orbitals.ts`
   - root — shared tables and graph fixes: `radii.ts`, `assign-mass.ts`,
     `kekulize-smiles.ts`, `fill-hydrogens.ts`, `valence-electrons.ts`,
-    `elements.ts`, `d-electron-count.ts`, `nmr-environments.ts` (the ¹H and
-    ¹³C environments, OpenChemLib's)
+    `elements.ts`, `d-electron-count.ts`, `read-openchemlib.ts` (the
+    structure on screen as OpenChemLib reads it), `nmr-environments.ts` (the
+    ¹H and ¹³C environments), `stereodescriptors.ts` (R/S, E/Z)
 - `src/geometry/` — the 3D pipeline (it consumes the VSEPR directions, so it
   sits above `chem/`): `resolve3d.ts` + `validate-structure.ts`, `place3d.ts`
   (the embedder), `bridged-rings.ts` (a bridged ring system, placed from its
@@ -336,13 +337,14 @@ Each module's header comment says what it does and why; this list says where.
   `bonds.ts`, `lobes.ts`, `hybrid-orbitals.ts` (VSEPR), `mo-lobes.ts` (MOs),
   `pi-systems.ts`, `atom-styles.ts`, `labels.ts`, `label-colors.ts`,
   `chem-data.ts`, `vibration.ts`, `view-orientation.ts`, `axis-legend.ts`,
-  `symmetry-elements.ts`, `nmr-environments.ts`, `rebuild.ts`
+  `symmetry-elements.ts`, `nmr-environments.ts`, `stereodescriptors.ts`,
+  `rebuild.ts`
 - `src/ui/` — the sketcher (left), the scene, and the inspector (right, only
   the active view's controls); everything global in the settings drawer.
   `model-views.ts`, `controls.ts`, `jsme-panel.ts`, `sketcher-toolbar.ts`,
   `x-atom-labels.ts`, `periodic-table.ts`, `functional-groups.ts`,
   `mo-diagram.ts`, `donation-table.ts`, `thermo-panel.ts`, `thermo-readout.ts`, `hf-panel.ts`,
-  `turn-panel.ts`, `flip-panel.ts`, `symmetry-panel.ts`, `nmr-panel.ts`, `long-runs.ts` (the 15 s gate they share), `tooltip.ts`, `context-menu.ts`, `examples.ts`, the export
+  `turn-panel.ts`, `flip-panel.ts`, `symmetry-panel.ts`, `nmr-panel.ts`, `stereo-panel.ts`, `long-runs.ts` (the 15 s gate they share), `tooltip.ts`, `context-menu.ts`, `examples.ts`, the export
   (`sdf-data.ts`, `mo-data.ts`), `theme.ts` (the three looks)
 - `src/utils/` — generic math, no chemistry: `vec3.ts`, `eigen.ts`,
   `march-tetrahedra.ts`

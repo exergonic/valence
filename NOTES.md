@@ -6846,3 +6846,45 @@ Decisions taken here, open to the user:
   different molecule.
 - OpenChemLib is a chunk of its own, fetched the first time a structure is
   built; the section appears once it has read the structure.
+
+## A Stereochemistry list: R/S and E/Z (2026-12-09, later)
+
+The user's call, after the NMR environments: R/S is not a Labels option
+either (there are many already, and one Labels choice hides the others), but
+a "Stereochemistry" section of the Structure panel under the NMR
+environments, picked as the other lists are. Each stereocentre is a row,
+"C4 · R"; each stereogenic double bond, "C2=C3 · E". The marks are rings
+around the atoms — rings, where the NMR marks are filled halos, so the two
+never read as one — with the descriptor in a label beside, drawn over the
+atoms. The halos' and rings' choices of the NMR list hold here too: the
+Structure view only, picks following the molecule (the user approved both
+the same day).
+
+From the 3D structure (src/chem/stereodescriptors.ts, OpenChemLib's CIP
+parities), so the descriptor is the geometry's: in the browser,
+(E)-pent-3-en-2-ol's C=C turned by hand to 0° read Z, its picks kept. An
+allene's centre and a biaryl's axis would be named M or P, OpenChemLib
+giving them under the same codes; neither is tested yet. Nitrogen
+stereocentres are not listed (fast inversion), and pseudoasymmetric r/s
+are not told from R/S.
+
+Two things found on the way:
+- A pick's key cannot be OpenChemLib's diastereotopic atom code: it encodes
+  the configuration, so turning E to Z (a different diastereomer) changed
+  every code and dropped the picks; stripping the stereo flags does not
+  help, since OpenChemLib reads the configuration again from the 3D
+  coordinates. The key is Valence's bond graph and the atom's index. The NMR
+  list keeps OpenChemLib's code, so its picks do lapse when a double bond is
+  turned through 90° — a different diastereomer, whose environments may
+  differ.
+- OpenChemLib's own SMILES-to-molfile layout drew (Z)-2-butene as a trans
+  zigzag with the double bond marked "either" (stereo flag 3): its 2D
+  layout is not a sketch for E/Z. The tests reach Z by turning E.
+
+The shared step — the structure as a 3D molfile, OpenChemLib's atoms
+matched back by element and position — moved into
+src/chem/read-openchemlib.ts once it had two users.
+
+The held diphenylethylene bromonium test (tests/bond-integrity.test.ts)
+failed twice today in the full suite at 30.2 s, the optimiser's budget, and
+passed alone both times: under a loaded machine its run reaches the budget.
