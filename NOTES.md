@@ -6888,3 +6888,39 @@ src/chem/read-openchemlib.ts once it had two users.
 The held diphenylethylene bromonium test (tests/bond-integrity.test.ts)
 failed twice today in the full suite at 30.2 s, the optimiser's budget, and
 passed alone both times: under a loaded machine its run reaches the budget.
+
+## The held bromonium test, timed by the work and not the wall (2026-12-09)
+
+Why the test above failed. The held run is not given a budget of its own: it
+gets what the free run leaves of the one 30 s deadline (gfn2-refine.worker.ts,
+`relax(from)` after the free result is assessed). Alone, the whole run —
+free, then held — takes 6.7 s. Under load the wall clock runs ahead of the
+work, the free run spends the budget, and the held relax starts past the
+deadline: Berny's loop never runs, the ladder's oracle throws "out of time"
+on its first call, `relax` returns null, and the watched point — the lowest
+free-run point still the molecule drawn — stands in with `restrained: false`.
+That is the `expected false to be true`: `held.restrained`.
+
+Measured on this machine, the clock in the run scaled to fake the load:
+- up to 4.5×: the run ends at 29 s, both runs converged, C3···Br2 2.50 Å —
+  the test's answer;
+- 5×: the held run stops short (not converged) at 2.49 Å, still in the test's
+  window, so it passes;
+- 6×: the held run gets a few steps and stops at 2.29 Å, so `r > 2.4` fails;
+- 8×: the free run itself stops short (C–Br 2.84 Å, not converged) and the
+  held run gets nothing: `restrained` false, the reported failure.
+And for real, with 40 busy-loop processes on the 16 logical cores: the wall
+clock run ended at 31 s with `restrained: false`, the 8× picture exactly.
+
+The fix is in the test, not the app (the 30 s budget is a rule): the test
+runs the pipeline with `performance.now` counting the test thread's CPU time
+(`onCpuClock`, tests/helpers/local-geometry.ts). The engine is
+single-threaded wasm on that thread, so its CPU time is the work done. Under
+the same 40-process load it gave the unloaded answer exactly (2.50 Å, both
+runs converged) in 12.3 s of CPU — SMT and cache contention inflate CPU time
+too, 1.8× here, but that leaves 2.4× of room under the budget — and 62 s of
+wall.
+
+The other pipeline tests run on the wall clock still. The wedged
+2-bromoethyl cation's held test, in the same file, takes the same path and
+could fail the same way on a slow enough day; it has not yet.
