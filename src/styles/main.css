@@ -1970,7 +1970,8 @@ html.projector #tooltip { font-size: 17px; padding: 6px 12px; }
 #symmetry-note.hidden { display: none; }
 
 /* a structure with no element has no list (beats the view's own display rule) */
-#inspector #symmetry-section.hidden { display: none; }
+#inspector #symmetry-section.hidden,
+#inspector #nmr-section.hidden { display: none; }
 
 /* ── Symmetry elements: the point group, and its elements by kind ── */
 

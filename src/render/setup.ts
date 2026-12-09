@@ -7,6 +7,7 @@ import type { ResolvedCharges } from '../chem/charge-model/bci-charges';
 import type { Gfn2Properties, Gfn2ChargeSets } from '../geometry/gfn2-refine';
 import type { HfSinglePoint } from '../geometry/hf-single-point';
 import type { SymmetryElements } from '../geometry/symmetry-elements';
+import type { NmrEnvironments } from '../chem/nmr-environments';
 import type { Gfn2Ladder } from '../chem/gfn2-xtb/orbital-ladder';
 import type { NormalMode } from '../chem/gfn2-xtb/normal-modes';
 import type { Thermochemistry } from '../chem/gfn2-xtb/thermochemistry';
@@ -143,6 +144,14 @@ export interface DisplaySettings {
    *  order they were picked: none until the reader picks one, as the
    *  localized orbitals. A hover shows a kind without picking it. */
   symmetrySelection: string[];
+  /** Which nucleus the Structure view's NMR list shows. */
+  nmrNucleus: 'H' | 'C';
+  /** The ¹H and ¹³C environments drawn, by OpenChemLib's id — the same in
+   *  every conformer, so a pick outlasts a turned bond. None until picked. */
+  nmrSelection: string[];
+  /** Whether the view on screen draws them: the Structure view only, since
+   *  a playing vibration would carry the atoms out of their halos. */
+  showNmr: boolean;
   /** Which quantity the level control sets: the fraction of the orbital's own
    *  weight the surface encloses (the default — the only setting that means
    *  the same thing on every orbital and element), or an absolute amplitude in
@@ -254,6 +263,12 @@ export interface SceneContext {
   /** The elements of the structure on screen, found once when first shown
    *  and paired with their molecule, like the GFN2 bundles. */
   symmetry: { molecule: Molecule; elements: SymmetryElements } | null;
+  /** The halos of the NMR environments (render/nmr-environments.ts). */
+  nmrGroup: THREE.Group;
+  /** The ¹H and ¹³C environments of the structure on screen, paired with it;
+   *  null inside when OpenChemLib could not read it. Filled by the Structure
+   *  panel once OpenChemLib has loaded (ui/nmr-panel.ts). */
+  nmr: { molecule: Molecule; environments: NmrEnvironments | null } | null;
   atomRig: { key: THREE.DirectionalLight; fill: THREE.DirectionalLight; rim: THREE.DirectionalLight };
   display: DisplaySettings;
   currentMolecule?: Molecule;
@@ -439,6 +454,9 @@ export function initScene(container: HTMLElement): SceneContext {
   const symmetryGroup = new THREE.Group();
   symmetryGroup.visible = false;
   scene.add(symmetryGroup);
+  const nmrGroup = new THREE.Group();
+  nmrGroup.visible = false;
+  scene.add(nmrGroup);
 
   let autoRotate = false;
   const frame: SceneContext['frame'] = { onFrame: null };
@@ -468,6 +486,7 @@ export function initScene(container: HTMLElement): SceneContext {
       espGroup.rotation.y += 0.005;
       moGroup.rotation.y += 0.005;
       symmetryGroup.rotation.y += 0.005;
+      nmrGroup.rotation.y += 0.005;
     }
     // fires 'change' while the camera is still moving, which asks for the next frame
     controls.update();
@@ -514,7 +533,7 @@ export function initScene(container: HTMLElement): SceneContext {
   };
 
   return {
-    scene, camera, renderer, controls, moleculeGroup, orbitalGroup, labelGroup, orbitalLabelGroup, piSystemGroup, dipoleGroup, espGroup, moGroup, symmetryGroup, symmetry: null, atomRig,
+    scene, camera, renderer, controls, moleculeGroup, orbitalGroup, labelGroup, orbitalLabelGroup, piSystemGroup, dipoleGroup, espGroup, moGroup, symmetryGroup, symmetry: null, nmrGroup, nmr: null, atomRig,
     display: {
       atomScale: 1, bondScale: 1, labelMode: 'atom', orbitalPreset: 'metallic', atomStyle: 'glossy', bgColor: '#ffffff',
       colors: { scheme: 'element', sigma: [0, 0, 1], pi: [0.58, 0.7, 1], lonePair: [0.1, 0.7, 1] },
@@ -536,6 +555,9 @@ export function initScene(container: HTMLElement): SceneContext {
       smoothMo: true,
       moOpacity: 0.85,
       symmetrySelection: [],
+      nmrNucleus: 'H',
+      nmrSelection: [],
+      showNmr: true,
       isoMode: 'percentile',
       moIsovalue: MO_SURFACE_ISOVALUE,
       localizedIsovalue: LOCALIZED_ISOVALUE,

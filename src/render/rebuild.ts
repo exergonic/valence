@@ -37,6 +37,7 @@ import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
 import { resolveCharges } from '../chem/charge-model/bci-charges';
 import { labelPaletteFor } from './label-colors';
 import { renderSymmetryElements, clearSymmetryElements } from './symmetry-elements';
+import { renderNmrEnvironments, clearNmrEnvironments } from './nmr-environments';
 import { symmetryElements, type SymmetryElements } from '../geometry/symmetry-elements';
 
 // Remove every mesh from a group (recursively into nested groups),
@@ -744,6 +745,13 @@ function redrawScene(ctx: SceneContext) {
   clearSymmetryElements(ctx.symmetryGroup);
   renderSymmetryElements(ctx.symmetryGroup, ctx.currentMolecule, symmetryOnScreen(ctx), ctx.display.symmetrySelection);
   ctx.symmetryGroup.visible = true;
+
+  // The ¹H and ¹³C environments: every one built, the picked ones visible,
+  // once OpenChemLib has read this structure (the Structure panel asks it).
+  clearNmrEnvironments(ctx.nmrGroup);
+  const nmr = ctx.nmr?.molecule === ctx.currentMolecule ? ctx.nmr.environments : null;
+  if (ctx.display.showNmr && nmr) renderNmrEnvironments(ctx.nmrGroup, ctx.currentMolecule, nmr, ctx.display);
+  ctx.nmrGroup.visible = ctx.display.showNmr;
 
   // The ESP. Under GFN2: its own 0.001 au density surface, built in the
   // worker, coloured by the exact potential of its charge distribution — the

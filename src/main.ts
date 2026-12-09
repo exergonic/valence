@@ -21,6 +21,7 @@ import { setupHfPanel } from './ui/hf-panel';
 import { setupTurnPanel } from './ui/turn-panel';
 import { setupFlipPanel } from './ui/flip-panel';
 import { setupSymmetryPanel } from './ui/symmetry-panel';
+import { setupNmrPanel } from './ui/nmr-panel';
 import { setupAnnotations } from './ui/annotations';
 import { saveViewToFile, loadViewFromFile, buildShareLink, parseShareLink, applyViewState } from './ui/view-state';
 import { parseMolBlock, type Molecule } from './mol-parser';
@@ -261,6 +262,7 @@ async function main() {
   setupTurnPanel(ctx);
   setupFlipPanel(ctx);
   setupSymmetryPanel(ctx);
+  setupNmrPanel(ctx);
   setupKeyboardShortcuts();
   setupAtomClicks(ctx, measure, moPanel);
   setupViewStateUI(ctx, annotations);

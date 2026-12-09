@@ -421,6 +421,26 @@
             </div>
           </section>
 
+          <!-- the ¹H and ¹³C environments: which atoms give one NMR signal -->
+          <section id="nmr-section" class="inspector-section for-structure hidden">
+            <span class="ctrl-label">NMR environments</span>
+            <div id="nmr-nucleus" class="preset-row" role="group" aria-label="Which nucleus">
+              <button class="view-preset-btn active" data-nucleus="H" title="The hydrogens, by environment: each row one ¹H signal">¹H</button>
+              <button class="view-preset-btn" data-nucleus="C" title="The carbons, by environment: each row one ¹³C signal">¹³C</button>
+            </div>
+            <p id="nmr-count" class="symmetry-group"></p>
+            <div id="nmr-list" class="symmetry-list" role="group" aria-label="NMR environments: hover one to see its atoms, click to keep them marked"></div>
+            <details class="view-notes" id="nmr-reading">
+              <summary>Reading the environments</summary>
+              <div class="view-notes-body">
+                <p>Hover an environment to see its atoms on the molecule; click it to keep them marked, and again to take the marks away. Atoms in one environment are equivalent: they give one signal, ¹H or ¹³C.</p>
+                <p>Equivalence here is the bond graph’s, with its stereocentres. Atoms that a rotation or a reflection of the graph exchanges (homotopic or enantiotopic: ethanol’s two CH₂ hydrogens) are one environment; atoms that no such operation exchanges (diastereotopic: the two CH₂ hydrogens beside 2-bromobutane’s stereocentre) are two.</p>
+                <p>That is NMR when every exchange is faster than its time-scale: bonds turning, rings flipping. Where an exchange is slower, the spectrum has more signals than the graph — DMF’s two N-methyls are one environment here, and two signals at room temperature, because the amide’s C–N bond is partly double and turns slowly.</p>
+                <p>The environments are OpenChemLib’s, read from the structure on screen; the numbers are the atoms’, as Labels → Element + number shows them.</p>
+              </div>
+            </details>
+          </section>
+
           <!-- the point group's symmetry elements, drawn over the molecule -->
           <section id="symmetry-section" class="inspector-section for-structure hidden">
             <span class="ctrl-label">Symmetry elements</span>

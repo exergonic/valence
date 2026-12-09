@@ -8,3 +8,4 @@ export {
   rebuildDisplay, buildScene, frameCamera, syncChargeModelControl, gfn2LadderOnScreen, gfn2PropertiesOnScreen, localizedOnScreen, singlePointPending, symmetryOnScreen,
 } from './rebuild';
 export { highlightSymmetryElements, symmetryColor } from './symmetry-elements';
+export { highlightNmrEnvironment, nmrColor } from './nmr-environments';
