@@ -20,7 +20,7 @@ import { parseMolBlock, type Molecule } from '../src/mol-parser';
 import { assessBonding, heldRestraint, isMoleculeDrawn, markBondingChanges } from '../src/geometry/bond-integrity';
 import { computeLocalGeometry } from '../src/geometry/local-geometry';
 import type { Gfn2Result } from '../src/geometry/gfn2-refine';
-import { localGeometry } from './helpers/local-geometry';
+import { localGeometry, onCpuClock } from './helpers/local-geometry';
 import type { LocalGeometry } from '../src/geometry/local-geometry';
 import { EXAMPLES } from '../src/ui/examples';
 import { HEXAN_2_AMINE_BROKEN } from './references/broken-results';
@@ -191,7 +191,10 @@ describe('the held structure', () => {
   });
 
   it("holds the diphenylethylene bromonium bridged, GFN2's open ion kept behind the button", async () => {
-    const local = await localGeometry(parseMolBlock(DIPHENYLETHYLENE_BROMONIUM_SKETCH));
+    // The held run gets what the free run leaves of the 30 s budget; on the
+    // wall clock of a loaded machine that was nothing, and the unrestrained
+    // watched point came back (NOTES.md, 2026-12-09). Timed by the work done.
+    const local = await onCpuClock(() => localGeometry(parseMolBlock(DIPHENYLETHYLENE_BROMONIUM_SKETCH)));
     expect(local?.engine).toBe('held');
     expect(local!.held!.restrained).toBe(true);
     expect(isMoleculeDrawn(local!.molecule)).toBe(true);

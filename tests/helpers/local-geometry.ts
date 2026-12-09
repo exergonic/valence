@@ -28,6 +28,33 @@ export async function localGeometry(molecule: Molecule): Promise<LocalGeometry |
     optimizeWithGfn2(breakSymmetry(start), vendorFile, onProgress));
 }
 
+/**
+ * Runs `run` with the clock the optimiser's 30 s budget reads (performance.now)
+ * counting this thread's CPU time instead of the wall's. The budget is a rule
+ * of the app, and stays 30 s; but in a full `bun run test`, beside every other
+ * file and whatever else the machine is doing, the wall clock ran several times
+ * faster than the work, and a run that takes 7 s alone reached the budget and
+ * returned something else (NOTES.md, 2026-12-09). The engine is single-threaded
+ * wasm on this thread, so its CPU time is the work done, whatever the load.
+ * Tests run one at a time within a file, so swapping the global is safe.
+ */
+export async function onCpuClock<T>(run: () => Promise<T>): Promise<T> {
+  type CpuUsage = { user: number; system: number }; // microseconds
+  const cpu = (globalThis as unknown as { process: { threadCpuUsage(since?: CpuUsage): CpuUsage } }).process;
+  const wallNow = performance.now;
+  const origin = wallNow.call(performance);
+  const start = cpu.threadCpuUsage();
+  performance.now = () => {
+    const used = cpu.threadCpuUsage(start);
+    return origin + (used.user + used.system) / 1000;
+  };
+  try {
+    return await run();
+  } finally {
+    performance.now = wallNow;
+  }
+}
+
 const optimised = new Map<string, Promise<Molecule>>();
 
 /** An example from the app through the local pipeline, as optimised — before
