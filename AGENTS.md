@@ -225,6 +225,20 @@ Made with the user; the reasons are in NOTES.md under the date.
   it drawn, as the localized orbitals are picked. What is picked there is
   drawn in every view and carried from structure to structure by name. An
   Sₙ is named on the proper axis it shares.
+- **NMR environments** (2026-12-09): the Structure view lists the ¹H or
+  ¹³C environments, a switch between the two, from the bond graph with its
+  stereocentres (OpenChemLib's, the fast-exchange limit: DMF's N-methyls are
+  one environment). A hover marks an environment's atoms with a halo in its
+  colour; a click keeps them marked, as the localized orbitals are picked.
+  Drawn in the Structure view only, since a playing vibration would carry
+  the atoms out of their halos; a pick lasts while the molecule does.
+- **Stereochemistry** (2026-12-09): the Structure view lists each
+  stereocentre with its R or S and each stereogenic double bond with its E
+  or Z, read from the structure on screen, so a bond turned by hand is
+  renamed. Picked as the other lists are, marked by rings with the
+  descriptor beside; Structure view only, and a pick lasts while the
+  molecule does. Neither list is a Labels option: the atoms keep their
+  labels.
 - **The structure card; the views' fine print folded** (2026-11-09): what
   is known of the structure on screen, wherever it came from, is in the card
   its source chip opens under the header — source, charge, spin, how the run
