@@ -6806,3 +6806,43 @@ fast-exchange limit; what is slower than the NMR time-scale is the lesson.
 The answers Valence relies on are pinned in `tests/openchemlib.test.ts`,
 so an upgrade that changes one fails there first. Nothing in the app uses
 it yet; the equivalence colouring is first.
+
+## The ¹H and ¹³C environments, picked from a list (2026-12-09)
+
+Asked for by the user: equivalent atoms marked in one colour, ¹H and ¹³C
+separately, as its own section of the Structure panel rather than a Labels
+option — a Labels option hides the element symbols, and the user decided
+the same for R/S, which will not be a Labels option either. The section,
+"NMR environments", sits above the symmetry elements (which stay last): a
+¹H | ¹³C switch and one row per environment, "3H on C1", picked as the
+symmetry elements are — a hover marks, a click keeps, another clears.
+Nothing is marked until picked.
+
+The marks are translucent halos around the atoms, in the environment's
+colour, not recoloured atoms: the atom keeps its element's colour and its
+style. The carbon list starts half-way round the palette, so a picked
+carbon and a picked proton do not share a colour.
+
+How the environments are found (src/chem/nmr-environments.ts): the
+structure on screen goes to OpenChemLib as a 3D molfile, so a
+stereocentre's configuration is the geometry's, and its diastereotopic atom
+IDs group the atoms. OpenChemLib moves hydrogens to the end of its atom
+table and stores y and z with their signs flipped (found by listing a
+structure's hydrogens first), so its atoms are matched back by element and
+position. Checked on PubChem's (R)- and (S)-2-bromobutane (five ¹H
+environments, the CH₂ split), hexane, and the app's own phenol, benzene and
+pyridine — phenol's ortho H one environment although its O–H breaks the
+ring's mirror in 3D, which is the graph-not-conformer point. In the browser:
+phenol (¹H and ¹³C), DMF (two ¹H environments by the graph, the teaching
+moment the user wants kept), and the marks leaving with the Structure view
+and returning with it.
+
+Decisions taken here, open to the user:
+- The marks are drawn in the Structure view only. Unlike the symmetry
+  elements, they belong to atoms, and in the Thermo view a playing
+  vibration would carry the atoms out of their halos.
+- A pick is kept by OpenChemLib's environment id, the same in every
+  conformer: it outlasts a turned bond or a flipped ring, and lapses with a
+  different molecule.
+- OpenChemLib is a chunk of its own, fetched the first time a structure is
+  built; the section appears once it has read the structure.
