@@ -598,9 +598,9 @@ export function mountJsmePanel(ctx: SceneContext) {
       const t0 = performance.now();
       // JSME's smiles() emits aromatic lower-case SMILES (e.g. "c1ccc1" for
       // cyclobutadiene), which PubChem canonicalizes to the wrong compound.
-      // Rewrite monocyclic aromatic rings into explicit Kekulé bonds before
-      // the structure is sent; non-aromatic SMILES pass through unchanged.
-      const smiles = kekulizeSmiles(applet.smiles());
+      // Rewrite every aromatic system into explicit Kekulé bonds before the
+      // structure is sent; non-aromatic SMILES pass through unchanged.
+      const smiles = await kekulizeSmiles(applet.smiles());
       const molBlock = applet.molFile();
       const t1 = performance.now();
       let molecule = withXAtomLabels(parseMolBlock(molBlock), applet.molFile(true));

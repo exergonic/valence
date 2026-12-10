@@ -272,7 +272,7 @@ export function setupControls(ctx: SceneContext): { measure: MeasureTool } {
   copySmilesBtn.addEventListener('click', async () => {
     const raw = window.jsmeApplet?.smiles();
     if (!raw) return;
-    const smiles = kekulizeSmiles(raw);
+    const smiles = await kekulizeSmiles(raw);
     await navigator.clipboard.writeText(smiles);
     clipboardFeedback.classList.remove('hidden');
     setTimeout(() => clipboardFeedback.classList.add('hidden'), 2000);
