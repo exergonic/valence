@@ -6967,3 +6967,50 @@ OpenChemLib was let in (2026-11-24):
   implicit hydrogens would have made the filler asynchronous for the guard
   and the sketcher that call it, and would decide a drawn S's valence its
   own way; one line of chemistry is the simpler road.
+
+## CIP priorities: set aside for now (2026-12-10)
+
+Decided with the user, and open to change when the feature is reconsidered:
+the Stereochemistry list names R/S and E/Z and does not show the priorities
+behind them. What trips students is *why* one group outranks another,
+especially a tie broken two or three atoms from the centre, and the hard
+cases are rings and complicated systems — where a picture adds the most
+complication. On paper it is done well enough; a visualization risks a can
+of worms for little gain. Functional groups were set aside the same day,
+as too elementary for the 3D structure view (they may come back too).
+
+How it could be done, should it come back:
+
+- **Not from OpenChemLib alone.** It gives the verdict (its CIP parity),
+  not the reasoning.
+- **The method taught** is CIP rule 1a on the hierarchical digraph, sphere
+  by sphere: the first atom out by atomic number; on a tie, each branch's
+  set of atoms one sphere further, compared highest first — (C, H, H)
+  against (H, H, H); a double bond's far atom counted twice; outward until
+  the sets differ. A small, well-defined procedure that decides nearly
+  every stereocentre in an organic course.
+- **What it would show**, behind a click on a Stereochemistry row (nothing
+  new at first sight): the priorities 1–4 on the four substituents on the
+  molecule; and in the panel, a line per neighbouring pair saying where it
+  was decided — "CH₂OH > CH(CH₃)₂: tied at C, decided one sphere out, (O, H,
+  H) against (C, C, H)". A hover on that line rings the atoms compared at
+  the deciding sphere, one colour per branch, so the tie-break three atoms
+  out is seen, not read.
+- **Exact, or not at all.** The comparison would be Valence's own code and
+  OpenChemLib's descriptor the check: the reasoning is shown only where its
+  ranking gives OpenChemLib's R/S and rule 1a alone decides. Where it needs
+  a further rule — isotopes (rule 2), like/unlike, pseudoasymmetric centres
+  — the descriptor stands with a plain note that the sphere-by-sphere
+  comparison does not decide it. Tests over a broad set of chiral molecules
+  would require agreement with OpenChemLib on every one.
+- **The hard parts.** Rings: the digraph duplicates an atom where a ring
+  closes, a rule students rarely meet, which the panel's line would have to
+  name. Branch order: the textbook shortcut "compare the sets, highest
+  first" occasionally skips the rule that the higher-ranked branch is
+  explored first; the check against OpenChemLib would catch where that
+  matters and fall back to the note rather than show a wrong reason. These
+  — rings and complicated systems — are exactly where students struggle,
+  and where the feature would be both most wanted and most qualified.
+- **Questions to settle first**, if it returns: the deciding sphere on the
+  molecule, in words in the panel, or both; and the tie-break examples from
+  the user's lessons that trip students most, as the test cases.
