@@ -117,6 +117,24 @@ function withCoordinatesZeroed(molFile: string): string | null {
 }
 
 /**
+ * The drawing with its bonds' orders replaced and nothing else touched — the
+ * aromatic bonds of a pasted molfile given their Kekulé orders before a build
+ * (chem/kekulize-bonds.ts). Only the order column of each bond line changes,
+ * so the layout, the wedges, the charges and the zoom stay as they were.
+ */
+export function redrawWithBondOrders(applet: Window['jsmeApplet'], orders: number[]): void {
+  const lines: string[] = applet.molFile().split('\n');
+  const counts = lines.findIndex((line) => line.includes('V2000'));
+  if (counts < 0) return;
+  const atoms = parseInt(lines[counts].slice(0, 3), 10);
+  orders.forEach((order, k) => {
+    const i = counts + 1 + atoms + k;
+    if (lines[i]) lines[i] = `${lines[i].slice(0, 6)}${String(order).padStart(3)}${lines[i].slice(9)}`;
+  });
+  readMolFile(applet, lines.join('\n'));
+}
+
+/**
  * Draw a structure in the sketcher, an example's: its MOL block carries 3D
  * coordinates, so it goes in laid out afresh, as Clean lays a drawing out.
  * An atom JSME gives a charge other than the block's then goes in as an X

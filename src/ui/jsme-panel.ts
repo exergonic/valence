@@ -5,6 +5,7 @@ import { parseMolBlock } from '../mol-parser';
 import type { Molecule } from '../mol-parser';
 import { writeNote, type InfoNote } from './info-note';
 import { kekulizeSmiles } from '../chem/kekulize-smiles';
+import { redrawWithBondOrders } from './sketcher-toolbar';
 import { fillMissingHydrogens } from '../chem/fill-hydrogens';
 import { parseXAtomLabel, xAtomLabels } from './x-atom-labels';
 import { isMetal, lowestMultiplicity, spinName } from '../chem/elements';
@@ -596,6 +597,19 @@ export function mountJsmePanel(ctx: SceneContext) {
 
     try {
       const t0 = performance.now();
+      // A pasted or dropped molfile can mark its aromatic bonds order 4, and
+      // JSME keeps them: its SMILES then reads "C?1?C?…", and every order Valence
+      // reads is wrong. Give them their Kekulé orders in the drawing itself, so
+      // everything read from JSME below is right (chem/kekulize-bonds.ts).
+      if (parseMolBlock(applet.molFile()).bonds.some((b) => b.order === 4)) {
+        const { kekuleBondOrders } = await import('../chem/kekulize-bonds');
+        const orders = kekuleBondOrders(parseMolBlock(applet.molFile()));
+        if (!orders) {
+          showRenderError('The aromatic rings of this structure could not be given single and double bonds. Draw them as alternating single and double bonds and build again.');
+          return;
+        }
+        redrawWithBondOrders(applet, orders);
+      }
       // JSME's smiles() emits aromatic lower-case SMILES (e.g. "c1ccc1" for
       // cyclobutadiene), which PubChem canonicalizes to the wrong compound.
       // Rewrite every aromatic system into explicit Kekulé bonds before the
