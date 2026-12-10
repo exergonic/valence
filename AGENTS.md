@@ -51,7 +51,9 @@ This code is written for **chemists who code**, not software engineers.
 
 ## Pipeline
 1. JSME → SMILES + MOL block; parse atoms and bonds (`src/mol-parser/`).
-2. Kekulize the SMILES — monocyclic aromatic rings only.
+2. Kekulize the SMILES — every aromatic system, by OpenChemLib. A pasted
+   molfile's aromatic bonds (order 4) are first given Kekulé orders in the
+   drawing itself.
 3. PubChem PUG REST for an MMFF94 3D structure, accepted only if the guard
    passes (`validate-structure.ts`): the heavy-atom bond graph, each heavy
    atom's hydrogen count (drawn plus what the filler would add) and the net
@@ -433,7 +435,9 @@ Each module's header comment says what it does and why; this list says where.
 - Never ship a silently wrong structure: a fetch that fails validation falls
   through to the local pipeline, never to a wrong "PubChem 3D" render.
 - **Implicit hydrogens go on nonmetals and semimetals only** (H, B, C, N, O,
-  F, Si, P, S, Cl, Ge, As, Se, Br, Sb, Te, I), to their usual valence; a
+  F, Si, P, S, Cl, Ge, As, Se, Br, Sb, Te, I), to their usual valence — the
+  octet rule, a charged atom counted as the isoelectronic neutral one (N⁺ as
+  C, O⁻ as F); a
   drawn radical centre takes one fewer per dot, its nonbonding electron in
   that bond's place (2026-10-26; two dots 2026-11-04), and only an atom with a
   hydrogen to give takes another dot.
@@ -488,8 +492,6 @@ Decided with the user 2026-10-26.
 
 ## Known limitations
 Deliberate; the evidence is in NOTES.md or the test named.
-- Kekulization covers monocyclic aromatics only; anything else relies on the
-  fetch guard.
 - Lone-pair inequivalence at bent AX₂E₂ centres is a didactic choice.
 - The MMFF94 charge model, when chosen, runs on generic parameters for
   hypervalent centres (PCl₅, SF₆) and the dipole readout says so; a fetched
@@ -540,8 +542,6 @@ Deliberate; the evidence is in NOTES.md or the test named.
   program's by a few hundredths. It is a rougher guide for transition-metal
   complexes, whose SCF also runs several times longer than the estimate's
   main-group scale.
-- The implicit-H filler covers the common ±1 charge states only.
-- Aromatic bond order 4 from a pasted or imported molfile is not understood.
 - GFN2-xTB is semiempirical, and labelled as such everywhere it appears. It is
   the geometry default because it is structurally right where MMFF94 is not
   (hypervalent centres, untabled elements), not because it is uniformly more
