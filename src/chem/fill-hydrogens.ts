@@ -1,49 +1,48 @@
 import type { Molecule } from '../mol-parser';
+import { VALENCE_ELECTRONS } from './valence-electrons';
 import { idealVseprVectors } from './vsepr/ideal-vsepr-vectors';
 import { vecNormalize, crossProduct, rotateRodrigues } from '../utils/vec3';
 
-// σ bonds an element usually forms in neutral compounds (octet rule) —
-// what's left over after counting bond orders gets filled with hydrogens.
-// NOT the same as VALENCE_ELECTRONS (hybridize.ts): N, O, S form 3, 2, 2
-// bonds here despite having 5, 6, 6 valence electrons.
-//
 // Nonmetals and the semimetals only (SiH₄, GeH₄, AsH₃, SbH₃, H₂Te and BH₃
 // are the textbook hydrides). A metal or a noble gas gets no hydrogen it was
 // not drawn with: a sketched Na is sodium, not NaH, and Sn is tin, not SnH₄.
 // The sketch is the specification; hydrogens on a metal are the user's to
 // draw.
-const BOND_VALENCE: Record<string, number> = {
-  H: 1,
-  B: 3, C: 4, N: 3, O: 2, F: 1,
-  Si: 4, P: 3, S: 2, Cl: 1,
-  Ge: 4, As: 3, Se: 2, Br: 1,
-  Sb: 3, Te: 2, I: 1,
-};
+const TAKES_HYDROGENS = new Set([
+  'H',
+  'B', 'C', 'N', 'O', 'F',
+  'Si', 'P', 'S', 'Cl',
+  'Ge', 'As', 'Se', 'Br',
+  'Sb', 'Te', 'I',
+]);
 
 /** True for the elements that take implicit hydrogens — the nonmetals and
  *  semimetals; a metal or a noble gas carries only the hydrogens drawn. */
 export function takesImplicitHydrogens(element: string): boolean {
-  return element in BOND_VALENCE;
+  return TAKES_HYDROGENS.has(element);
 }
 
-// Typical bond-order sums for CHARGED atoms (RDKit-style default
-// valences): a carbocation is trivalent, ammonium N⁺ tetravalent,
-// alkoxide O⁻ monovalent, halide X⁻ zerovalent. Charged entries override
-// BOND_VALENCE above; an (element, charge) pair not listed here keeps the
-// neutral target (current behavior) rather than guessing.
-const CHARGED_VALENCE: Record<string, Record<number, number>> = {
-  B:  { '-1': 4 },
-  C:  { '1': 3, '-1': 3 },
-  N:  { '1': 4, '-1': 2 },
-  O:  { '1': 3, '-1': 1 },
-  F:  { '-1': 0 },
-  Si: { '1': 3, '-1': 3 },
-  P:  { '1': 4, '-1': 2 },
-  S:  { '1': 3, '-1': 1 },
-  Cl: { '1': 2, '-1': 0 },
-  Br: { '1': 2, '-1': 0 },
-  I:  { '1': 2, '-1': 0 },
-};
+/**
+ * The σ bonds an atom usually forms, by the octet rule: the electrons it has
+ * to share or the ones it lacks for a filled shell, whichever is fewer (a
+ * duet for H). C has 4 and forms 4; N has 5, lacks 3, forms 3; O 2; F 1.
+ *
+ * A formal charge changes its valence electrons, and the atom forms the bonds
+ * of the neutral atom with that many — the isoelectronic one: N⁺ has C's four
+ * (ammonium, four bonds), C⁺ has B's three (a carbocation, three), O⁻ has F's
+ * seven (alkoxide, one), O²⁻ and N³⁻ have Ne's eight (oxide, nitride: none).
+ * One rule for every charge; a table of the ±1 states stood here until
+ * 2026-12-09 and left any other charge at the neutral count.
+ *
+ * Hypervalence is never assumed: an S drawn with two bonds is a thiol or a
+ * sulfide; SF₆'s six bonds are drawn, and then nothing is filled.
+ */
+function usualBondCount(element: string, charge: number): number {
+  const shell = element === 'H' ? 2 : 8;
+  const electrons = VALENCE_ELECTRONS[element] - charge;
+  if (electrons < 0 || electrons > shell) return 0;
+  return Math.min(electrons, shell - electrons);
+}
 
 /**
  * The hydrogens each atom is missing: its usual bond count (shifted by its
@@ -59,16 +58,12 @@ export function implicitHydrogenCounts(molecule: Molecule): number[] {
     bondOrderSum[bond.atom2Index] += bond.order;
   }
   return molecule.atoms.map((atom, i) => {
-    const valence = BOND_VALENCE[atom.element];
-    if (!valence) return 0;
+    if (!takesImplicitHydrogens(atom.element)) return 0;
     // A formal charge changes how many bonds the atom wants: a drawn
     // carbocation (C⁺, two ring bonds) fills ONE hydrogen, not two —
     // without this the local path silently neutralizes the ion while
     // PubChem/CIR (explicit Hs in their SDFs) respect it.
-    const charge = atom.charge ?? 0;
-    const target = charge !== 0
-      ? (CHARGED_VALENCE[atom.element]?.[charge] ?? valence)
-      : valence;
+    const target = usualBondCount(atom.element, atom.charge ?? 0);
     // each dot keeps one of those bonding electrons nonbonding: the drawn CH•
     // of a cyclohexadienyl radical gets one hydrogen, not two; methylcarbene's
     // drawn C•• one, not three

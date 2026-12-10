@@ -2,11 +2,11 @@
  * Valence electrons by element (group number): the most electrons an atom
  * can put into bonding.
  *
- * Two readers so far: the VSEPR picture counts lone pairs with it
- * (`vsepr/hybridize.ts`), and the extended-Hückel solver counts the
- * molecule's electrons with it (`extended-huckel/solve.ts`). Distinct from
- * BOND_VALENCE (fill-hydrogens.ts, σ bonds usually formed) and the
- * neutral-valence table in kekulize-smiles.ts (aromatic ring atoms).
+ * Its readers: the VSEPR picture counts lone pairs with it
+ * (`vsepr/hybridize.ts`), the extended-Hückel solver counts the molecule's
+ * electrons with it (`extended-huckel/solve.ts`), and the hydrogen filler
+ * takes an atom's usual bond count from it by the octet rule
+ * (`fill-hydrogens.ts`).
  *
  * The d block's counts are the group numbers, which is what the parameter
  * table's own `Nvalen` column carries (YAeHMOP's eht_parms.dat) — extracted

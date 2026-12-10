@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fillMissingHydrogens } from '../src/chem/fill-hydrogens';
+import { fillMissingHydrogens, implicitHydrogenCounts } from '../src/chem/fill-hydrogens';
 import { parseMolBlock } from '../src/mol-parser';
 
 /** Count hydrogens bonded to atom `idx` in a filled molecule. */
@@ -251,9 +251,10 @@ describe('fillMissingHydrogens', () => {
     expect(hCount(fillMissingHydrogens(mol), 0)).toBe(0);
   });
 
-  it('falls back to the neutral valence for unlisted charge states', () => {
-    // C with +2 has no charged-valence entry — keep the old behavior
-    // rather than guessing.
+  it('fills a dication by the octet rule, not the neutral count', () => {
+    // C²⁺ has Be's two valence electrons and forms two bonds: drawn with two,
+    // it takes no hydrogen. (The ±1 table this replaced fell back to the
+    // neutral count here and gave it two.)
     const mol = {
       atoms: [
         { element: 'C', charge: 2, x: 0, y: 0, z: 0 },
@@ -265,7 +266,30 @@ describe('fillMissingHydrogens', () => {
         { atom1Index: 0, atom2Index: 2, order: 1 },
       ],
     };
-    expect(hCount(fillMissingHydrogens(mol), 0)).toBe(2);
+    expect(hCount(fillMissingHydrogens(mol), 0)).toBe(0);
+  });
+
+  it('gives every charge the bonds of its isoelectronic atom', () => {
+    // a lone atom of each charge takes its whole bond count in hydrogens
+    const lone = (element: string, charge: number) =>
+      implicitHydrogenCounts({ atoms: [{ element, charge, x: 0, y: 0, z: 0 }], bonds: [] })[0];
+    // every entry of the ±1 table the octet rule replaced (2026-12-09)
+    const table: Array<[string, number, number]> = [
+      ['B', -1, 4], ['C', 1, 3], ['C', -1, 3], ['N', 1, 4], ['N', -1, 2],
+      ['O', 1, 3], ['O', -1, 1], ['F', -1, 0], ['Si', 1, 3], ['Si', -1, 3],
+      ['P', 1, 4], ['P', -1, 2], ['S', 1, 3], ['S', -1, 1],
+      ['Cl', 1, 2], ['Cl', -1, 0], ['Br', 1, 2], ['Br', -1, 0], ['I', 1, 2], ['I', -1, 0],
+    ];
+    // and what the table left at the neutral count
+    const beyond: Array<[string, number, number]> = [
+      ['O', -2, 0], ['S', -2, 0], ['N', -3, 0], // oxide, sulfide, nitride
+      ['B', 1, 2], // borinium, BH₂⁺
+      ['As', 1, 4], ['Se', -1, 1], ['Te', 1, 3], ['Ge', -1, 3], ['Sb', 1, 4], // arsonium, HSe⁻, TeH₃⁺
+      ['H', 1, 0], ['H', -1, 0], // a proton, a hydride
+    ];
+    for (const [element, charge, hydrogens] of [...table, ...beyond]) {
+      expect(`${element}${charge > 0 ? '+' : ''}${charge}: ${lone(element, charge)}`).toBe(`${element}${charge > 0 ? '+' : ''}${charge}: ${hydrogens}`);
+    }
   });
 
   it('respects a JSME carbocation end to end: M CHG block -> one H on C+', () => {
