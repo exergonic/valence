@@ -6925,3 +6925,45 @@ The wedged 2-bromoethyl cation's held test, in the same file, takes the same
 path and could fail the same way on a slow enough day, though it had not
 yet; it runs on the CPU clock too. The other pipeline tests run on the wall
 clock still.
+
+## Three Known limitations retired (2026-12-09, later)
+
+The three AGENTS.md listed as hand-rolled reading with gaps, the reason
+OpenChemLib was let in (2026-11-24):
+
+- **Kekulization, monocyclic only.** `kekulizeSmiles` is now OpenChemLib's
+  Kekulé SMILES writer, for every aromatic system — fused (naphthalene,
+  indole, azulene), charged (pyridinium, the cyclopentadienyl anion,
+  tropylium), heteroaromatic; the 400-line tokenizer and ring matcher are
+  gone. What the entry "Kekulization" above set up still holds: a SMILES with
+  no aromatic atom passes byte-for-byte and never loads OpenChemLib, which is
+  the online path's stereo safety (the entry "The online path's stereo
+  safety", 2026-09-24); OpenChemLib's writer keeps the bracketed-H form
+  ([C@H]) for the aromatic ones — tested, both enantiomers staying two. Its
+  output need not match the input's atom order, so the tests now compare
+  molecules (no aromatic atom left, the same compound by OpenChemLib's
+  canonical code, the double bonds counted). The atom test is careful with
+  two-letter elements: [Sn], [Co], [Os] are not aromatic atoms.
+- **Aromatic bond order 4.** Measured first: JSME keeps a pasted molfile's
+  order-4 bonds — its MOL block says 4, and its SMILES writes query bonds
+  ("C?1?C?C?C?C?C1") that no service reads. No Valence code reads an outside
+  molfile into JSME (it arrives by paste or drop on JSME itself), so the
+  build is where it is caught: OpenChemLib gives the aromatic bonds single
+  and double orders (kekulize-bonds.ts: the structure read as it stands, and
+  a copy made with its "delocalized bonds recognized" — OpenChemLib reads
+  order 4 as delocalized and neither its molfile reader nor its SMILES
+  writer places them), and the orders go back into the drawing, only the
+  order column of each bond line changed. Everything read from JSME after
+  that is right. A system it cannot place refuses the build with the
+  reason. In the browser: indole pasted with ten order-4 bonds built from
+  PubChem 3D, its drawing Kekulé.
+- **The H filler at ±1 only.** Not OpenChemLib: the ±1 table was the octet
+  rule applied to the isoelectronic atom, entry by entry, so the rule
+  replaces it — an atom with v′ valence electrons less its charge forms
+  min(v′, 8 − v′) bonds, min(v′, 2 − v′) for H. Every neutral count and
+  every old entry is reproduced (tested); what changes is what the table
+  left at the neutral count: oxide, sulfide and nitride take no hydrogens,
+  a C²⁺ with two bonds none, As⁺ four, Se⁻ one, Te⁺ three. OpenChemLib's
+  implicit hydrogens would have made the filler asynchronous for the guard
+  and the sketcher that call it, and would decide a drawn S's valence its
+  own way; one line of chemistry is the simpler road.

@@ -330,7 +330,8 @@ Each module's header comment says what it does and why; this list says where.
     `mulliken-populations.ts`, `order-localized.ts`, `fock-couplings.ts`,
     `lewis-orbitals.ts`
   - root — shared tables and graph fixes: `radii.ts`, `assign-mass.ts`,
-    `kekulize-smiles.ts`, `fill-hydrogens.ts`, `valence-electrons.ts`,
+    `kekulize-smiles.ts`, `kekulize-bonds.ts` (a molfile's aromatic bonds,
+    order 4), `fill-hydrogens.ts`, `valence-electrons.ts`,
     `elements.ts`, `d-electron-count.ts`, `read-openchemlib.ts` (the
     structure on screen as OpenChemLib reads it), `nmr-environments.ts` (the
     ¹H and ¹³C environments), `stereodescriptors.ts` (R/S, E/Z)
