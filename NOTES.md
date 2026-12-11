@@ -7014,3 +7014,32 @@ How it could be done, should it come back:
 - **Questions to settle first**, if it returns: the deciding sphere on the
   molecule, in words in the panel, or both; and the tie-break examples from
   the user's lessons that trip students most, as the test cases.
+
+## OpenChemLib structure building: deferred to 2.0 (2026-12-10)
+
+Decided with the user: building 3D starts with OpenChemLib, the way
+app.molview.com does (its ConformerGenerator, then MMFF94), waits for
+Valence 2.0. AGENTS.md already allows it for ring conformations; what
+stops it is the wiring. Its start would enter where the embedder's does,
+and then answer to every rule the embedder keeps today:
+
+- **The guard** — the start must be the molecule drawn. The benchmark
+  ("The new MolView's 3D builder, measured against the embedder",
+  2026-11-24) had OpenChemLib put two of bicyclo[1.1.1]pentane's hydrogens
+  on one point, and start β-glucose 4.9 kcal/mol high.
+- **Wedges say what leaves the plane** — its torsion library chooses
+  acyclic conformers, which that rule forbids.
+- **The VSEPR start** — its MMFF94 has nothing for PCl₅'s P(V), and it knows
+  nothing of the metal and d⁸ square-planar starts.
+
+Where it earned a place in that benchmark was rings: 4–7 optimiser steps
+against the embedder's 5–34, cyclododecane in 0.6 s against 4.1 s. So a
+2.0 builder is likely OpenChemLib for ring systems and the embedder for the
+rest, each start through the same guard.
+
+Set aside the same day, for the record: reactions — OpenChemLib's reaction
+container, atom mapping, reaction centre (`getReactionCenterMapNos`),
+template products (`Reactor`) and single-molecule rewrites (`Transformer`).
+Defining a reactant and a product is outside one molecule at a time; the
+reaction centre was noted as the piece a transition-state search would
+want, and the JS build has no automatic atom mapper.
