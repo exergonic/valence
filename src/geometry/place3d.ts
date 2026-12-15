@@ -45,6 +45,13 @@ function sideOf(p: { x: number; y: number }, q: { x: number; y: number }, x: { x
  * the drawing asks for — the walk used to give cis- and trans-but-2-ene the
  * same 60° twist. The atom's free directions are turned together about the
  * bond, so their angles to each other are untouched.
+ *
+ * A cumulene's inner atoms are linear, and nothing on them says which way the
+ * chain's end should face: the reference is what the other end carries. Each
+ * C=C along the way holds its π bond at right angles to the last one's, so
+ * the two ends are crossed at 90° over two double bonds (allene, a
+ * carbodiimide) and lie in one plane over three, cis or trans as drawn. An
+ * allene used to start flat, its torsion read off three atoms in a line.
  */
 function setTorsion(
   molecule: Molecule,
@@ -54,18 +61,36 @@ function setTorsion(
   parent: number,
   lead: number,
   directions: Vec3[],
+  domains: number[],
 ): Vec3[] {
   const heavy = (i: number) => molecule.atoms[i].element !== 'H';
-  const others = adj[parent].filter((nb) => nb !== atom && pos[nb]);
-  const reference = others.find(heavy) ?? others[0];
-  if (reference === undefined || lead === undefined) return directions;
-  const order = molecule.bonds.find((b) =>
-    (b.atom1Index === parent && b.atom2Index === atom) || (b.atom1Index === atom && b.atom2Index === parent))?.order ?? 1;
+  const orderOf = (i: number, j: number) => molecule.bonds.find((b) =>
+    (b.atom1Index === i && b.atom2Index === j) || (b.atom1Index === j && b.atom2Index === i))?.order ?? 1;
+  const order = orderOf(parent, atom);
   if (order === 3) return directions; // linear: no torsion to set
 
+  // `far`, the atom at the other end of the double bond, or of the cumulene's
+  // whole chain of them. The domain count tells a linear C from the bent S of
+  // N=S=N, which has two double bonds and a lone pair.
+  let far = parent;
+  let before = atom;
+  let doubleBonds = order === 2 ? 1 : 0;
+  while (doubleBonds > 0 && domains[far] === 2) {
+    const beyond = adj[far].find((nb) => nb !== before);
+    if (beyond === undefined || orderOf(far, beyond) !== 2) break;
+    [before, far] = [far, beyond];
+    doubleBonds++;
+  }
+
+  const others = adj[far].filter((nb) => nb !== before && pos[nb]);
+  const reference = others.find(heavy) ?? others[0];
+  if (reference === undefined || lead === undefined) return directions;
+
   let target = Math.PI;
-  if (order === 2 && heavy(reference) && heavy(lead)) {
-    const [p, a, r, l] = [parent, atom, reference, lead].map((i) => molecule.atoms[i]);
+  if (doubleBonds > 0 && doubleBonds % 2 === 0) {
+    target = Math.PI / 2;
+  } else if (order === 2 && heavy(reference) && heavy(lead)) {
+    const [p, a, r, l] = [far, atom, reference, lead].map((i) => molecule.atoms[i]);
     const sideR = sideOf(p, a, r);
     const sideL = sideOf(p, a, l);
     // same side of the double bond in the sketch: cis
@@ -74,7 +99,7 @@ function setTorsion(
 
   // the free direction nearest the target, and the turn that puts it there
   const at = pos[atom];
-  const torsionOf = (v: Vec3) => dihedralAngle(pos[reference], pos[parent], at, [at[0] + v[0], at[1] + v[1], at[2] + v[2]]);
+  const torsionOf = (v: Vec3) => dihedralAngle(pos[reference], pos[far], at, [at[0] + v[0], at[1] + v[1], at[2] + v[2]]);
   const gap = (angle: number) => Math.atan2(Math.sin(target - angle), Math.cos(target - angle));
   const nearest = directions.reduce((best, v) => (Math.abs(gap(torsionOf(v))) < Math.abs(gap(torsionOf(best))) ? v : best));
   const turn = gap(torsionOf(nearest));
@@ -531,7 +556,7 @@ export function place3D(molecule: Molecule): [number, number, number][] {
     // that aligned its directions left the torsion arbitrary — chains came
     // out eclipsed and coiled (octane's C3 and C8 0.17 A apart). Set it.
     if (placedNeighbors.length === 1) {
-      available = setTorsion(molecule, pos, adj, curr, placedNeighbors[0], ordered[0], available);
+      available = setTorsion(molecule, pos, adj, curr, placedNeighbors[0], ordered[0], available, domains);
     }
 
     for (let k = 0; k < ordered.length; k++) {

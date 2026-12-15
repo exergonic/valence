@@ -193,6 +193,55 @@ describe('place3D — torsions and contacts', () => {
     expect(Math.abs(dihedral(cis, 0, 1, 2, 3))).toBeLessThan(5);
     expect(Math.abs(dihedral(trans, 0, 1, 2, 3))).toBeGreaterThan(175);
   });
+
+  describe('a cumulene’s two ends, across its linear atoms', () => {
+    /** A sketch as JSME lays it out: the chain along x, what its ends carry above (+1) or below (−1). */
+    const drawn = (atoms: Array<[string, number, number, number?]>, bonds: Array<[number, number, number]>): Molecule =>
+      embed3D({
+        atoms: atoms.map(([element, x, y, charge]) => ({ element, x, y, z: 0, charge })),
+        bonds: bonds.map(([atom1Index, atom2Index, order]) => ({ atom1Index, atom2Index, order })),
+      }).separated;
+    /** The angle between the planes of ends `a` and `d`, folded to 0–90°: every pair of their substituents. */
+    const betweenEnds = (m: Molecule, a: number, d: number) => {
+      const carried = (end: number) => m.bonds
+        .filter((b) => b.order === 1 && (b.atom1Index === end || b.atom2Index === end))
+        .map((b) => (b.atom1Index === end ? b.atom2Index : b.atom1Index));
+      return carried(a).flatMap((s) => carried(d).map((t) => {
+        const angle = Math.abs(dihedral(m, s, a, d, t));
+        return Math.min(angle, 180 - angle);
+      }));
+    };
+    const ALLENE: Array<[string, number, number]> = [['C', 0, 0], ['C', 1.4, 0], ['C', 2.8, 0]];
+
+    it('crosses them at 90° over two double bonds, wherever the walk starts', () => {
+      const cases: Array<[string, Molecule, number, number]> = [
+        ['allene', drawn(ALLENE, [[0, 1, 2], [1, 2, 2]]), 0, 2],
+        // the middle carbon first, so the walk is rooted between the ends
+        ['allene, middle first', drawn([ALLENE[1], ALLENE[0], ALLENE[2]], [[0, 1, 2], [0, 2, 2]]), 1, 2],
+        ['penta-2,3-diene', drawn([...ALLENE, ['C', -0.7, 1.2], ['C', 3.5, 1.2]], [[0, 1, 2], [1, 2, 2], [0, 3, 1], [2, 4, 1]]), 0, 2],
+        ['the methyl vinyl ketone allenolate', drawn([...ALLENE, ['O', 3.5, -1.2, -1], ['C', 3.5, 1.2]],
+          [[0, 1, 2], [1, 2, 2], [2, 3, 1], [2, 4, 1]]), 0, 2],
+        ['dimethylcarbodiimide', drawn([['N', 0, 0], ['C', 1.4, 0], ['N', 2.8, 0], ['C', -0.7, 1.2], ['C', 3.5, 1.2]],
+          [[0, 1, 2], [1, 2, 2], [0, 3, 1], [2, 4, 1]]), 0, 2],
+      ];
+      for (const [name, m, a, d] of cases) {
+        const angles = betweenEnds(m, a, d);
+        expect(angles.length, name).toBeGreaterThan(0);
+        for (const angle of angles) expect(angle, name).toBeCloseTo(90, 3);
+      }
+    });
+
+    it('lays them in one plane over three, cis or trans as sketched', () => {
+      const hexa234triene = (side: number) => drawn(
+        [['C', 0, 0], ['C', 1.4, 0], ['C', 2.8, 0], ['C', 4.2, 0], ['C', -0.7, 1.2], ['C', 4.9, 1.2 * side]],
+        [[0, 1, 2], [1, 2, 2], [2, 3, 2], [0, 4, 1], [3, 5, 1]]);
+      const cis = hexa234triene(1);
+      const trans = hexa234triene(-1);
+      expect(Math.abs(dihedral(cis, 4, 0, 3, 5))).toBeLessThan(0.01);
+      expect(Math.abs(dihedral(trans, 4, 0, 3, 5))).toBeGreaterThan(179.99);
+      for (const angle of [...betweenEnds(cis, 0, 3), ...betweenEnds(trans, 0, 3)]) expect(angle).toBeLessThan(0.01);
+    });
+  });
 });
 
 describe('honourWedges — the wedges are read from the page', () => {
