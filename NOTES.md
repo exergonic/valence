@@ -7073,7 +7073,42 @@ structure's E(2), the vinyl α C–H σ gives the C=O π* 0.0 kcal/mol, being in
 the plane where the π* has its node, and the methyl's out-of-plane C–H σ give
 5.7 and 2.6 (PubChem's conformer, as the app shows it).
 
-Found on the way, not fixed: the embedder starts a drawn allene with its two
+Found on the way (fixed the same day, next entry): the embedder starts a drawn allene with its two
 ends in one plane, where they belong at 90°. Allene and penta-2,3-diene still
 reach the right minimum, after 85 and 40 steps; the allenolate drawn as such
 stopped unconverged after 300, its ends already at 89°.
+
+## Cumulenes start with their ends set from each other (2026-12-15)
+
+`setTorsion` (place3d.ts) took its reference from the parent atom's other
+neighbour. On a cumulene that neighbour is in line with the bond, the
+dihedral is undefined, and the far end's plane fell where the walk's last
+rotation left it: 0° for every case tried. Allenes started flat, and
+hexa-2,3,4-triene drawn trans started, and finished, as the cis isomer,
+unsaid. The reference is now what the other end of the chain carries:
+crossed at 90° over an even number of double bonds (allene, a carbodiimide),
+coplanar, cis or trans as sketched, over an odd number.
+
+The local pipeline from the old start and the new:
+
+| | old | new |
+|---|---|---|
+| allene | 85 steps | 59 |
+| penta-2,3-diene | 40, −14.710589 Eh | 61, −14.711722 (0.7 kcal/mol lower) |
+| MVK's allenolate | unconverged at 300 | 109, 1.0 s |
+| N,N′-dimethylcarbodiimide | 12 | 8 |
+| trans-hexa-2,3,4-triene | the cis isomer, 31 s | trans, 30 s, a saddle |
+
+Still open, both older than this change:
+- **Berny throws partway on long linear chains.** Traced on the trans
+  triene: OCC's optimiser threw at step 19 of one relaxation and step 68 of
+  another, the second already near the minimum. `berny()` then returns
+  nothing, and the Cartesian ladder starts over from the beginning and spends
+  the budget. Both methyl rotors of the triene are on saddles, so the escape
+  is needed and does not finish; the app says it is a saddle. xtb agrees on
+  that point (two imaginary modes, 151i and 136i cm⁻¹). Restarting Berny from
+  the lowest point it reached, as a false stop already does, is the thing to
+  try.
+- **An allene's handedness is not drawn.** A wedge on penta-2,3-diene says
+  which enantiomer, and the wedge pass, which handles centres with four
+  neighbours, ignores it without a word.
