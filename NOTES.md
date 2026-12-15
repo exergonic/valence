@@ -7043,3 +7043,37 @@ template products (`Reactor`) and single-molecule rewrites (`Transformer`).
 Defining a reactant and a product is outside one molecule at a time; the
 reaction centre was noted as the piece a transition-state search would
 want, and the JS build has no automatic atom mapper.
+
+## Methyl vinyl ketone's vinyl anion twists, and should (2026-12-15)
+
+From ISSUES.md: for a lesson on why an acidic α-H sits on an sp³ carbon, the
+user removed the *vinyl* α-H of methyl vinyl ketone, expecting the lone pair
+to stay in an sp² orbital in the enone's plane. The anion twisted. The app is
+right: the pair gets its delocalization by turning the CH₂=C end about the
+C–C(O) bond until it lines up with the C=O π*, and the anion is the
+allenolate, CH₂=C=C(O⁻)CH₃.
+
+Checked three ways, at C1H₂=C2H–C3(=O4)–C5H₃: the app's pipeline; xtb 6.7.1
+`--ohess vtight` (within 0.01 kcal/mol of the app at the minima); and
+ωB97X-D3/ma-def2-TZVP (ORCA, `~/orca_calcs/mvk-anions`). Electronic energies,
+kcal/mol, gas phase, one conformer of each:
+
+| | GFN2 | DFT |
+|---|---|---|
+| enolate (methyl H removed) | 0 | 0 |
+| vinyl anion, twisted: the minimum | 8.1 | 12.6 |
+| vinyl anion held flat: a saddle | 35.8 (665i cm⁻¹) | 28.8 (261i cm⁻¹) |
+
+A DFT optimisation started flat slid to the twisted anion by itself. GFN2
+overstates the twist's worth (27.7 against 16.3) and makes the anion too much
+of an allene: C1–C2–C3 is 160° where DFT has 140°, C2–C3 1.34 Å against 1.38.
+
+The neutral molecule shows the lesson better than the anion. In the Lewis
+structure's E(2), the vinyl α C–H σ gives the C=O π* 0.0 kcal/mol, being in
+the plane where the π* has its node, and the methyl's out-of-plane C–H σ give
+5.7 and 2.6 (PubChem's conformer, as the app shows it).
+
+Found on the way, not fixed: the embedder starts a drawn allene with its two
+ends in one plane, where they belong at 90°. Allene and penta-2,3-diene still
+reach the right minimum, after 85 and 40 steps; the allenolate drawn as such
+stopped unconverged after 300, its ends already at 89°.
