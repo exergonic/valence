@@ -7100,7 +7100,8 @@ The local pipeline from the old start and the new:
 | trans-hexa-2,3,4-triene | the cis isomer, 31 s | trans, 30 s, a saddle |
 
 Still open, both older than this change:
-- **Berny throws partway on long linear chains.** Traced on the trans
+- **Berny throws partway on long linear chains.** (Fixed the same day: see
+  "Berny gets coordinates for a linear centre".) Traced on the trans
   triene: OCC's optimiser threw at step 19 of one relaxation and step 68 of
   another, the second already near the minimum. `berny()` then returns
   nothing, and the Cartesian ladder starts over from the beginning and spends
@@ -7149,5 +7150,57 @@ DFT's Löwdin spin populations (ωB97X-D3/def2-TZVP, every one a minimum;
 Left alone: CF₃• and cyclopropyl• are pyramidal, and the count still calls
 them sp² with the electron in a p. Fluorine and ring strain do that, and a
 bond graph's count has no term for either; the view draws the p on a bent
-centre and says nothing. A drawn acryloyl radical (CH₂=CH–C•=O) goes straight
+centre and says nothing (its direction: next entry). A drawn acryloyl radical (CH₂=CH–C•=O) goes straight
 in GFN2, 178°, after 170 steps; not checked against DFT.
+
+## A p orbital points by all of its atom's bonds (2026-12-15)
+
+The user, on CF₃•: the p the VSEPR view draws on carbon leaned off the C₃
+axis. Two steps did it: the direction was the normal of the first two bonds
+listed, then it was made square to the first. On a flat centre both are
+harmless. It is now Haddon's π-orbital axis vector (POAV1), at equal angles to
+all three bonds, which is also the normal of the plane through the ends of
+their unit vectors: one rule for flat and not flat, and no special case. An
+atom whose own bonds fix the direction no longer borrows a neighbour's (an
+amide N), and a neighbour's, where it is borrowed (a carbonyl O), is that
+neighbour's own. `tests/radical-domains.test.ts`, at the DFT geometry, with
+each C–F bond listed first in turn.
+
+## Berny gets coordinates for a linear centre (2026-12-15)
+
+Put down above as "long linear chains", and it was not length: octa-2,4,6-triyne
+took 9 steps. It was cumulenes: of 12 tried, 11 broke down, butatriene at step
+2. OCC's Berny had one angle at each
+linear centre, which at 180° only ever falls, and no torsion across the linear
+stretch, the twist of one end of a cumulene against the other. So steps did
+not do what it predicted. Either it cut its trust radius until it threw, or it
+divided by a derivative near zero and put a carbon 7 Å out, where the SCC
+failed. The Cartesian ladder then started over.
+
+Restarting Berny from the lowest point, the idea noted above, was tried first.
+It brought the trans triene from 32 s to 2.4 s, but left the bis-allene at
+30 s and a saddle, and the nitriles unconverged. The coordinates were the
+thing to fix: two linear bends and the torsion across
+(`vendor/occ-wasm/README.md`, step 3d). With them all 23 chains tried converge
+by Berny alone, in 2 s or less, and the restart was dropped.
+
+| | before | after |
+|---|---|---|
+| trans-hexa-2,3,4-triene | 32 s, a saddle | 40 steps, 2.0 s |
+| trans-hexa-2,3,4-trienenitrile | 30 s, the unoptimised start | 40 steps, 1.4 s |
+| cis-hexa-2,3,4-trienenitrile | 30 s, a saddle (142i) | 33 steps, 1.3 s |
+| hepta-2,3,4,5-tetraene | 30 s, a saddle (150i) | 32 steps, 1.9 s |
+| hepta-1,2,5,6-tetraene | 30 s, a saddle (76i) | 39 steps, 1.9 s |
+| vinylallene | 76 steps, 4.8 s | 7 steps, 0.3 s |
+
+xtb 6.7.1 from three of these (the triene, the trans nitrile, the bis-allene):
+no imaginary mode, and under 0.01 kcal/mol to its own minimum. Most of the
+longer runs' steps are the saddle escape, one relaxation each way: the first
+takes 6–9.
+
+Two bugs found on the way, both against "a run that stops short shows the
+lowest structure it reached":
+- Berny stopped by the clock returned the step it had not evaluated yet, with
+  the energy and charges of the one before.
+- A ladder rung that aborted lost everything it had reached; so did Berny when
+  it threw.
