@@ -44,6 +44,21 @@ function sinBetween(a: [number, number, number], b: [number, number, number]): n
   return Math.hypot(c[0], c[1], c[2]);
 }
 
+// The direction of an atom's own p orbital, from all its σ bonds at once. With
+// two bonds it is the normal of their plane. With three it is Haddon's π-orbital
+// axis vector (POAV): the one direction at equal angles to all three bonds,
+// which is the normal of the plane through the ends of their unit vectors. On a
+// flat centre that is the usual perpendicular; on one that is not quite flat
+// (a fullerene's carbon, CF₃•, whose count says sp² while its fluorines pull it
+// into a pyramid) it is the pyramid's axis, where the normal of any two bonds
+// leaned over toward the third. Null when the bonds fix no direction.
+function piOrbitalAxisVector(bonds: [number, number, number][]): [number, number, number] | null {
+  if (bonds.length !== 2 && bonds.length !== 3) return null;
+  const [a, b, c] = bonds.map(vecNormalize);
+  const normal = vecNormalize(c === undefined ? crossProduct(a, b) : crossProduct(vecSub(b, a), vecSub(c, a)));
+  return normal[0] !== 0 || normal[1] !== 0 || normal[2] !== 0 ? normal : null;
+}
+
 function bondOrder(molecule: Molecule, i: number, j: number): number {
   const bond = molecule.bonds.find(
     (b) => (b.atom1Index === i && b.atom2Index === j) || (b.atom1Index === j && b.atom2Index === i),
@@ -102,8 +117,8 @@ function cumulenePiDirection(
 }
 
 // Computes the p-orbital direction for an atom by looking at a specific
-// neighbor's σ-bond geometry.  The neighbor's π-plane normal is determined
-// from its σ-bond vectors (cross product of two of its own bonds).
+// neighbor's σ-bond geometry: the neighbor's own p direction, when it has
+// three bonds to fix one.
 function piDirectionFromNeighbor(
   neighborIdx: number,
   atomIdx: number,
@@ -114,12 +129,13 @@ function piDirectionFromNeighbor(
   const otherBonds = adj[neighborIdx].filter((ni) => ni !== atomIdx);
   if (otherBonds.length >= 2) {
     const nb = molecule.atoms[neighborIdx];
-    const s1 = molecule.atoms[otherBonds[0]];
-    const s2 = molecule.atoms[otherBonds[1]];
-    const v1: [number, number, number] = [s1.x - nb.x, s1.y - nb.y, s1.z - nb.z];
-    const v2: [number, number, number] = [s2.x - nb.x, s2.y - nb.y, s2.z - nb.z];
-    const nrm = vecNormalize(crossProduct(v1, v2));
-    return (nrm[0] !== 0 || nrm[1] !== 0 || nrm[2] !== 0) ? nrm : null;
+    // a centre with four bonds or more (a sulfone's S) has no one p axis:
+    // its other two bonds' plane stands in
+    const fixedBy = otherBonds.length === 2 ? [atomIdx, ...otherBonds] : otherBonds.slice(0, 2);
+    return piOrbitalAxisVector(fixedBy.map((i) => {
+      const s = molecule.atoms[i];
+      return [s.x - nb.x, s.y - nb.y, s.z - nb.z];
+    }));
   }
 
   if (otherBonds.length === 1) {
@@ -184,24 +200,17 @@ export function computePiDirection(
 ): [number, number, number] | null {
   let piDirection: [number, number, number] | null = null;
 
-  if (conjugated) {
-    piDirection = getPiDirectionFromNeighbor(atomIdx, adj, molecule, piCount, atomPos);
+  // An atom whose bonds fix its p direction has no need of a neighbour's: an
+  // amide N's p is square to its own bonds, in line with the carbonyl's only as
+  // far as the molecule is flat there.
+  const promoted = conjugated && hyb.hybridization === 'sp3';
+  if (hyb.hybridization === 'sp2' || promoted) {
+    const own = piOrbitalAxisVector(neighborVectors);
+    if (own) return own;
   }
 
-  if (!piDirection && hyb.hybridization === 'sp2' && neighborVectors.length === 1 && piCount[atomIdx] > 0) {
+  if (conjugated || (hyb.hybridization === 'sp2' && neighborVectors.length === 1 && piCount[atomIdx] > 0)) {
     piDirection = getPiDirectionFromNeighbor(atomIdx, adj, molecule, piCount, atomPos);
-  }
-
-  if (!piDirection && hyb.hybridization === 'sp2' && neighborVectors.length >= 2) {
-    // Try pairs of σ-bond vectors until a non-collinear pair gives a proper
-    // plane normal.  Linear arrangements (e.g. C-C≡C where C1 and C3 are
-    // collinear with the sp² C) produce zero cross products.
-    for (let a = 0; a < neighborVectors.length && !piDirection; a++) {
-      for (let b = a + 1; b < neighborVectors.length && !piDirection; b++) {
-        const nrm = vecNormalize(crossProduct(neighborVectors[a], neighborVectors[b]));
-        if (nrm[0] !== 0 || nrm[1] !== 0 || nrm[2] !== 0) piDirection = nrm;
-      }
-    }
   }
 
   // sp with ≥2 neighbors: one is the triple-bond partner, another may carry
@@ -246,9 +255,8 @@ export function computePiDirection(
     }
   }
 
-  // Ensure π direction is perpendicular to the first σ bond (the reference
-  // bond).  This projection prevents the p orbital from having a component
-  // along the σ framework.
+  // A direction taken from a neighbour is made perpendicular to this atom's
+  // bond: an atom that needs one has a single σ bond, or two in line.
   if (piDirection && neighborVectors.length > 0) {
     const ref = vecNormalize(neighborVectors[0]);
     const dot = vecDot(ref, piDirection);

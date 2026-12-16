@@ -106,3 +106,4 @@ started from Valence's GFN2 minima, each a minimum.
 | formyl-radical.xyz | Cs | 1115 |
 | phenyl-radical.xyz | C2v | 404 |
 | butadien-2-yl-radical.xyz | Cs | 203 |
+| trifluoromethyl-radical.xyz | C3v | 511 |

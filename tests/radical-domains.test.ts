@@ -44,6 +44,7 @@ const METHYL = () => reference('methyl-radical', []);
 const VINYL = () => reference('vinyl-radical', [[0, 1, 2]]);
 const FORMYL = () => reference('formyl-radical', [[0, 1, 2]]);
 const PHENYL = () => reference('phenyl-radical', [[0, 1, 2], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 0, 1]]);
+const CF3 = () => reference('trifluoromethyl-radical', [[0, 1, 1], [0, 2, 1], [0, 3, 1]]);
 const BUTADIENYL = () => reference('butadien-2-yl-radical', [[0, 1, 2], [0, 2, 1], [2, 3, 2]]);
 
 describe('a radical’s odd electron', () => {
@@ -55,6 +56,21 @@ describe('a radical’s odd electron', () => {
     // phenyl's neighbours have π bonds too, but the ring keeps it bent
     for (const molecule of [VINYL(), FORMYL(), PHENYL()]) {
       expect(assignOrbitals(molecule)[0]).toMatchObject({ hybridization: 'sp²', lonePairs: 0, oddElectronInHybrid: true, hasPi: true });
+    }
+  });
+
+  it('has its p on the C₃ axis of CF₃•, pyramidal though the count says sp²', () => {
+    const { atoms, bonds } = CF3();
+    // whichever C–F bond is listed first: the p used to be square to that one
+    for (const order of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) {
+      const [carbon] = assignOrbitals({ atoms, bonds: order.map((i) => bonds[i]) });
+      expect(carbon).toMatchObject({ hybridization: 'sp²', oddElectronInHybrid: false, hasPi: true });
+      const toF = [1, 2, 3].map((i) => vecDot(carbon.piDirection!,
+        vecNormalize([atoms[i].x - atoms[0].x, atoms[i].y - atoms[0].y, atoms[i].z - atoms[0].z])));
+      // equal angles to all three, about 18° past the 90° of a flat centre
+      expect(Math.abs(toF[0])).toBeGreaterThan(0.25);
+      expect(toF[1]).toBeCloseTo(toF[0], 2);
+      expect(toF[2]).toBeCloseTo(toF[0], 2);
     }
   });
 
