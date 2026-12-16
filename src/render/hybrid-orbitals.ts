@@ -4,7 +4,7 @@ import type { ColorScheme } from './setup';
 import { createLobeMesh, orientLobe, sigmaLobe, piLobe, lonePairLobe, sharedUnitSphere } from './lobes';
 import { getElementColor, getCovalentRadius, getVdwRadius, VISUAL_RADIUS_SCALE } from './chem-data';
 import { sigmaNeighbors, type AtomOrbitals } from '../chem/vsepr/assign-orbitals';
-import { lonePairDirectionsByAtom } from '../chem/vsepr/orient-lone-pairs';
+import { lonePairDirectionsByAtom, oddElectronDirectionsByAtom } from '../chem/vsepr/orient-lone-pairs';
 import { vecNormalize, crossProduct, findPerpendicular } from '../utils/vec3';
 
 export function renderHybridOrbitals(
@@ -19,6 +19,7 @@ export function renderHybridOrbitals(
   // only contacts the electron-domain model describes — see assign-orbitals
   const adj = sigmaNeighbors(molecule);
   const lonePairDirs = lonePairDirectionsByAtom(molecule, cached);
+  const oddElectronDirs = oddElectronDirectionsByAtom(molecule, cached);
 
   for (let i = 0; i < n; i++) {
     const atom = molecule.atoms[i];
@@ -67,6 +68,21 @@ export function renderHybridOrbitals(
       const mesh = createLobeMesh(lonePairLobe(), colorScheme.lonePair, 0.5, preset, atomScale);
       mesh.userData = { atomIndex: i, element: atom.element, lobeType: 'lone_pair', label: info.hybridization };
       orientLobe(mesh, atomPos, lpDir);
+      group.add(mesh);
+    }
+
+    // A radical's odd electron in a hybrid: a lone pair's lobe at half its
+    // opacity, for half its electrons. Set on the material, since the metallic
+    // style draws every lobe solid.
+    const oddElectronDir = oddElectronDirs[i];
+    if (oddElectronDir) {
+      const mesh = createLobeMesh(lonePairLobe(), colorScheme.lonePair, 0.5, preset, atomScale);
+      const material = mesh.material as THREE.MeshPhongMaterial;
+      material.transparent = true;
+      material.depthWrite = false;
+      material.opacity /= 2;
+      mesh.userData = { atomIndex: i, element: atom.element, lobeType: 'odd_electron', label: info.hybridization };
+      orientLobe(mesh, atomPos, oddElectronDir);
       group.add(mesh);
     }
 

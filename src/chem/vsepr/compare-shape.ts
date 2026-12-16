@@ -4,7 +4,7 @@
 // A disagreement is reported, never repaired: either side can be wrong.
 
 import type { Molecule } from '../../mol-parser';
-import { electronDomainCounts, sigmaNeighbors } from './assign-orbitals';
+import { electronDomainCounts, oddElectronDelocalized, sigmaNeighbors } from './assign-orbitals';
 import { vseprBondVectors } from './ideal-vsepr-vectors';
 
 /**
@@ -56,7 +56,9 @@ export function vseprShapeMismatches(molecule: Molecule): ShapeMismatch[] {
   molecule.atoms.forEach((atom, i) => {
     const bonded = neighbors[i];
     const m = bonded.length;
-    const d = domains[i];
+    // a radical straightened beside a π system has its odd electron in a p,
+    // and one domain fewer than the bond graph alone can tell
+    const d = domains[i] - (oddElectronDelocalized(molecule, i) ? 1 : 0);
     const predicted = VSEPR_SHAPES[`${d}-${m}`];
     if (!predicted || inSmallRing(neighbors, i)) return;
     const measured = sortedAngles(bonded.map((j) => {

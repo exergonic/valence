@@ -889,7 +889,8 @@ function redrawScene(ctx: SceneContext) {
 // Show only orbitals matching the active preset.
 // sigma-only → hide π and lone pair lobes
 // pi-only → hide σ bonds and lone pairs
-// lone-pairs-only → hide σ bonds and π orbitals
+// lone-pairs-only → hide σ bonds and π orbitals; a radical's odd electron in
+// a hybrid, nonbonding too, stays
 function filterOrbitalsByPreset(group: THREE.Group, preset: string) {
   for (const child of group.children) {
     const lt = (child as any).userData?.lobeType;
@@ -900,7 +901,7 @@ function filterOrbitalsByPreset(group: THREE.Group, preset: string) {
     } else if (preset === 'pi-only') {
       child.visible = (lt === 'pi');
     } else if (preset === 'lone-pairs-only') {
-      child.visible = (lt === 'lone_pair');
+      child.visible = (lt === 'lone_pair' || lt === 'odd_electron');
     }
   }
 }

@@ -112,6 +112,7 @@ function describe(ctx: SceneContext, hit: THREE.Intersection): string[] {
   const idx = d.atomIndex !== undefined ? d.atomIndex + 1 : '';
   if (d.lobeType === '1s') return [`${d.element}${idx} 1s`];
   if (d.lobeType === 'pi') return [`${d.element}${idx} p`];
+  if (d.lobeType === 'odd_electron') return [`${d.element}${idx} ${d.label}`, 'one electron'];
   if (d.lobeType === 'valence_s' || d.lobeType === 'sigma' || d.lobeType === 'lone_pair') return [`${d.element}${idx} ${d.label}`];
   return [];
 }

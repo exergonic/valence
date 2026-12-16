@@ -14,20 +14,40 @@ export function lonePairDirectionsByAtom(
   molecule: Molecule,
   orbitals: AtomOrbitals[],
 ): [number, number, number][][] {
+  return nonbondingDirectionsByAtom(molecule, orbitals).map((dirs, i) => dirs.slice(0, orbitals[i]?.lonePairs ?? 0));
+}
+
+/** The direction of each radical's odd electron, where it has a hybrid orbital
+ *  to itself: the slot the bonds and lone pairs leave. Null everywhere else. */
+export function oddElectronDirectionsByAtom(
+  molecule: Molecule,
+  orbitals: AtomOrbitals[],
+): ([number, number, number] | null)[] {
+  return nonbondingDirectionsByAtom(molecule, orbitals)
+    .map((dirs, i) => (orbitals[i]?.oddElectronInHybrid ? dirs[orbitals[i].lonePairs] ?? null : null));
+}
+
+/** Every hybrid with no bond in it, on each atom: the lone pairs, then an odd
+ *  electron's. */
+function nonbondingDirectionsByAtom(
+  molecule: Molecule,
+  orbitals: AtomOrbitals[],
+): [number, number, number][][] {
   // only contacts the electron-domain model describes — see assign-orbitals
   const neighbors = sigmaNeighbors(molecule);
   const cations = ionicContacts(molecule);
   return molecule.atoms.map((atom, i) => {
     const info = orbitals[i];
-    if (!info || !info.described || atom.element === 'H' || info.lonePairs === 0) return [];
+    const nonbonding = info ? info.lonePairs + (info.oddElectronInHybrid ? 1 : 0) : 0;
+    if (!info || !info.described || atom.element === 'H' || nonbonding === 0) return [];
     const toward = (j: number): [number, number, number] => {
       const other = molecule.atoms[j];
       return [other.x - atom.x, other.y - atom.y, other.z - atom.z];
     };
     if (neighbors[i].length === 0 && cations[i].length > 0) {
-      return anionLonePairDirections(cations[i].map(toward), info.lonePairs);
+      return anionLonePairDirections(cations[i].map(toward), nonbonding);
     }
-    return getLonePairDirections(neighbors[i].map(toward), neighbors[i].length + info.lonePairs, info.piDirection);
+    return getLonePairDirections(neighbors[i].map(toward), neighbors[i].length + nonbonding, info.piDirection);
   });
 }
 

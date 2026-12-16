@@ -9,7 +9,7 @@ import { assignHybridization } from './hybridize';
 import { VALENCE_ELECTRONS } from '../valence-electrons';
 import { isAlkaliMetal, showsOnlyValenceS, valenceSOrbital } from '../elements';
 import { computePiDirection, getPiDirectionFromNeighbor, perpendicularToAllBonds } from './orient-pi';
-import { vecDot, crossProduct } from '../../utils/vec3';
+import { vecDot, crossProduct, vecNormalize } from '../../utils/vec3';
 import * as THREE from 'three';
 
 // One atom's assigned orbitals — what the renderer draws and labels.
@@ -17,6 +17,10 @@ export interface AtomOrbitals {
   element: string;
   hybridization: string;   // display label: 'sp', 'sp²', 'sp³'
   lonePairs: number;       // σ lone pairs (lobes drawn in σ positions)
+  /** A radical's odd electron has a hybrid orbital of its own, drawn where a
+   *  lone pair would be. False when it is in a p orbital (CH₃•), which is
+   *  drawn as one. */
+  oddElectronInHybrid: boolean;
   hasPi: boolean;          // whether a p orbital should be rendered
   piDirection: [number, number, number] | null;  // primary p-orbital direction
   piDirection2: [number, number, number] | null; // second p-orbital direction (sp only)
@@ -136,17 +140,54 @@ function conjugatingNeighborCount(molecule: Molecule, atomIdx: number, neighborI
   }).length;
 }
 
+/**
+ * Where does a drawn radical's odd electron go — is it an electron domain? On
+ * an atom with no π bond it takes the p orbital the hybrids leave free, and is
+ * not: CH₃• is flat, NH₂•'s N is sp². On an atom whose p is already in a π
+ * bond no p is left, and it takes a hybrid: the vinyl radical's C is sp² and
+ * bent (138° by ωB97X-D3), as are formyl's and phenyl's. The count used to
+ * drop the odd electron, and called all three sp.
+ */
+function oddElectronNeedsHybrid(molecule: Molecule, atomIdx: number, piBondsPerAtom: number[]): boolean {
+  return molecule.atoms[atomIdx].radical === 1 && piBondsPerAtom[atomIdx] > 0;
+}
+
+/**
+ * The exception, for a structure with coordinates: beside another π system
+ * the odd electron can delocalize into it, and the centre straightens to let
+ * it — buta-1,3-dien-2-yl (CH₂=C•–CH=CH₂) and allenyl (HC•=C=CH₂) are linear
+ * there, sp, the electron in a second p. The geometry decides, as it does for
+ * a lone pair beside a π system: the two bonds must be nearer in line (180°)
+ * than sp²'s 120°. Phenyl's neighbours have π bonds too, but its ring keeps
+ * it bent.
+ */
+export function oddElectronDelocalized(molecule: Molecule, atomIdx: number): boolean {
+  const piBondsPerAtom = piBondCounts(molecule);
+  const neighbors = sigmaNeighbors(molecule)[atomIdx];
+  if (!oddElectronNeedsHybrid(molecule, atomIdx, piBondsPerAtom) || neighbors.length !== 2) return false;
+  if (conjugatingNeighborCount(molecule, atomIdx, neighbors, piBondsPerAtom) === 0) return false;
+  const { x, y, z } = molecule.atoms[atomIdx];
+  const [u, v] = neighbors.map((ni) => {
+    const n = molecule.atoms[ni];
+    return vecNormalize([n.x - x, n.y - y, n.z - z]);
+  });
+  return vecDot(u, v) < Math.cos((150 * Math.PI) / 180);
+}
+
 const STERIC_NUMBER: Record<string, number> = { s: 1, sp: 2, sp2: 3, sp3: 4, sp3d: 5, sp3d2: 6 };
 
 /**
- * Each atom's electron-domain count — σ bonds plus lone pairs — from the bond
- * graph alone, for the structure builder (place3d.ts), which has no geometry
+ * Each atom's electron-domain count — σ bonds plus lone pairs, plus a
+ * radical's odd electron in a hybrid — from the bond graph alone, for the structure builder (place3d.ts), which has no geometry
  * yet. The same count the orbital picture makes, so the builder starts water
  * bent, NH₃ pyramidal, SF₄ a seesaw and XeF₄ square planar: the shapes the
  * VSEPR picture will name. A lone pair next to a π system is counted as the p
  * orbital it becomes (an amide N or an ester O starts trigonal, as it ends);
  * the picture's geometric veto on that promotion needs coordinates, and the
- * optimiser settles the few centres it catches (a pyramidal carbanion). Zero
+ * optimiser settles the few centres it catches (a pyramidal carbanion). A
+ * radical that will straighten (oddElectronDelocalized) starts bent all the
+ * same: GFN2 takes it straight from there, and from a straight start it
+ * returned nothing for buta-1,3-dien-2-yl and for 1-methylvinyl. Zero
  * for an atom the model does not describe — a transition metal, whose shape
  * the builder takes from its neighbour count instead.
  */
@@ -158,9 +199,10 @@ export function electronDomainCounts(molecule: Molecule): number[] {
     if (!isVseprElement(atom.element)) return 0;
     const neighborIndices = neighborsOf[atomIdx];
     const charge = (atom.charge ?? 0) - fromMetals[atomIdx].length;
-    const hybrid = assignHybridization(atom.element, neighborIndices.length, piBondsPerAtom[atomIdx], charge);
+    const oddElectron = oddElectronNeedsHybrid(molecule, atomIdx, piBondsPerAtom);
+    const hybrid = assignHybridization(atom.element, neighborIndices.length, piBondsPerAtom[atomIdx], charge, oddElectron);
     const steric = STERIC_NUMBER[hybrid.hybridization] ?? 4;
-    const lonePairs = Math.max(0, steric - neighborIndices.length);
+    const lonePairs = Math.max(0, steric - neighborIndices.length - (oddElectron ? 1 : 0));
     const conjugated = lonePairs > 0 && piBondsPerAtom[atomIdx] === 0
       && conjugatingNeighborCount(molecule, atomIdx, neighborIndices, piBondsPerAtom) > 0;
     return conjugated && steric === 4 ? 3 : steric;
@@ -186,7 +228,7 @@ export function assignOrbitals(molecule: Molecule): AtomOrbitals[] {
     const atom = molecule.atoms[atomIdx];
     if (!isVseprElement(atom.element)) {
       result.push({
-        element: atom.element, hybridization: '', lonePairs: 0, hasPi: false,
+        element: atom.element, hybridization: '', lonePairs: 0, oddElectronInHybrid: false, hasPi: false,
         piDirection: null, piDirection2: null, described: false,
         valenceS: showsOnlyValenceS(atom.element) ? valenceSOrbital(atom.element) : null,
       });
@@ -213,13 +255,17 @@ export function assignOrbitals(molecule: Molecule): AtomOrbitals[] {
     // none and reads sp². An electron taken from an alkali metal counts
     // the same way (ionicContacts): Na–OH's O is hydroxide's.
     const charge = (atom.charge ?? 0) - fromMetals[atomIdx].length;
-    const hybrid = assignHybridization(atom.element, neighborIndices.length, piBondsPerAtom[atomIdx], charge);
+    const oddElectronInHybrid = oddElectronNeedsHybrid(molecule, atomIdx, piBondsPerAtom)
+      && !oddElectronDelocalized(molecule, atomIdx);
+    const hybrid = assignHybridization(
+      atom.element, neighborIndices.length, piBondsPerAtom[atomIdx], charge, oddElectronInHybrid,
+    );
 
-    // Step 2: count σ lone pairs from steric number − σ bonds.
-    // (Steric number = σ bonds + lone pairs, by VSEPR)
+    // Step 2: count σ lone pairs from steric number − σ bonds, less the
+    // hybrid an odd electron has to itself.
     const stericNumber = STERIC_NUMBER[hybrid.hybridization] ?? 4;
     const sigmaBonds = neighborIndices.length;
-    let lonePairs = Math.max(0, stericNumber - sigmaBonds);
+    let lonePairs = Math.max(0, stericNumber - sigmaBonds - (oddElectronInHybrid ? 1 : 0));
 
     // Step 3: conjugation detection — can a σ lone pair delocalize into
     // a neighbor's π system?
@@ -294,6 +340,7 @@ export function assignOrbitals(molecule: Molecule): AtomOrbitals[] {
       element: atom.element,
       hybridization: hybridLabel,
       lonePairs,
+      oddElectronInHybrid,
       hasPi,
       piDirection,
       piDirection2,

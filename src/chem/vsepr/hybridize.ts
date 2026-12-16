@@ -9,7 +9,8 @@ export interface HybridizationResult {
   geometry: Geometry;
 }
 
-// VSEPR: steric number = (σ bonds) + (lone pairs).
+// VSEPR: steric number = (σ bonds) + (lone pairs), and an odd electron that
+// has a hybrid to itself.
 // 1 = s (hydrogen, no hybridization), 2 = sp, 3 = sp², 4 = sp³, 5 = sp³d, 6 = sp³d².
 function assignBySteric(steric: number): HybridizationResult {
   switch (steric) {
@@ -38,11 +39,16 @@ function assignBySteric(steric: number): HybridizationResult {
 // while a carbonyl O (1 σ + 1 π) has 3 domains → sp². Ring compression
 // works the same way: a cyclopropane carbon is CH₂ — 4 σ bonds — and
 // reads sp³ whatever the 60° ring angle.
+//
+// A radical's odd electron counts when it is in a hybrid orbital
+// (`oddElectronInHybrid`, decided in assign-orbitals.ts), and not when it is
+// in a p: the methyl radical is sp² and flat, the vinyl radical sp² and bent.
 export function assignHybridization(
   element: string,
   sigmaBonds: number,
   piCount: number = 0,
   charge: number = 0,
+  oddElectronInHybrid: boolean = false,
 ): HybridizationResult {
   const valence = VALENCE_ELECTRONS[element] || 4;
 
@@ -67,6 +73,6 @@ export function assignHybridization(
   // Steric number = σ bonds + lone pairs. Hydrogen (1 σ bond, 0 lone
   // pairs) reads as 1 → pure s orbital. The upper clamp keeps hypervalent
   // atoms honest: PCl₅ (5 σ bonds, 0 lone pairs) reads as sp³d, SF₆ as sp³d².
-  const steric = Math.min(6, sigmaBonds + lonePairs);
+  const steric = Math.min(6, sigmaBonds + lonePairs + (oddElectronInHybrid ? 1 : 0));
   return assignBySteric(steric);
 }
