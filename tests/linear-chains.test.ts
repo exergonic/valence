@@ -6,8 +6,10 @@
  * 30 s budget. The energies are xtb 6.7.1's (--gfn 2 --ohess vtight) from the
  * app's geometries, each with no imaginary mode (2026-12-16).
  */
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Molecule } from '../src/mol-parser';
+import { embed3D } from '../src/geometry/embed';
 import { dihedralAngle, type Vec3 } from '../src/utils/vec3';
 import { localGeometry, onCpuClock } from './helpers/local-geometry';
 
@@ -46,5 +48,34 @@ describe('a chain of linear atoms', () => {
     const { molecule } = (await onCpuClock(() => localGeometry(TRANS_HEXA_2_3_4_TRIENE)))!;
     const across = dihedralAngle(at(molecule, 0), at(molecule, 1), at(molecule, 4), at(molecule, 5));
     expect(Math.abs(across)).toBeGreaterThan((175 * Math.PI) / 180);
+  }, 60_000);
+});
+
+describe('an optimisation that stops short', () => {
+  it('returns the lowest point it evaluated, with that point’s energy', async () => {
+    const { energyAt, optimizeWithGfn2 } = await import('../src/geometry/gfn2-refine.worker');
+    const vendorFile = (name: string) =>
+      fileURLToPath(new URL(`../vendor/occ-wasm/${name.split('/').pop()}`, import.meta.url));
+    const start = embed3D(TRANS_HEXA_2_3_4_TRIENE).separated;
+    const energies: number[] = [];
+
+    // the clock jumps past the budget after the fourth evaluation
+    const wallNow = performance.now;
+    let jump = 0;
+    performance.now = () => wallNow.call(performance) + jump;
+    let stopped;
+    try {
+      stopped = (await optimizeWithGfn2(start, vendorFile, ({ evaluations, energyHartree }) => {
+        if (energyHartree !== null) energies.push(energyHartree);
+        if (evaluations >= 4) jump = 60_000;
+      }))!;
+    } finally {
+      performance.now = wallNow;
+    }
+    expect(stopped.converged).toBe(false);
+    expect(stopped.energyHartree).toBe(Math.min(...energies));
+
+    // the geometry is that point's, not the step Berny would have taken next
+    expect(await energyAt(stopped.molecule, vendorFile)).toBeCloseTo(stopped.energyHartree, 7);
   }, 60_000);
 });

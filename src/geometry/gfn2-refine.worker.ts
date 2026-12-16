@@ -432,6 +432,7 @@ export async function optimizeWithGfn2(
   const makeOracle = (
     calc: ReturnType<typeof buildCalculator>,
     budgets: { engineFailures: number; spuriousDrops: number; calls: number },
+    reached: (flat: number[], energy: number) => void,
   ) => {
     let hasValidEvaluation = false;
     let bestEnergy = Infinity;
@@ -459,6 +460,7 @@ export async function optimizeWithGfn2(
         const gradient = result.gradient.map((row) => row.map((g) => g * FORCE_UNIT));
         if (!gradient.every((row) => row.every(Number.isFinite))) throw new Error('GFN2: non-finite gradient');
         hasValidEvaluation = true;
+        if (result.energy < bestEnergy) reached(flat, result.energy);
         bestEnergy = Math.min(bestEnergy, result.energy);
         lowestEnergy = lowestEnergy === null ? result.energy : Math.min(lowestEnergy, result.energy);
         return { energy: energyComponents(result.energy), gradient };
@@ -508,12 +510,17 @@ export async function optimizeWithGfn2(
    *
    * Then one evaluation at the accepted point, so the engine's cache (the
    * charges, the Hessian) describes the geometry returned — the library's
-   * last oracle call can be a rejected trial. Null when no rung produced
-   * anything.
+   * last oracle call can be a rejected trial. When no rung converged that
+   * point is the lowest any of them evaluated: a rung that aborts (out of
+   * calls, out of time) throws, and its result with it. Null when no rung
+   * produced anything.
    */
   const ladder = (start: Molecule) => {
     // a holder, not a bare let: the rungs assign it from inside a closure
-    const found: { best: OptimizationResult | null } = { best: null };
+    const found: { best: OptimizationResult | null; lowest: { flat: number[]; energy: number } | null } = { best: null, lowest: null };
+    const reached = (flat: number[], energy: number) => {
+      if (!found.lowest || energy < found.lowest.energy) found.lowest = { flat, energy };
+    };
     let iterations = 0;
     let calc = buildCalculator();
     const rung = (run: (c: ReturnType<typeof buildCalculator>) => OptimizationResult) => {
@@ -525,24 +532,24 @@ export async function optimizeWithGfn2(
         // a converged result always wins; otherwise keep the lowest point seen
         if (result.converged || !found.best || result.energy.total < found.best.energy.total) found.best = result;
       } catch {
-        // this rung refused the start; the next one gets its turn
+        // this rung refused the start or aborted; the next one gets its turn
       }
     };
     rung((c) => optimize_lbfgs(toMMFFMol(start), makeOracle(c, {
       engineFailures: MAX_ENGINE_FAILURES.lbfgs, spuriousDrops: MAX_SPURIOUS_DROPS, calls: MAX_CALLS.lbfgs,
-    }), options));
+    }, reached), options));
     if (!found.best?.converged) {
       rung((c) => optimize_steepest_descent(toMMFFMol(start), makeOracle(c, {
         engineFailures: MAX_ENGINE_FAILURES.fallback, spuriousDrops: MAX_SPURIOUS_DROPS, calls: MAX_CALLS.fallback,
-      }), { ...options, initial_step_size: FALLBACK_STEP_ANGSTROM }));
+      }, reached), { ...options, initial_step_size: FALLBACK_STEP_ANGSTROM }));
     }
-    const result = found.best;
-    if (!result || result.molecule.atoms.length !== count) {
+    const converged = found.best?.converged ?? false;
+    if (!converged && !found.lowest) {
       release(calc);
       return null;
     }
-    const geometry = at(result);
-    let energy = result.energy.total;
+    const geometry = converged ? at(found.best!) : moleculeAt(found.lowest!.flat);
+    let energy = converged ? found.best!.energy.total : found.lowest!.energy;
     let evaluates = true;
     let gradientMax = Infinity;
     try {
@@ -554,7 +561,7 @@ export async function optimizeWithGfn2(
       // optimiser's energy stand, but nothing read from the cache would.
       evaluates = false;
     }
-    return { geometry, energy, iterations, converged: result.converged, calc, evaluates, gradientMax };
+    return { geometry, energy, iterations, converged, calc, evaluates, gradientMax };
   };
   type Relaxed = NonNullable<ReturnType<typeof ladder>>;
 
@@ -564,9 +571,10 @@ export async function optimizeWithGfn2(
    * analytic gradient. On the app's own starts it reaches
    * the ladder's minima to 1e-6 Eh in 6–12 steps — benzene 0.1 s against the
    * ladder's 3.5 s, PCl₅ 0.2 s against 6.8 s (NOTES.md). Converged is Berny's
-   * own test, Gaussian's default gate (max 4.5e-4, rms 1.5e-4). Null when the
-   * engine fails on a step; the calculator is left at the last point
-   * evaluated, which on convergence is the point returned.
+   * own test, Gaussian's default gate (max 4.5e-4, rms 1.5e-4). A run that
+   * stops short of it — out of steps, out of time, or the engine or the
+   * optimiser failing on a step — returns the lowest point it evaluated, with
+   * the calculator put back there; null when not even the start evaluated.
    */
   const berny = (start: Molecule): Relaxed | null => {
     const startAngstrom = start.atoms.flatMap((a) => [a.x, a.y, a.z]);
@@ -578,6 +586,7 @@ export async function optimizeWithGfn2(
     let steps = 0;
     let converged = false;
     let gradientMax = Infinity;
+    let lowest: { positions: number[]; energy: number } | null = null;
     try {
       for (; steps < BERNY_MAX_STEPS && performance.now() < deadline; steps++) {
         const result = energyAt(calc, positions);
@@ -590,6 +599,7 @@ export async function optimizeWithGfn2(
         energy = result.energy;
         lowestEnergy = lowestEnergy === null ? energy : Math.min(lowestEnergy, energy);
         report();
+        if (!lowest || energy < lowest.energy) lowest = { positions, energy };
         const gradient = toMat3N(M, result.gradient.flat());
         optimiser.update(result.energy, gradient);
         gradient.delete?.();
@@ -604,23 +614,25 @@ export async function optimizeWithGfn2(
         nextGeometry.delete?.();
       }
     } catch {
-      release(calc);
-      return null;
+      // stopped short: the points before this one stand
     } finally {
       release(optimiser);
       release(shape);
     }
-    if (!Number.isFinite(energy)) {
+    if (!lowest) {
       release(calc);
       return null;
     }
-    const geometry: Molecule = {
-      ...molecule,
-      atoms: molecule.atoms.map((atom, i) => ({
-        ...atom, x: positions[3 * i], y: positions[3 * i + 1], z: positions[3 * i + 2],
-      })),
-    };
-    return { geometry, energy, iterations: steps, converged, calc, evaluates: true, gradientMax };
+    let evaluates = true;
+    if (!converged) {
+      ({ positions, energy } = lowest);
+      try {
+        gradientMax = Math.max(...energyAt(calc, positions).gradient.flat().map(Math.abs));
+      } catch {
+        evaluates = false;
+      }
+    }
+    return { geometry: moleculeAt(positions), energy, iterations: steps, converged, calc, evaluates, gradientMax };
   };
 
   /**
@@ -654,10 +666,11 @@ export async function optimizeWithGfn2(
       relaxed = { ...again, iterations: relaxed.iterations + again.iterations };
     }
     if (relaxed?.converged && relaxed.gradientMax <= BERNY_GRADIENT_MAX) return relaxed;
-    // Berny did not finish — out of steps, out of time, or held past its gate
-    // — but where it got to is kept: the ladder may do better from the start,
-    // or (out of time itself) nothing at all, and a run that stops short must
-    // still show the lowest structure it reached, not the embedder's start.
+    // Berny did not finish — out of steps, out of time, held past its gate or
+    // failed on a step — but where it got to is kept: the ladder may do better
+    // from the start, or (out of time itself) nothing at all, and a run that
+    // stops short must still show the lowest structure it reached, not the
+    // embedder's start.
     const fallback = ladder(start);
     if (!relaxed) return fallback;
     const stopped: Relaxed = { ...relaxed, converged: false };
