@@ -118,7 +118,26 @@ knows, for the app's bond orders, spin, dipole and orbital pictures:
 - `xtb_bindings.cpp`: `atomicDipoles`, `atomicQuadrupoles`, `dipoleMoment`, `aoAtoms`,
   `aoAngularMomenta`, `orbitalValues`, `densityValues`, `electrostaticPotential`.
 
-The complete set of source modifications — steps 2–3c — is
+**3d. Linear bends for Berny (2026-12-15).** OCC's port of pyberny gave a
+linear centre one angle. At 180° that is a bad coordinate: it falls whichever
+way the centre bends, and its derivative is singular there. The port had also
+left out pyberny's torsion across a linear stretch. Cumulenes broke on both
+(NOTES.md, 2026-12-15). In `occ/opt`:
+
+- `linear_bend_coordinate.h/.cpp` (new): the component, along a fixed axis
+  across the line, of the sum of the unit vectors from the centre to its two
+  neighbours. Two of these, on perpendicular axes, replace the angle at a
+  centre with exactly two neighbours more than 165° apart. A centre with more
+  neighbours (PCl₅, SF₆) keeps its angles.
+- `internal_coordinates.cpp`: the torsion of one end of a linear stretch
+  against the other, in place of the undefined ones about its bonds. The rigid
+  motions are projected out of the linear bends' rows of the B matrix: their
+  axes are fixed in space, so a turn of the whole molecule changed them a
+  little, and the inverse of that threw atoms 15 Å out.
+
+A molecule with no such centre gets the coordinates it had, bit for bit.
+
+The complete set of source modifications — steps 2–3d — is
 `occ-valence.patch` in this directory (`git diff` of the build tree against
 the pinned commit, `share/` excluded): `git apply occ-valence.patch` on a
 fresh clone reproduces the tree, then steps 4–5.
@@ -183,7 +202,7 @@ GFN2 parameters (`share/xtb`), the D4 tables (`share/dftd4`), COSMO/SMD data
 
 | file | raw | gzip |
 |---|---|---|
-| `occjs.wasm` | 3,032 KiB | 931 KiB |
+| `occjs.wasm` | 3,062 KiB | 950 KiB |
 | `occjs.data` | 326 KiB | 68 KiB |
 | `occjs.js` | 122 KiB | 31 KiB |
 
@@ -271,6 +290,25 @@ the app's optimised structures the charges move by about 0.001 e (benzene
 ±0.0298 → ±0.0287), dipoles by under 0.01 D, and geometries, NaOH's bend
 (155.6°) and water's vibrations (1540, 3642, 3650 cm⁻¹) not at all at the
 precision AGENTS.md quotes them. The full suite passes unchanged.
+
+### Linear bends (2026-12-15)
+
+`occjs.wasm` md5 `44a3a8149db5c4284f8449a292e3a45f` (+29 KiB); `occjs.js` and
+`occjs.data` unchanged. The tree was first confirmed to hold the previous
+bytes. Through the app's pipeline, 26 of the 32 examples give the same energy
+to 12 decimals in the same number of steps. The other six have a linear
+centre:
+
+| steps | before | after |
+|---|---|---|
+| ethyne | 10 | 7 |
+| but-1-en-3-yne | 13 | 7 |
+| methyl isocyanate | 8 | 7 |
+| XeF₂ | 2 | 2 |
+| ZnCl₂ | 21 | 20 |
+| [Ni(CN)₄]²⁻ | 25 | 10 |
+
+The chains it was made for are in `tests/linear-chains.test.ts`.
 
 ## API notes for callers
 

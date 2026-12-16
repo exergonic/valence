@@ -15,6 +15,82 @@ index deda0f908..9fb1e394c 100644
  add_subdirectory(include)
  add_subdirectory(src)
  
+diff --git a/include/occ/opt/internal_coordinates.h b/include/occ/opt/internal_coordinates.h
+index 1c0470a9b..0c117bffc 100644
+--- a/include/occ/opt/internal_coordinates.h
++++ b/include/occ/opt/internal_coordinates.h
+@@ -14,6 +14,7 @@
+ #include <occ/opt/angle_coordinate.h>
+ #include <occ/opt/bond_coordinate.h>
+ #include <occ/opt/dihedral_coordinate.h>
++#include <occ/opt/linear_bend_coordinate.h>
+ #include <vector>
+ 
+ namespace occ::opt {
+@@ -30,7 +31,8 @@ public:
+   InternalCoordinates(const core::Molecule &, const Options & = {true, false});
+ 
+   inline size_t size() const {
+-    return m_bonds.size() + m_angles.size() + m_dihedrals.size();
++    return m_bonds.size() + m_angles.size() + m_dihedrals.size() +
++           m_linear_bends.size();
+   }
+ 
+   void build_covalent_bonds();
+@@ -52,6 +54,7 @@ public:
+   inline auto &bonds() const { return m_bonds; }
+   inline auto &angles() const { return m_angles; }
+   inline auto &dihedrals() const { return m_dihedrals; }
++  inline auto &linear_bends() const { return m_linear_bends; }
+   inline auto &weights() const { return m_weights; }
+ 
+ private:
+@@ -60,6 +63,8 @@ private:
+   std::vector<BondCoordinate> m_bonds;
+   std::vector<AngleCoordinate> m_angles;
+   std::vector<DihedralCoordinate> m_dihedrals;
++  std::vector<LinearBendCoordinate> m_linear_bends; // last in every vector
++  std::vector<bool> m_linear_centre; // two neighbours, in line
+ 
+   Vec m_weights; // Weights for each internal coordinate
+   MaskMat m_connectivity;
+diff --git a/include/occ/opt/linear_bend_coordinate.h b/include/occ/opt/linear_bend_coordinate.h
+new file mode 100644
+index 000000000..cfa9a6c73
+--- /dev/null
++++ b/include/occ/opt/linear_bend_coordinate.h
+@@ -0,0 +1,31 @@
++/*
++ * This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
++ */
++
++#pragma once
++#include <occ/core/linear_algebra.h>
++
++namespace occ::opt {
++
++// One of the two bends of a linear centre i-j-k. An angle at 180 degrees is a
++// bad coordinate: it falls whichever way the centre bends, its derivative is
++// singular there, and it says nothing of the direction. This is the component,
++// along a fixed axis across the line, of the sum of the unit vectors from j to
++// i and to k: zero at 180 degrees, smooth through it, signed, and equal to the
++// bend in radians when the bend is small. Two of them, on perpendicular axes,
++// stand in for the angle.
++class LinearBendCoordinate {
++public:
++  int i, j, k;
++  Vec3 axis;
++
++  LinearBendCoordinate(int i_in, int j_in, int k_in, const Vec3 &axis_in);
++
++  double operator()(const Mat3N &coords) const;
++  Mat3N gradient(const Mat3N &coords) const;
++  double hessian(const Mat &rho) const;
++};
++
++} // namespace occ::opt
 diff --git a/include/occ/xtb/xtb_calculator.h b/include/occ/xtb/xtb_calculator.h
 index aa4f9966c..9039f176c 100644
 --- a/include/occ/xtb/xtb_calculator.h
@@ -502,6 +578,299 @@ index 18c0bdc75..4b0235d02 100644
  
      // Global utility functions
      // Note: LogLevel enum and logging functions are now registered in core_bindings.cpp
+diff --git a/src/opt/CMakeLists.txt b/src/opt/CMakeLists.txt
+index 02f448062..c18ba0405 100644
+--- a/src/opt/CMakeLists.txt
++++ b/src/opt/CMakeLists.txt
+@@ -4,6 +4,7 @@ add_library(occ_opt_obj
+     berny_optimizer.cpp
+     bond_coordinate.cpp
+     dihedral_coordinate.cpp
++    linear_bend_coordinate.cpp
+     internal_coordinates.cpp
+     linear_search.cpp
+     pseudoinverse.cpp
+diff --git a/src/opt/internal_coordinates.cpp b/src/opt/internal_coordinates.cpp
+index 7120e13e9..c04360075 100644
+--- a/src/opt/internal_coordinates.cpp
++++ b/src/opt/internal_coordinates.cpp
+@@ -7,6 +7,7 @@
+  * by Jan Hermann <dev@jan.hermann.name>, licensed under MPL-2.0.
+  */
+ 
++#include <Eigen/QR>
+ #include <ankerl/unordered_dense.h>
+ #include <cmath>
+ #include <occ/core/log.h>
+@@ -41,7 +42,7 @@ std::vector<DihedralCoordinate> get_dihedrals_for_bond(
+     const std::pair<int, int> center, const Mat3N &positions,
+     const MaskMat &connectivity_matrix, // C matrix
+     const MaskMat &bond_matrix,         // Full bond matrix (covalent + VdW)
+-    bool superweak = false) {
++    const std::vector<bool> &linear_centre, bool superweak = false) {
+ 
+   const double linearity_threshold = 5.0 * std::numbers::pi_v<double> / 180.0; // linearity threshold
+   std::vector<DihedralCoordinate> dihedrals;
+@@ -50,6 +51,11 @@ std::vector<DihedralCoordinate> get_dihedrals_for_bond(
+   std::tie(center_0, center_1) = center;
+   int n_atoms = positions.cols();
+ 
++  // a torsion about a bond to a linear centre is undefined: the one across
++  // the whole linear stretch takes its place (get_dihedrals_across_linear)
++  if (linear_centre[center_0] || linear_centre[center_1])
++    return dihedrals;
++
+   // Get neighbors using bond matrix
+   std::vector<int> neigh_l, neigh_r;
+ 
+@@ -124,20 +130,81 @@ std::vector<DihedralCoordinate> get_dihedrals_for_bond(
+   return dihedrals;
+ }
+ 
++// The torsion of one end of a linear stretch against the other: H-C...C-H in
++// allene, in but-2-yne. From every atom at the end of a stretch, walk through
++// its linear centres to the atom that ends it. (pyberny has these; the port
++// had left them out.)
++std::vector<DihedralCoordinate>
++get_dihedrals_across_linear(const Mat3N &positions, const MaskMat &bond_matrix,
++                            const std::vector<bool> &linear_centre) {
++  const double linearity_threshold = 5.0 * std::numbers::pi_v<double> / 180.0;
++  std::vector<DihedralCoordinate> dihedrals;
++  const int n_atoms = positions.cols();
++
++  auto neighbours = [&](int atom, int except) {
++    std::vector<int> result;
++    for (int n = 0; n < n_atoms; n++) {
++      if (n != atom && n != except && bond_matrix(atom, n))
++        result.push_back(n);
++    }
++    return result;
++  };
++
++  for (int first = 0; first < n_atoms; first++) {
++    if (linear_centre[first])
++      continue;
++    for (int next : neighbours(first, -1)) {
++      if (!linear_centre[next])
++        continue;
++      int previous = first;
++      int last = next;
++      while (linear_centre[last]) {
++        const int onward = neighbours(last, previous).front();
++        previous = last;
++        last = onward;
++      }
++      if (last <= first)
++        continue; // walked from the other end (or round a ring)
++
++      auto off_line = [&](int end, int other, int along) {
++        std::vector<int> result;
++        for (int n : neighbours(end, along)) {
++          double angle = AngleCoordinate(n, end, other)(positions);
++          if (n != other && angle >= linearity_threshold &&
++              angle < std::numbers::pi_v<double> - linearity_threshold)
++            result.push_back(n);
++        }
++        return result;
++      };
++      for (int nl : off_line(first, last, next)) {
++        for (int nr : off_line(last, first, previous)) {
++          if (nl != nr)
++            dihedrals.emplace_back(nl, first, last, nr);
++        }
++      }
++    }
++  }
++  return dihedrals;
++}
++
+ std::vector<DihedralCoordinate>
+ get_dihedrals(const std::vector<BondCoordinate> &bonds, const Mat3N &positions,
+               const MaskMat &connectivity_matrix, const MaskMat &bond_matrix,
+-              bool superweak = false) {
++              const std::vector<bool> &linear_centre, bool superweak = false) {
+ 
+   std::vector<DihedralCoordinate> all_dihedrals;
+ 
+   for (const auto &bond : bonds) {
+     auto bond_dihedrals =
+         get_dihedrals_for_bond(std::make_pair(bond.i, bond.j), positions,
+-                               connectivity_matrix, bond_matrix, superweak);
++                               connectivity_matrix, bond_matrix, linear_centre,
++                               superweak);
+     all_dihedrals.insert(all_dihedrals.end(), bond_dihedrals.begin(),
+                          bond_dihedrals.end());
+   }
++  auto across =
++      get_dihedrals_across_linear(positions, bond_matrix, linear_centre);
++  all_dihedrals.insert(all_dihedrals.end(), across.begin(), across.end());
+ 
+   // Remove duplicates
+   ankerl::unordered_dense::set<std::tuple<int, int, int, int>> seen_dihedrals;
+@@ -291,6 +358,13 @@ void InternalCoordinates::build_bond_coordinates() {
+ void InternalCoordinates::build_angle_coordinates() {
+   // Create angles from bond connectivity
+   m_angles.clear();
++  m_linear_bends.clear();
++  m_linear_centre.assign(m_atomic_numbers.rows(), false);
++
++  // A centre with two neighbours within this of a straight line gets two
++  // linear bends in place of its angle. A centre with more (PCl5, SF6) keeps
++  // its angles: the others hold it.
++  const double linear_angle = 165.0 * std::numbers::pi_v<double> / 180.0;
+ 
+   for (int j = 0; j < m_atomic_numbers.rows(); j++) {
+     std::vector<int> neighbors;
+@@ -300,6 +374,22 @@ void InternalCoordinates::build_angle_coordinates() {
+       }
+     }
+ 
++    if (neighbors.size() == 2 &&
++        AngleCoordinate(neighbors[0], j, neighbors[1])(m_positions) >
++            linear_angle) {
++      m_linear_centre[j] = true;
++      Vec3 line =
++          (m_positions.col(neighbors[1]) - m_positions.col(neighbors[0]))
++              .normalized();
++      int least; // the Cartesian axis furthest from the line
++      line.cwiseAbs().minCoeff(&least);
++      Vec3 axis1 = line.cross(Vec3(Vec3::Unit(least))).normalized();
++      Vec3 axis2 = line.cross(axis1);
++      m_linear_bends.emplace_back(neighbors[0], j, neighbors[1], axis1);
++      m_linear_bends.emplace_back(neighbors[0], j, neighbors[1], axis2);
++      continue;
++    }
++
+     // Create angles for each pair of neighbors
+     for (size_t i1 = 0; i1 < neighbors.size(); i1++) {
+       for (size_t i2 = i1 + 1; i2 < neighbors.size(); i2++) {
+@@ -318,7 +408,7 @@ void InternalCoordinates::build_dihedral_coordinates() {
+   // Key: Uses connectivity matrix (C) for weak detection, all_bonds for
+   // neighbors
+   m_dihedrals = get_dihedrals(m_bonds, m_positions, m_connectivity, m_all_bonds,
+-                              m_options.superweak_dihedrals);
++                              m_linear_centre, m_options.superweak_dihedrals);
+ }
+ 
+ void InternalCoordinates::build(const Mat3N &positions, const IVec &numbers,
+@@ -357,6 +447,9 @@ Vec InternalCoordinates::to_vector(const Mat3N &positions) const {
+   for (const auto &dihedral : m_dihedrals) {
+     result(idx++) = dihedral(positions);
+   }
++  for (const auto &bend : m_linear_bends) {
++    result(idx++) = bend(positions);
++  }
+ 
+   return result;
+ }
+@@ -440,7 +533,8 @@ Vec InternalCoordinates::to_vector_with_template(const Mat3N &positions,
+     double diff = q(i) - template_q(i);
+ 
+     // Check if this is a dihedral coordinate
+-    if (i >= m_bonds.size() + m_angles.size()) {
++    if (i >= m_bonds.size() + m_angles.size() &&
++        i < m_bonds.size() + m_angles.size() + m_dihedrals.size()) {
+       // This is a dihedral coordinate
+       int dihedral_idx = i - m_bonds.size() - m_angles.size();
+ 
+@@ -590,6 +684,39 @@ Mat InternalCoordinates::wilson_b_matrix(const Mat3N &positions) const {
+     row++;
+   }
+ 
++  // A linear bend is measured along an axis fixed in space, so once the centre
++  // is a little bent, turning the whole molecule changes it a little. Left in,
++  // that is a small singular value of B, and its inverse a turn of many
++  // radians: the rigid motions are projected out of these rows. Every other
++  // coordinate is free of them already.
++  if (!m_linear_bends.empty()) {
++    Mat rigid = Mat::Zero(3 * len_geom, 6);
++    Vec3 centre = positions.rowwise().mean();
++    for (int atom = 0; atom < len_geom; atom++) {
++      Vec3 r = positions.col(atom) - centre;
++      for (int c = 0; c < 3; c++) {
++        Vec3 e = Vec3::Unit(c);
++        rigid.block(3 * atom, c, 3, 1) = e;
++        rigid.block(3 * atom, 3 + c, 3, 1) = e.cross(r);
++      }
++    }
++    Mat overlap = rigid.transpose() * rigid;
++    // five rigid motions, not six, when every atom is on one line
++    Mat overlap_inverse =
++        overlap.completeOrthogonalDecomposition().pseudoInverse();
++
++    for (const auto &bend : m_linear_bends) {
++      auto grad = bend.gradient(positions);
++
++      B.block(row, 3 * bend.i, 1, 3) = grad.col(0).transpose();
++      B.block(row, 3 * bend.j, 1, 3) = grad.col(1).transpose();
++      B.block(row, 3 * bend.k, 1, 3) = grad.col(2).transpose();
++      Mat along_rigid = B.row(row) * rigid;
++      B.row(row) -= along_rigid * overlap_inverse * rigid.transpose();
++      row++;
++    }
++  }
++
+   return B;
+ }
+ 
+@@ -759,6 +886,11 @@ Mat InternalCoordinates::hessian_guess() {
+     idx++;
+   }
+ 
++  for (const auto &bend : m_linear_bends) {
++    H(idx, idx) = bend.hessian(rho);
++    idx++;
++  }
++
+   return H;
+ }
+ 
+diff --git a/src/opt/linear_bend_coordinate.cpp b/src/opt/linear_bend_coordinate.cpp
+new file mode 100644
+index 000000000..0895d4201
+--- /dev/null
++++ b/src/opt/linear_bend_coordinate.cpp
+@@ -0,0 +1,40 @@
++/*
++ * This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
++ */
++
++#include <occ/core/units.h>
++#include <occ/opt/linear_bend_coordinate.h>
++
++namespace occ::opt {
++
++LinearBendCoordinate::LinearBendCoordinate(int i_in, int j_in, int k_in,
++                                           const Vec3 &axis_in)
++    : i(i_in), j(j_in), k(k_in), axis(axis_in) {}
++
++double LinearBendCoordinate::operator()(const Mat3N &coords) const {
++  Vec3 v1 = coords.col(i) - coords.col(j);
++  Vec3 v2 = coords.col(k) - coords.col(j);
++  return axis.dot(v1.normalized() + v2.normalized());
++}
++
++Mat3N LinearBendCoordinate::gradient(const Mat3N &coords) const {
++  Vec3 v1 = (coords.col(i) - coords.col(j)) * occ::units::ANGSTROM_TO_BOHR;
++  Vec3 v2 = (coords.col(k) - coords.col(j)) * occ::units::ANGSTROM_TO_BOHR;
++  Vec3 u1 = v1.normalized();
++  Vec3 u2 = v2.normalized();
++
++  Mat3N grad(3, 3);
++  grad.col(0) = (axis - axis.dot(u1) * u1) / v1.norm();
++  grad.col(2) = (axis - axis.dot(u2) * u2) / v2.norm();
++  grad.col(1) = -grad.col(0) - grad.col(2);
++  return grad;
++}
++
++// the force constant of the angle it stands in for
++double LinearBendCoordinate::hessian(const Mat &rho) const {
++  return 0.15 * (rho(i, j) * rho(j, k));
++}
++
++} // namespace occ::opt
 diff --git a/src/xtb/gfn2_engine.cpp b/src/xtb/gfn2_engine.cpp
 index 1e2480512..3df03dbc1 100644
 --- a/src/xtb/gfn2_engine.cpp
