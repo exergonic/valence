@@ -92,3 +92,17 @@ def2-ECP), each a minimum.
 | hydrogen-chloride.xyz | C∞v | 3012 |
 | hydrogen-bromide.xyz | C∞v | 2699 |
 | hydrogen-iodide.xyz | C∞v | 2378 |
+
+### Radicals (2026-12-15)
+
+For `tests/radical-domains.test.ts`, the radical carbon first in each file;
+the runs are in `~/orca_calcs/vinyl-radicals/README.md`, same method (UKS),
+started from Valence's GFN2 minima, each a minimum.
+
+| File | Point group | Lowest frequency (cm⁻¹) |
+|------|-------------|-------------------------|
+| methyl-radical.xyz | D3h | 520 |
+| vinyl-radical.xyz | Cs | 718 |
+| formyl-radical.xyz | Cs | 1115 |
+| phenyl-radical.xyz | C2v | 404 |
+| butadien-2-yl-radical.xyz | Cs | 203 |

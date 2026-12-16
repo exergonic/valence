@@ -7112,3 +7112,42 @@ Still open, both older than this change:
 - **An allene's handedness is not drawn.** A wedge on penta-2,3-diene says
   which enantiomer, and the wedge pass, which handles centres with four
   neighbours, ignores it without a word.
+
+## The vinyl radical is bent, and VSEPR now says so (2026-12-15)
+
+From ISSUES.md: showing a student the orbital left when ethene loses an H,
+the user found the C–C–H angle bent and the VSEPR view calling the carbon sp.
+The structure was right and the label wrong. `assignHybridization` halved the
+nonbonding electrons and rounded down, so an odd one vanished. With a free p
+to go to (CH₃•) that is the right count; vinyl's p is in the π bond, and the
+odd electron has to be in a hybrid.
+
+Angles at the radical carbon, and the odd electron's s share there from the
+DFT's Löwdin spin populations (ωB97X-D3/def2-TZVP, every one a minimum;
+`~/orca_calcs/vinyl-radicals`). GFN2's minima agree with xtb 6.7.1 (`--tblite
+--spinpol`) for all of these:
+
+| | DFT | GFN2 | % s | VSEPR was | is |
+|---|---|---|---|---|---|
+| methyl | 120.0° | 120.0° | 3 | sp² | sp² |
+| vinyl | 138.1° | 139.7° | 10 | sp | sp² |
+| 1-methylvinyl | 140.5° | 142.5° | 9 | sp | sp² |
+| formyl | 124.4° | 127.9° | 21 | sp | sp² |
+| phenyl | 126.0° | 125.0° | 12 | sp | sp² |
+| buta-1,3-dien-2-yl | 179.7° | 179.6° | 3 | sp | sp |
+| CF₃ | 111.4° | 112.2° | 27 | sp² | sp² |
+
+- **Why wider than 120°:** one electron repels less than a bonding pair, so
+  the two bonds open, take more s, and leave the odd electron a hybrid with
+  less than sp²'s third. "sp²" is the count, not the composition.
+- **Buta-1,3-dien-2-yl is the allenolate again:** beside a second π system
+  the centre straightens so the odd electron can delocalize.
+- **The start uses the same count.** Vinyl was started straight: 90 GFN2
+  steps, now 5. 1-Methylvinyl and buta-1,3-dien-2-yl returned nothing from a
+  straight start, and the app showed it unoptimised.
+
+Left alone: CF₃• and cyclopropyl• are pyramidal, and the count still calls
+them sp² with the electron in a p. Fluorine and ring strain do that, and a
+bond graph's count has no term for either; the view draws the p on a bent
+centre and says nothing. A drawn acryloyl radical (CH₂=CH–C•=O) goes straight
+in GFN2, 178°, after 170 steps; not checked against DFT.

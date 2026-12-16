@@ -410,6 +410,10 @@ Each module's header comment says what it does and why; this list says where.
   `tests/openchemlib.test.ts`. Any other toolkit, ask first.
 - Hybridization is an electron-domain count from the bond graph (σ bonds + lone
   pairs, shifted by formal charge) — never a measured angle, which is the output.
+  A radical's odd electron takes the p its hybrids leave free (CH₃•) and is no
+  domain; where that p is in a π bond it takes a hybrid and is one (the vinyl
+  radical: sp², bent). The geometry has one say, as for a conjugated lone pair:
+  a radical centre straightened beside a π system has it in a p (2026-12-15).
 - Orbital lobes are surfaces of revolution → `THREE.LatheGeometry`.
 - Unit-test chemistry logic as pure functions, independent of Three.js.
 - Static deploy only (GitHub Pages / SDF.org) — no server-side code.
