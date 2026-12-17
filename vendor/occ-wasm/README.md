@@ -5,13 +5,8 @@ GFN2-xTB implementation, used as the default geometry engine of Valence's local
 pipeline.
 
 - **Upstream:** <https://github.com/peterspackman/occ>
-- **Commit:** `5644eaf5632bb65b81f70082c873b30324b49b82` — **untagged**: main
-  after `v0.9.5`, its version already bumped to 0.9.6 but not released (no
-  tag, GitHub release, PyPI or npm package as of 2026-10-23). It is the
-  commit that makes GFN2's D4 self-consistent (peterspackman/occ#58), which
-  makes the analytic gradient exact; pinned there, not at main's head, to
-  take the fix and nothing past it. Move to the `v0.9.6` tag when it exists.
-  (Before 2026-10-23: `826d769`, tag `v0.9.4`.)
+- **Commit:** `daa085a9aded68d11d127a608179cb9984869a05`, tag **`v0.10.1`**.
+  (2026-10-23 to 2026-12-17: `5644eaf`, untagged; before: `826d769`, `v0.9.4`.)
 - **Licence:** LGPL-3.0-or-later. OCC is dual-licensed
   `(GPL-3.0-or-later OR LGPL-3.0-or-later)`; Valence takes the **LGPL** branch.
   OCC is © Peter Spackman and contributors; the complete corresponding source is
@@ -26,10 +21,10 @@ Requires the Emscripten SDK **6.0.10** (exact — same emcc + flags + sources
 yields bit-identical wasm across machines; verify with `md5sum`), CMake ≥
 3.16 and Ninja. Pinned-commit checkouts: a pristine reference at
 `C:/Users/mccan/Code/third-party/occ` (never build in it). Agents rebuild on
-this machine in `C:/Users/mccan/Code/occ-096` — a fresh clone at the pinned
-commit with the patches below applied (port with `git apply --3way` and
-require the stat to match). `C:/Users/mccan/Code/occ-win` is the patched
-v0.9.4 tree and build the previous vendored engine came from, kept as the
+this machine in `C:/Users/mccan/Code/occ-0101` — a fresh clone at the pinned
+tag with the patches below applied (port with `git apply --3way` and
+require the stat to match). `C:/Users/mccan/Code/occ-096` is the patched
+5644eaf tree and build the previous vendored engine came from, kept as the
 way back. The lenovo checkout
 (`~/Code/occ`) is a cold spare; do not build there. Verify patches with `git
 diff` against upstream before building.
@@ -38,7 +33,7 @@ diff` against upstream before building.
 
 ```bash
 git clone https://github.com/peterspackman/occ.git && cd occ
-git checkout 5644eaf5632bb65b81f70082c873b30324b49b82
+git checkout v0.10.1
 ```
 
 **2. Prune the bindings in `src/occjs.cpp`.** Register only what the app calls:
@@ -52,7 +47,7 @@ upstream `XtbCalculator::set_solvent` is a stub that returns false).
 EMSCRIPTEN_BINDINGS(occ) {
     register_core_bindings();      // Molecule, Mat3N, IVec, logging, threading
     register_xtb_bindings();       // GFN2-xTB — the geometry engine
-    register_opt_bindings();       // Berny optimiser (trimmed — step 3b)
+    register_opt_bindings();       // geometry optimiser, TS search, NEB (trimmed — step 3b)
     // register_solvent_bindings(); // COSMO-RS solvents
     // register_qm_bindings();      // register_correlation_bindings();
     // register_dft_bindings();
@@ -61,7 +56,7 @@ EMSCRIPTEN_BINDINGS(occ) {
     // register_dma_bindings();         // register_mults_bindings();
     // register_volume_bindings();      // register_cg_bindings();
     function("setLogFile", &occ::log::set_log_file);
-    constant("version", std::string("0.9.6"));  // upstream's string at the pin
+    constant("version", std::string("0.10.1"));
 }
 ```
 
@@ -86,24 +81,22 @@ from the stubbed modules: `fromDimer`, `fromCrystal`, `toCrystal`,
 `updateStructureWithLattice`, plus the `dimer.h`, `crystal.h` and
 `wavefunction.h` includes. This app is molecular and only calls `fromMolecule`.
 
-**3b. Trim `src/js/opt_bindings.cpp` to Berny.** Upstream also registers
+**3b. Trim `src/js/opt_bindings.cpp` to the optimiser.** Upstream also registers
 `HessianEvaluator<HartreeFock>` and `HessianEvaluator<DFT>` and the XYZ writer,
 which anchor the HF/DFT/integral code: measured, they take the wasm from 2.3 to
 14 MB (gzip 0.76 → 4.7 MB). Delete the `occ/qm/hessians.h`, `occ/qm/hf.h`,
 `occ/dft/dft.h` and `occ/io/xyz.h` includes and the `occ::qm`/`occ::dft` using
 lines, the two `HessianEvaluator` classes and the `moleculeToXYZ*` functions.
-What remains is Berny (`BernyOptimizer`, `ConvergenceCriteria`,
-`OptimizationState`, `OptPoint`), the internal coordinates and the core
-vibrational helpers: +55 KB gzip over the build without it.
+What remains is `GeometryOptimizer` (minima and first-order saddle points),
+`NudgedElasticBand`, their settings and the core vibrational helpers.
 
 **3c. Valence's property patch (2026-10-09).** Expose what one SCC already
 knows, for the app's bond orders, spin, dipole and orbital pictures:
 
-- `xtb_result.h`: `Mat3N atomic_dipoles` and `Mat atomic_quadrupoles` — the
-  CAMM atomic dipoles (e·bohr) and traceless quadrupoles (e·bohr², 6 × N,
-  `[xx xy yy xz yz zz]`, Buckingham's ½(3xᵢxⱼ − r²δᵢⱼ)) at convergence, which
-  `gfn2_engine.cpp` computed every cycle and dropped; the engine now stores
-  them when multipoles are on.
+- The CAMM atomic dipoles (e·bohr) and traceless quadrupoles (e·bohr²,
+  6 × N, `[xx xy yy xz yz zz]`, Buckingham's ½(3xᵢxⱼ − r²δᵢⱼ)) at
+  convergence: upstream keeps them in `XtbResult` since v0.9.7, as this patch
+  used to.
 - `xtb_calculator.h/.cpp`: `dipole_moment()` (Σ q_A R_A + Σ dipm_A — xtb's
   "full" dipole), `atomic_dipoles()`, `atomic_quadrupoles()`, `ao_atoms()` and `ao_angular_momenta()`
   (each basis function's atom and l), and `orbital_values(points_bohr,
@@ -118,26 +111,10 @@ knows, for the app's bond orders, spin, dipole and orbital pictures:
 - `xtb_bindings.cpp`: `atomicDipoles`, `atomicQuadrupoles`, `dipoleMoment`, `aoAtoms`,
   `aoAngularMomenta`, `orbitalValues`, `densityValues`, `electrostaticPotential`.
 
-**3d. Linear bends for Berny (2026-12-15).** OCC's port of pyberny gave a
-linear centre one angle. At 180° that is a bad coordinate: it falls whichever
-way the centre bends, and its derivative is singular there. The port had also
-left out pyberny's torsion across a linear stretch. Cumulenes broke on both
-(NOTES.md, 2026-12-15). In `occ/opt`:
+- `src/CMakeLists.txt` exports `getExceptionMessage`, so an engine error can
+  be read and not only caught.
 
-- `linear_bend_coordinate.h/.cpp` (new): the component, along a fixed axis
-  across the line, of the sum of the unit vectors from the centre to its two
-  neighbours. Two of these, on perpendicular axes, replace the angle at a
-  centre with exactly two neighbours more than 165° apart. A centre with more
-  neighbours (PCl₅, SF₆) keeps its angles.
-- `internal_coordinates.cpp`: the torsion of one end of a linear stretch
-  against the other, in place of the undefined ones about its bonds. The rigid
-  motions are projected out of the linear bends' rows of the B matrix: their
-  axes are fixed in space, so a turn of the whole molecule changed them a
-  little, and the inverse of that threw atoms 15 Å out.
-
-A molecule with no such centre gets the coordinates it had, bit for bit.
-
-The complete set of source modifications — steps 2–3d — is
+The complete set of source modifications — steps 2–3c — is
 `occ-valence.patch` in this directory (`git diff` of the build tree against
 the pinned commit, `share/` excluded): `git apply occ-valence.patch` on a
 fresh clone reproduces the tree, then steps 4–5.
@@ -193,7 +170,7 @@ which needs COOP/COEP headers, which GitHub Pages cannot serve — single-thread
 is what makes this deployable as a static site at all.
 
 Registered bindings: `core` (Molecule, Mat3N, IVec, logging, threading),
-`xtb` (the GFN2 engine) and a trimmed `opt` (the Berny optimiser the app
+`xtb` (the GFN2 engine) and a trimmed `opt` (the optimiser the app
 optimises with — step 3b). Everything else upstream registers — QM, DFT,
 solvent/COSMO-RS, crystals and the rest — stays commented out; uncomment a
 line to restore that capability (rebuild required). The preloaded data is the
@@ -202,11 +179,11 @@ GFN2 parameters (`share/xtb`), the D4 tables (`share/dftd4`), COSMO/SMD data
 
 | file | raw | gzip |
 |---|---|---|
-| `occjs.wasm` | 3,062 KiB | 950 KiB |
-| `occjs.data` | 326 KiB | 68 KiB |
-| `occjs.js` | 122 KiB | 31 KiB |
+| `occjs.wasm` | 4,492 KiB | 1,253 KiB |
+| `occjs.data` | 330 KiB | 71 KiB |
+| `occjs.js` | 131 KiB | 32 KiB |
 
-About **0.5 MiB brotli** in total (estimated from the gzip ratio), lazily loaded,
+About **1.3 MiB gzip** in total, lazily loaded,
 single-threaded, on a static host.
 
 ## Verification
@@ -291,24 +268,28 @@ the app's optimised structures the charges move by about 0.001 e (benzene
 (155.6°) and water's vibrations (1540, 3642, 3650 cm⁻¹) not at all at the
 precision AGENTS.md quotes them. The full suite passes unchanged.
 
-### Linear bends (2026-12-15)
+### The v0.10.1 build (2026-12-17)
 
-`occjs.wasm` md5 `44a3a8149db5c4284f8449a292e3a45f` (+29 KiB); `occjs.js` and
-`occjs.data` unchanged. The tree was first confirmed to hold the previous
-bytes. Through the app's pipeline, 26 of the 32 examples give the same energy
-to 12 decimals in the same number of steps. The other six have a linear
-centre:
+`occjs.wasm` md5 `c9496d6307b74937ef4b7882a3a70e45`, `occjs.js`
+`2e2f934c83f8cb5e44a505695dbf5943`, `occjs.data`
+`e180f66e9c23d321a92e557152f55f0d`.
 
-| steps | before | after |
-|---|---|---|
-| ethyne | 10 | 7 |
-| but-1-en-3-yne | 13 | 7 |
-| methyl isocyanate | 8 | 7 |
-| XeF₂ | 2 | 2 |
-| ZnCl₂ | 21 | 20 |
-| [Ni(CN)₄]²⁻ | 25 | 10 |
+The point of it: upstream replaced Berny with an optimiser on geomeTRIC's
+scheme, which has linear bends (Valence had patched them into Berny for two
+days), a saddle-point search and a nudged elastic band. GFN2 itself is
+unchanged. Through the app's pipeline on 85 molecules (the 32 examples, 41
+JSME sketches, linear chains, floppy chains) both optimisers converge on every
+one; 80 agree within 0.02 kcal/mol, and the other five settle an OH, NH₂ or
+CH₃ in another rotamer, each a minimum. 1,196 steps in 52 s against
+Berny's 935 in 49 s: its gate is tighter.
 
-The chains it was made for are in `tests/linear-chains.test.ts`.
+The wasm is 1.5 MB larger (+310 KB gzip). Upstream now compiles everything
+with `-fexceptions`, so an error inside the library is caught instead of
+aborting the module; that is the likely cause, not measured.
+
+Known: the `GeometryOptimizer` constructor throws "Symmetric eigendecomposition
+failed to converge" on PCl₅ squeezed to 1.6–1.8 Å and exactly symmetric; a
+displacement of 1e-6 Å cures it. The app kicks every start (embed.ts).
 
 ## API notes for callers
 

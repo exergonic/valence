@@ -66,7 +66,7 @@ describe('the start of a bridged system', () => {
 
 describe('a bridged system through the local pipeline', () => {
   // [sketch, xtb's energy (Eh), tolerance]: bicyclo[2.2.2]octane's twist is
-  // a soft mode (87 cm⁻¹), where Berny's loose gate stops a fraction of a
+  // a soft mode (87 cm⁻¹), where the optimiser's gate stops a fraction of a
   // kcal/mol high (AGENTS.md, Known limitations)
   const cases: [string, string, number, number][] = [
     ['norbornane', NORBORNANE, -21.130659562805, 1e-4],

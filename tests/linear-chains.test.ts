@@ -1,9 +1,8 @@
 /**
- * Chains of linear atoms through the local pipeline. OCC's Berny broke down on
- * them (its coordinates had the angle, singular at 180°, and no torsion across
- * the linear stretch) until the linear bends of vendor/occ-wasm/README.md,
- * step 3d; the run then fell back to the Cartesian optimisers and spent the
- * 30 s budget. The energies are xtb 6.7.1's (--gfn 2 --ohess vtight) from the
+ * Chains of linear atoms through the local pipeline. OCC's first optimiser,
+ * Berny, broke down on them (its coordinates had the angle, singular at 180°,
+ * and no torsion across the linear stretch); the run then fell back to the
+ * Cartesian optimisers and spent the 30 s budget. The energies are xtb 6.7.1's (--gfn 2 --ohess vtight) from the
  * app's geometries, each with no imaginary mode (2026-12-16).
  */
 import { fileURLToPath } from 'node:url';
@@ -33,15 +32,15 @@ describe('a chain of linear atoms', () => {
     ['trans-hexa-2,3,4-triene', TRANS_HEXA_2_3_4_TRIENE, -16.820922808],
     ['trans-hexa-2,3,4-trienenitrile', TRANS_HEXA_2_3_4_TRIENENITRILE, -18.173969907],
     ['hepta-1,2,5,6-tetraene', HEPTA_1_2_5_6_TETRAENE, -18.914788139],
-  ])('%s reaches xtb’s minimum by Berny alone', async (_name, molecule, oracle) => {
+  ])('%s reaches xtb’s minimum without the Cartesian fallback', async (_name, molecule, oracle) => {
     const result = (await onCpuClock(() => localGeometry(molecule)))!;
     expect(result.engine).toBe('gfn2');
     expect(result.gfn2!.converged).toBe(true);
     expect(result.gfn2!.lowestFrequency).toBeGreaterThan(0);
     // 0.03 kcal/mol, what the loose gate leaves on a soft torsion
     expect(Math.abs(result.gfn2!.energyHartree - oracle)).toBeLessThan(5e-5);
-    // the Cartesian fallback alone takes hundreds
-    expect(result.gfn2!.iterations).toBeLessThan(100);
+    // three relaxations, the saddle escape's two among them; the fallback alone takes hundreds
+    expect(result.gfn2!.iterations).toBeLessThan(150);
   }, 60_000);
 
   it('keeps the triene trans, its two methyls 180° apart across the linear stretch', async () => {
@@ -75,7 +74,7 @@ describe('an optimisation that stops short', () => {
     expect(stopped.converged).toBe(false);
     expect(stopped.energyHartree).toBe(Math.min(...energies));
 
-    // the geometry is that point's, not the step Berny would have taken next
+    // the geometry is that point's, not the step the optimiser would have taken next
     expect(await energyAt(stopped.molecule, vendorFile)).toBeCloseTo(stopped.energyHartree, 7);
   }, 60_000);
 });

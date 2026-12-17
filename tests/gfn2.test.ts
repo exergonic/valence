@@ -74,7 +74,10 @@ describe('GFN2-xTB', () => {
   }, 180_000);
 
   it('optimises PCl5 to a trigonal bipyramid, axial bonds the longer pair', async () => {
-    const result = await refine(pcl5);
+    // with the kick the app gives every start (embed.ts): OCC 0.10.1's optimiser
+    // refuses this one, squeezed to 1.6 Å, while it is exactly symmetric
+    const { breakSymmetry } = await import('../src/geometry/embed');
+    const result = await refine(breakSymmetry(pcl5));
     expect(result).not.toBeNull();
     expect(result!.converged).toBe(true);
     const atoms = result!.molecule.atoms;
@@ -483,7 +486,7 @@ describe('the analytic gradient is the exact derivative', () => {
   // charge-response term (peterspackman/occ#58) — 4.6e-4 Eh/bohr on the
   // cyclopropenyl anion — and Berny reported the anion converged at −7.899336
   // Eh, 4.7 kcal/mol above the minimum. The vendored build (5644eaf) makes D4
-  // self-consistent and the app trusts Berny's answer outright, so this pins
+  // self-consistent and the app trusts the optimiser's answer outright, so this pins
   // what that trust rests on. The start is the user's planar wb97x-D3 geometry
   // (a saddle), as in hessian-verdict.test.ts.
   const coordinates = [
@@ -523,12 +526,12 @@ describe('the analytic gradient is the exact derivative', () => {
     }
   }, 180_000);
 
-  // Berny's convergence test is on its own internal coordinates. On the
-  // 1,1-diphenylethylene bromonium it passed with the Cartesian gradient at
+  // Berny, OCC's optimiser before 0.10, tested convergence on its own internal
+  // coordinates. On the 1,1-diphenylethylene bromonium it passed with the Cartesian gradient at
   // 8.5e-3 Eh/bohr, the C–Br at 2.63 Å, 8 kcal/mol above the open ion that the
-  // Fortran xtb oracle finds (2.75 Å, −39.701396 Eh). The Cartesian gate
-  // restarts it from there.
-  it('does not take Berny\'s word on the diphenylethylene bromonium', async () => {
+  // Fortran xtb oracle finds (2.75 Å, −39.701396 Eh). Today's tests each
+  // atom's Cartesian gradient.
+  it('does not stop short on the diphenylethylene bromonium', async () => {
     const { DIPHENYLETHYLENE_BROMONIUM } = await import('./references/sketches');
     const { breakSymmetry, embed3D } = await import('../src/geometry/embed');
     const result = await refine(breakSymmetry(embed3D(parseMolBlock(DIPHENYLETHYLENE_BROMONIUM)).separated));
@@ -538,7 +541,7 @@ describe('the analytic gradient is the exact derivative', () => {
     expect(Math.hypot(c.x - br.x, c.y - br.y, c.z - br.z)).toBeGreaterThan(2.7);
   }, 120_000);
 
-  it('so Berny alone reaches the cyclopropenyl anion\'s minimum', async () => {
+  it('so the optimiser alone reaches the cyclopropenyl anion\'s minimum', async () => {
     const result = await refine(anion);
     expect(result).not.toBeNull();
     expect(result!.converged).toBe(true);
@@ -664,7 +667,7 @@ describe('the claims AGENTS.md makes of GFN2-xTB', () => {
 });
 
 // A single atom is a point (a bare Li, Xe, Cl⁻): nothing to optimise, and
-// Berny cannot be built for it — it threw a C++ exception the app once showed
+// The optimiser cannot be built for it — it threw a C++ exception the app once showed
 // as "[object Object]" (ISSUES.md). The pipeline skips the optimiser; the
 // single point every structure gets still gives the views what they read.
 describe('a single atom', () => {

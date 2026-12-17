@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index deda0f908..9fb1e394c 100644
+index 6edb00936..707921184 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -218,6 +218,12 @@ if(BUILD_UNIFIED_LIB)
+@@ -258,6 +258,12 @@ if(BUILD_UNIFIED_LIB)
  else()
      add_subdirectory(3rdparty EXCLUDE_FROM_ALL)
  endif()
@@ -15,82 +15,6 @@ index deda0f908..9fb1e394c 100644
  add_subdirectory(include)
  add_subdirectory(src)
  
-diff --git a/include/occ/opt/internal_coordinates.h b/include/occ/opt/internal_coordinates.h
-index 1c0470a9b..0c117bffc 100644
---- a/include/occ/opt/internal_coordinates.h
-+++ b/include/occ/opt/internal_coordinates.h
-@@ -14,6 +14,7 @@
- #include <occ/opt/angle_coordinate.h>
- #include <occ/opt/bond_coordinate.h>
- #include <occ/opt/dihedral_coordinate.h>
-+#include <occ/opt/linear_bend_coordinate.h>
- #include <vector>
- 
- namespace occ::opt {
-@@ -30,7 +31,8 @@ public:
-   InternalCoordinates(const core::Molecule &, const Options & = {true, false});
- 
-   inline size_t size() const {
--    return m_bonds.size() + m_angles.size() + m_dihedrals.size();
-+    return m_bonds.size() + m_angles.size() + m_dihedrals.size() +
-+           m_linear_bends.size();
-   }
- 
-   void build_covalent_bonds();
-@@ -52,6 +54,7 @@ public:
-   inline auto &bonds() const { return m_bonds; }
-   inline auto &angles() const { return m_angles; }
-   inline auto &dihedrals() const { return m_dihedrals; }
-+  inline auto &linear_bends() const { return m_linear_bends; }
-   inline auto &weights() const { return m_weights; }
- 
- private:
-@@ -60,6 +63,8 @@ private:
-   std::vector<BondCoordinate> m_bonds;
-   std::vector<AngleCoordinate> m_angles;
-   std::vector<DihedralCoordinate> m_dihedrals;
-+  std::vector<LinearBendCoordinate> m_linear_bends; // last in every vector
-+  std::vector<bool> m_linear_centre; // two neighbours, in line
- 
-   Vec m_weights; // Weights for each internal coordinate
-   MaskMat m_connectivity;
-diff --git a/include/occ/opt/linear_bend_coordinate.h b/include/occ/opt/linear_bend_coordinate.h
-new file mode 100644
-index 000000000..cfa9a6c73
---- /dev/null
-+++ b/include/occ/opt/linear_bend_coordinate.h
-@@ -0,0 +1,31 @@
-+/*
-+ * This Source Code Form is subject to the terms of the Mozilla Public
-+ * License, v. 2.0. If a copy of the MPL was not distributed with this
-+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
-+ */
-+
-+#pragma once
-+#include <occ/core/linear_algebra.h>
-+
-+namespace occ::opt {
-+
-+// One of the two bends of a linear centre i-j-k. An angle at 180 degrees is a
-+// bad coordinate: it falls whichever way the centre bends, its derivative is
-+// singular there, and it says nothing of the direction. This is the component,
-+// along a fixed axis across the line, of the sum of the unit vectors from j to
-+// i and to k: zero at 180 degrees, smooth through it, signed, and equal to the
-+// bend in radians when the bend is small. Two of them, on perpendicular axes,
-+// stand in for the angle.
-+class LinearBendCoordinate {
-+public:
-+  int i, j, k;
-+  Vec3 axis;
-+
-+  LinearBendCoordinate(int i_in, int j_in, int k_in, const Vec3 &axis_in);
-+
-+  double operator()(const Mat3N &coords) const;
-+  Mat3N gradient(const Mat3N &coords) const;
-+  double hessian(const Mat &rho) const;
-+};
-+
-+} // namespace occ::opt
 diff --git a/include/occ/xtb/xtb_calculator.h b/include/occ/xtb/xtb_calculator.h
 index aa4f9966c..9039f176c 100644
 --- a/include/occ/xtb/xtb_calculator.h
@@ -126,27 +50,8 @@ index aa4f9966c..9039f176c 100644
    /// Total energy from the most recent SCC (Hartree).
    double total_energy() const { return m_last_result.total_energy; }
    /// Electronic + isotropic-Coulomb + (multipole AES if on) energy (Hartree).
-diff --git a/include/occ/xtb/xtb_result.h b/include/occ/xtb/xtb_result.h
-index 422102964..c8cef8b89 100644
---- a/include/occ/xtb/xtb_result.h
-+++ b/include/occ/xtb/xtb_result.h
-@@ -53,6 +53,14 @@ struct XtbResult {
-   Vec shell_magnetization;
-   /// Per-atom spin populations; sums to Nα − Nβ.
-   Vec atomic_magnetization;
-+  /// Cumulative atomic dipole moments (CAMM) at convergence, 3 × N_atoms,
-+  /// e·bohr, molecular convention: the molecular dipole is
-+  /// Σ_A (q_A R_A + dipm_A). Empty when multipoles were off. [Valence patch]
-+  Mat3N atomic_dipoles;
-+  /// Traceless Cartesian CAMM atomic quadrupoles at convergence, 6 × N_atoms,
-+  /// e·bohr², xtb's aespot order [xx, xy, yy, xz, yz, zz]. Empty when
-+  /// multipoles were off. [Valence patch]
-+  Mat atomic_quadrupoles;
-   /// Spin-resolved densities; `density_matrix` is their sum.
-   Mat density_matrix_alpha;
-   Mat density_matrix_beta;
 diff --git a/src/3rdparty/CMakeLists.txt b/src/3rdparty/CMakeLists.txt
-index 5fa22a76c..5d855e3fd 100644
+index 1d112b048..9dee3d03b 100644
 --- a/src/3rdparty/CMakeLists.txt
 +++ b/src/3rdparty/CMakeLists.txt
 @@ -12,8 +12,7 @@ add_library(_subprocess
@@ -160,10 +65,10 @@ index 5fa22a76c..5d855e3fd 100644
  
  # Disable Unity Build for ONLY this target
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 1216c26bb..ebb089f1b 100644
+index 55327bd10..f0ae7698c 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -87,21 +87,9 @@ endif()
+@@ -88,21 +88,9 @@ endif()
  if(ENABLE_JS_BINDINGS)
  
  set(JS_BINDING_SOURCES
@@ -186,7 +91,7 @@ index 1216c26bb..ebb089f1b 100644
      "${CMAKE_CURRENT_SOURCE_DIR}/occjs.cpp"
  )
  
-@@ -113,7 +101,7 @@ target_include_directories(occjs PRIVATE
+@@ -114,7 +102,7 @@ target_include_directories(occjs PRIVATE
  
  target_compile_definitions(occjs PRIVATE VERSION_INFO=${PROJECT_VERSION})
  target_compile_features(occjs PUBLIC cxx_std_20)
@@ -195,16 +100,16 @@ index 1216c26bb..ebb089f1b 100644
  
  # Link against the core OCC libraries
  target_link_libraries(occjs PUBLIC
-@@ -138,7 +126,7 @@ target_link_libraries(occjs PUBLIC
+@@ -139,7 +127,7 @@ target_link_libraries(occjs PUBLIC
  # serialises the threaded grid code -- urea B3LYP/6-31G(d,p) went 4.1 s -> 1.8 s
  # at 4 threads (1 thread unchanged, energy to 6e-10 Ha, +0.5% wasm size).
  set_target_properties(occjs PROPERTIES
 -    LINK_FLAGS "-s MODULARIZE=1 -s EXPORT_NAME='createOccModule' -s EXPORT_ES6=1 -s ENVIRONMENT='web,worker,node' -s ALLOW_MEMORY_GROWTH=1 -s MAXIMUM_MEMORY=4GB -s STACK_SIZE=8MB -s MALLOC=mimalloc -s DISABLE_EXCEPTION_CATCHING=0 -s EXPORT_EXCEPTION_HANDLING_HELPERS=1 -fexceptions -pthread --bind -s EXPORTED_RUNTIME_METHODS=['FS'] --preload-file ${CMAKE_SOURCE_DIR}/share@/"
-+    LINK_FLAGS "-s MODULARIZE=1 -s EXPORT_NAME=\"createOccModule\" -s EXPORT_ES6=1 -s ENVIRONMENT=\"web,worker,node\" -s ALLOW_MEMORY_GROWTH=1 -s MAXIMUM_MEMORY=4GB -s STACK_SIZE=8MB -s DISABLE_EXCEPTION_CATCHING=0 -s EXPORT_EXCEPTION_HANDLING_HELPERS=1 -fexceptions --bind -s EXPORTED_RUNTIME_METHODS=['FS'] --preload-file ${CMAKE_SOURCE_DIR}/share@/"
++    LINK_FLAGS "-s MODULARIZE=1 -s EXPORT_NAME=\"createOccModule\" -s EXPORT_ES6=1 -s ENVIRONMENT=\"web,worker,node\" -s ALLOW_MEMORY_GROWTH=1 -s MAXIMUM_MEMORY=4GB -s STACK_SIZE=8MB -s DISABLE_EXCEPTION_CATCHING=0 -s EXPORT_EXCEPTION_HANDLING_HELPERS=1 -fexceptions --bind -s EXPORTED_RUNTIME_METHODS=['FS','getExceptionMessage'] --preload-file ${CMAKE_SOURCE_DIR}/share@/"
  )
  
  # Set output file extension
-@@ -167,7 +155,7 @@ target_link_libraries(occ.wasm PUBLIC
+@@ -168,7 +156,7 @@ target_link_libraries(occ.wasm PUBLIC
  # (works identically in node, browser and workers — no global `Module` injection).
  # -lnodefs.js lets the node CLI wrapper mount the real filesystem.
  set_target_properties(occ.wasm PROPERTIES
@@ -214,10 +119,10 @@ index 1216c26bb..ebb089f1b 100644
  
  set_property(TARGET occ.wasm APPEND PROPERTY LINK_DEPENDS
 diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
-index fc397d2d1..ad3e395af 100644
+index 142a6e680..ff53ffdb8 100644
 --- a/src/core/CMakeLists.txt
 +++ b/src/core/CMakeLists.txt
-@@ -63,7 +63,10 @@ if("${USE_OPENMP}")
+@@ -74,7 +74,10 @@ if("${USE_OPENMP}")
      target_link_libraries(occ_core_obj PUBLIC OpenMP::OpenMP_CXX)
  endif()
  
@@ -229,15 +134,15 @@ index fc397d2d1..ad3e395af 100644
  
  if(NOT ENABLE_HOST_OPT)
      target_compile_definitions(occ_core_obj PUBLIC OCC_DISABLE_SIMD)
-@@ -77,7 +80,6 @@ target_link_libraries(
+@@ -88,7 +91,6 @@ target_link_libraries(
          LBFGSpp::LBFGSpp
          scn::scn
          spdlog::spdlog
 -        Threads::Threads
          unordered_dense::unordered_dense
-         libecpint_static
          _subprocess
-@@ -97,7 +99,10 @@ if("${USE_OPENMP}")
+ )
+@@ -112,7 +114,10 @@ if("${USE_OPENMP}")
      target_link_libraries(occ_core PUBLIC OpenMP::OpenMP_CXX)
  endif()
  
@@ -249,7 +154,7 @@ index fc397d2d1..ad3e395af 100644
  
  if(NOT ENABLE_HOST_OPT)
      target_compile_definitions(occ_core PUBLIC OCC_DISABLE_SIMD)
-@@ -112,7 +117,6 @@ target_link_libraries(
+@@ -126,7 +131,6 @@ target_link_libraries(
          LBFGSpp::LBFGSpp
          scn::scn
          spdlog::spdlog
@@ -299,13 +204,13 @@ index 6cc31c206..a7d2c7dbf 100644
        .function("rotationalFreeEnergy", &Molecule::rotational_free_energy)
        .function("toString", optional_override([](const Molecule &mol) {
 diff --git a/src/js/opt_bindings.cpp b/src/js/opt_bindings.cpp
-index 85db0e42b..8c3a7a587 100644
+index 42c0f64ef..feb1600cd 100644
 --- a/src/js/opt_bindings.cpp
 +++ b/src/js/opt_bindings.cpp
-@@ -9,20 +9,18 @@
- #include <occ/opt/dihedral_coordinate.h>
- #include <occ/opt/internal_coordinates.h>
- #include <occ/opt/optimization_state.h>
+@@ -5,16 +5,10 @@
+ #include <occ/core/vibration.h>
+ #include <occ/opt/geometry_optimizer.h>
+ #include <occ/opt/neb.h>
 -#include <occ/qm/hessians.h>
 -#include <occ/qm/hf.h>
 -#include <occ/dft/dft.h>
@@ -319,17 +224,9 @@ index 85db0e42b..8c3a7a587 100644
  using occ::Mat;
  using occ::Vec;
  using occ::Mat3N;
- 
-+// Valence trim: Berny, its coordinates and convergence criteria, and the core
-+// vibrational helpers only. Upstream also registers HessianEvaluator<HartreeFock>
-+// and <DFT> and the XYZ writer, which anchor the HF/DFT/integral code and took
-+// the wasm from 2.3 MB to 14 MB.
- void register_opt_bindings() {
-   // Bond coordinate type enum
-   enum_<BondCoordinate::Type>("BondCoordinateType")
-@@ -160,34 +158,6 @@ void register_opt_bindings() {
-                          ", converged=" + (opt.is_converged() ? "true" : "false") + ">";
-                 }));
+@@ -110,34 +104,6 @@ void register_opt_bindings() {
+       .function("maxForce", &NudgedElasticBand::max_force)
+       .function("currentStep", &NudgedElasticBand::current_step);
  
 -  // Hessian evaluator for HartreeFock  
 -  class_<HessianEvaluator<HartreeFock>>("HessianEvaluatorHF")
@@ -362,10 +259,11 @@ index 85db0e42b..8c3a7a587 100644
    // Vibrational modes structure
    class_<VibrationalModes>("VibrationalModes")
        .property("frequenciesCm", &VibrationalModes::frequencies_cm)
-@@ -230,15 +200,6 @@ void register_opt_bindings() {
+@@ -179,13 +145,4 @@ void register_opt_bindings() {
+ 
    function("eigenvaluesToFrequenciesCm", &occ::core::eigenvalues_to_frequencies_cm);
    function("frequenciesCmToHartree", &occ::core::frequencies_cm_to_hartree);
- 
+-
 -  // XYZ file export functionality
 -  function("moleculeToXYZ", optional_override([](const Molecule &mol) {
 -             return occ::io::to_xyz_string(mol);
@@ -374,13 +272,11 @@ index 85db0e42b..8c3a7a587 100644
 -  function("moleculeToXYZWithComment", optional_override([](const Molecule &mol, const std::string &comment) {
 -             return occ::io::to_xyz_string(mol, comment);
 -           }));
--
-   // Utility function to transform step from internal to Cartesian coordinates
-   function("transformStepToCartesian", &occ::opt::transform_step_to_cartesian);
- }
+-}
 \ No newline at end of file
++}
 diff --git a/src/js/xtb_bindings.cpp b/src/js/xtb_bindings.cpp
-index 1b0cef9db..fc6d89b01 100644
+index c424f93fc..c304a88fd 100644
 --- a/src/js/xtb_bindings.cpp
 +++ b/src/js/xtb_bindings.cpp
 @@ -1,10 +1,15 @@
@@ -402,7 +298,7 @@ index 1b0cef9db..fc6d89b01 100644
  #include <occ/xtb/xtb_calculator.h>
  #include <occ/xtb/xtb_result.h>
  
-@@ -61,36 +66,24 @@ void register_xtb_bindings() {
+@@ -63,36 +68,24 @@ void register_xtb_bindings() {
    // takes a single value, otherwise as `.function` getter/setter pairs.
    class_<XtbCalculator>("XtbCalculator")
        // Embind can't overload constructors by argument *type* — only by arity.
@@ -445,7 +341,7 @@ index 1b0cef9db..fc6d89b01 100644
        .function("numAtoms", &XtbCalculator::num_atoms)
        .function("atomicNumbers", optional_override([](const XtbCalculator &c) {
                    return c.atomic_numbers();
-@@ -98,9 +91,6 @@ void register_xtb_bindings() {
+@@ -100,9 +93,6 @@ void register_xtb_bindings() {
        .function("positions", optional_override([](const XtbCalculator &c) {
                    return c.positions();
                  }))
@@ -455,7 +351,7 @@ index 1b0cef9db..fc6d89b01 100644
  
        // Configuration (getter / setter pairs)
        .property("charge", &XtbCalculator::charge, &XtbCalculator::set_charge)
-@@ -120,16 +110,6 @@ void register_xtb_bindings() {
+@@ -122,16 +112,6 @@ void register_xtb_bindings() {
                  &XtbCalculator::set_include_multipoles)
        .property("includeDispersion", &XtbCalculator::include_dispersion,
                  &XtbCalculator::set_include_dispersion)
@@ -472,7 +368,7 @@ index 1b0cef9db..fc6d89b01 100644
        .function("setSolvent", &XtbCalculator::set_solvent)
  
        // Geometry update
-@@ -137,11 +117,6 @@ void register_xtb_bindings() {
+@@ -139,11 +119,6 @@ void register_xtb_bindings() {
                  optional_override([](XtbCalculator &c, const occ::Mat3N &p) {
                    c.update_structure(p);
                  }))
@@ -484,7 +380,7 @@ index 1b0cef9db..fc6d89b01 100644
  
        // Run + result access
        .function("singlePoint",
-@@ -159,6 +134,15 @@ void register_xtb_bindings() {
+@@ -161,6 +136,15 @@ void register_xtb_bindings() {
        .function("charges", &XtbCalculator::charges)
        .function("atomicMagnetization", &XtbCalculator::atomic_magnetization)
        .function("bondOrders", &XtbCalculator::bond_orders)
@@ -500,7 +396,7 @@ index 1b0cef9db..fc6d89b01 100644
        .function("totalEnergy", &XtbCalculator::total_energy)
        .function("sccEnergy", &XtbCalculator::scc_energy)
        .function("repulsionEnergy", &XtbCalculator::repulsion_energy)
-@@ -194,16 +178,15 @@ void register_xtb_bindings() {
+@@ -196,16 +180,15 @@ void register_xtb_bindings() {
                    return c.compute_vibrational_modes(step, project_tr_rot);
                  }))
  
@@ -522,7 +418,7 @@ index 1b0cef9db..fc6d89b01 100644
                  }));
  }
 diff --git a/src/occjs.cpp b/src/occjs.cpp
-index 18c0bdc75..4b0235d02 100644
+index 01029686a..a1e77768c 100644
 --- a/src/occjs.cpp
 +++ b/src/occjs.cpp
 @@ -1,3 +1,8 @@
@@ -578,316 +474,8 @@ index 18c0bdc75..4b0235d02 100644
  
      // Global utility functions
      // Note: LogLevel enum and logging functions are now registered in core_bindings.cpp
-diff --git a/src/opt/CMakeLists.txt b/src/opt/CMakeLists.txt
-index 02f448062..c18ba0405 100644
---- a/src/opt/CMakeLists.txt
-+++ b/src/opt/CMakeLists.txt
-@@ -4,6 +4,7 @@ add_library(occ_opt_obj
-     berny_optimizer.cpp
-     bond_coordinate.cpp
-     dihedral_coordinate.cpp
-+    linear_bend_coordinate.cpp
-     internal_coordinates.cpp
-     linear_search.cpp
-     pseudoinverse.cpp
-diff --git a/src/opt/internal_coordinates.cpp b/src/opt/internal_coordinates.cpp
-index 7120e13e9..c04360075 100644
---- a/src/opt/internal_coordinates.cpp
-+++ b/src/opt/internal_coordinates.cpp
-@@ -7,6 +7,7 @@
-  * by Jan Hermann <dev@jan.hermann.name>, licensed under MPL-2.0.
-  */
- 
-+#include <Eigen/QR>
- #include <ankerl/unordered_dense.h>
- #include <cmath>
- #include <occ/core/log.h>
-@@ -41,7 +42,7 @@ std::vector<DihedralCoordinate> get_dihedrals_for_bond(
-     const std::pair<int, int> center, const Mat3N &positions,
-     const MaskMat &connectivity_matrix, // C matrix
-     const MaskMat &bond_matrix,         // Full bond matrix (covalent + VdW)
--    bool superweak = false) {
-+    const std::vector<bool> &linear_centre, bool superweak = false) {
- 
-   const double linearity_threshold = 5.0 * std::numbers::pi_v<double> / 180.0; // linearity threshold
-   std::vector<DihedralCoordinate> dihedrals;
-@@ -50,6 +51,11 @@ std::vector<DihedralCoordinate> get_dihedrals_for_bond(
-   std::tie(center_0, center_1) = center;
-   int n_atoms = positions.cols();
- 
-+  // a torsion about a bond to a linear centre is undefined: the one across
-+  // the whole linear stretch takes its place (get_dihedrals_across_linear)
-+  if (linear_centre[center_0] || linear_centre[center_1])
-+    return dihedrals;
-+
-   // Get neighbors using bond matrix
-   std::vector<int> neigh_l, neigh_r;
- 
-@@ -124,20 +130,81 @@ std::vector<DihedralCoordinate> get_dihedrals_for_bond(
-   return dihedrals;
- }
- 
-+// The torsion of one end of a linear stretch against the other: H-C...C-H in
-+// allene, in but-2-yne. From every atom at the end of a stretch, walk through
-+// its linear centres to the atom that ends it. (pyberny has these; the port
-+// had left them out.)
-+std::vector<DihedralCoordinate>
-+get_dihedrals_across_linear(const Mat3N &positions, const MaskMat &bond_matrix,
-+                            const std::vector<bool> &linear_centre) {
-+  const double linearity_threshold = 5.0 * std::numbers::pi_v<double> / 180.0;
-+  std::vector<DihedralCoordinate> dihedrals;
-+  const int n_atoms = positions.cols();
-+
-+  auto neighbours = [&](int atom, int except) {
-+    std::vector<int> result;
-+    for (int n = 0; n < n_atoms; n++) {
-+      if (n != atom && n != except && bond_matrix(atom, n))
-+        result.push_back(n);
-+    }
-+    return result;
-+  };
-+
-+  for (int first = 0; first < n_atoms; first++) {
-+    if (linear_centre[first])
-+      continue;
-+    for (int next : neighbours(first, -1)) {
-+      if (!linear_centre[next])
-+        continue;
-+      int previous = first;
-+      int last = next;
-+      while (linear_centre[last]) {
-+        const int onward = neighbours(last, previous).front();
-+        previous = last;
-+        last = onward;
-+      }
-+      if (last <= first)
-+        continue; // walked from the other end (or round a ring)
-+
-+      auto off_line = [&](int end, int other, int along) {
-+        std::vector<int> result;
-+        for (int n : neighbours(end, along)) {
-+          double angle = AngleCoordinate(n, end, other)(positions);
-+          if (n != other && angle >= linearity_threshold &&
-+              angle < std::numbers::pi_v<double> - linearity_threshold)
-+            result.push_back(n);
-+        }
-+        return result;
-+      };
-+      for (int nl : off_line(first, last, next)) {
-+        for (int nr : off_line(last, first, previous)) {
-+          if (nl != nr)
-+            dihedrals.emplace_back(nl, first, last, nr);
-+        }
-+      }
-+    }
-+  }
-+  return dihedrals;
-+}
-+
- std::vector<DihedralCoordinate>
- get_dihedrals(const std::vector<BondCoordinate> &bonds, const Mat3N &positions,
-               const MaskMat &connectivity_matrix, const MaskMat &bond_matrix,
--              bool superweak = false) {
-+              const std::vector<bool> &linear_centre, bool superweak = false) {
- 
-   std::vector<DihedralCoordinate> all_dihedrals;
- 
-   for (const auto &bond : bonds) {
-     auto bond_dihedrals =
-         get_dihedrals_for_bond(std::make_pair(bond.i, bond.j), positions,
--                               connectivity_matrix, bond_matrix, superweak);
-+                               connectivity_matrix, bond_matrix, linear_centre,
-+                               superweak);
-     all_dihedrals.insert(all_dihedrals.end(), bond_dihedrals.begin(),
-                          bond_dihedrals.end());
-   }
-+  auto across =
-+      get_dihedrals_across_linear(positions, bond_matrix, linear_centre);
-+  all_dihedrals.insert(all_dihedrals.end(), across.begin(), across.end());
- 
-   // Remove duplicates
-   ankerl::unordered_dense::set<std::tuple<int, int, int, int>> seen_dihedrals;
-@@ -291,6 +358,13 @@ void InternalCoordinates::build_bond_coordinates() {
- void InternalCoordinates::build_angle_coordinates() {
-   // Create angles from bond connectivity
-   m_angles.clear();
-+  m_linear_bends.clear();
-+  m_linear_centre.assign(m_atomic_numbers.rows(), false);
-+
-+  // A centre with two neighbours within this of a straight line gets two
-+  // linear bends in place of its angle. A centre with more (PCl5, SF6) keeps
-+  // its angles: the others hold it.
-+  const double linear_angle = 165.0 * std::numbers::pi_v<double> / 180.0;
- 
-   for (int j = 0; j < m_atomic_numbers.rows(); j++) {
-     std::vector<int> neighbors;
-@@ -300,6 +374,22 @@ void InternalCoordinates::build_angle_coordinates() {
-       }
-     }
- 
-+    if (neighbors.size() == 2 &&
-+        AngleCoordinate(neighbors[0], j, neighbors[1])(m_positions) >
-+            linear_angle) {
-+      m_linear_centre[j] = true;
-+      Vec3 line =
-+          (m_positions.col(neighbors[1]) - m_positions.col(neighbors[0]))
-+              .normalized();
-+      int least; // the Cartesian axis furthest from the line
-+      line.cwiseAbs().minCoeff(&least);
-+      Vec3 axis1 = line.cross(Vec3(Vec3::Unit(least))).normalized();
-+      Vec3 axis2 = line.cross(axis1);
-+      m_linear_bends.emplace_back(neighbors[0], j, neighbors[1], axis1);
-+      m_linear_bends.emplace_back(neighbors[0], j, neighbors[1], axis2);
-+      continue;
-+    }
-+
-     // Create angles for each pair of neighbors
-     for (size_t i1 = 0; i1 < neighbors.size(); i1++) {
-       for (size_t i2 = i1 + 1; i2 < neighbors.size(); i2++) {
-@@ -318,7 +408,7 @@ void InternalCoordinates::build_dihedral_coordinates() {
-   // Key: Uses connectivity matrix (C) for weak detection, all_bonds for
-   // neighbors
-   m_dihedrals = get_dihedrals(m_bonds, m_positions, m_connectivity, m_all_bonds,
--                              m_options.superweak_dihedrals);
-+                              m_linear_centre, m_options.superweak_dihedrals);
- }
- 
- void InternalCoordinates::build(const Mat3N &positions, const IVec &numbers,
-@@ -357,6 +447,9 @@ Vec InternalCoordinates::to_vector(const Mat3N &positions) const {
-   for (const auto &dihedral : m_dihedrals) {
-     result(idx++) = dihedral(positions);
-   }
-+  for (const auto &bend : m_linear_bends) {
-+    result(idx++) = bend(positions);
-+  }
- 
-   return result;
- }
-@@ -440,7 +533,8 @@ Vec InternalCoordinates::to_vector_with_template(const Mat3N &positions,
-     double diff = q(i) - template_q(i);
- 
-     // Check if this is a dihedral coordinate
--    if (i >= m_bonds.size() + m_angles.size()) {
-+    if (i >= m_bonds.size() + m_angles.size() &&
-+        i < m_bonds.size() + m_angles.size() + m_dihedrals.size()) {
-       // This is a dihedral coordinate
-       int dihedral_idx = i - m_bonds.size() - m_angles.size();
- 
-@@ -590,6 +684,39 @@ Mat InternalCoordinates::wilson_b_matrix(const Mat3N &positions) const {
-     row++;
-   }
- 
-+  // A linear bend is measured along an axis fixed in space, so once the centre
-+  // is a little bent, turning the whole molecule changes it a little. Left in,
-+  // that is a small singular value of B, and its inverse a turn of many
-+  // radians: the rigid motions are projected out of these rows. Every other
-+  // coordinate is free of them already.
-+  if (!m_linear_bends.empty()) {
-+    Mat rigid = Mat::Zero(3 * len_geom, 6);
-+    Vec3 centre = positions.rowwise().mean();
-+    for (int atom = 0; atom < len_geom; atom++) {
-+      Vec3 r = positions.col(atom) - centre;
-+      for (int c = 0; c < 3; c++) {
-+        Vec3 e = Vec3::Unit(c);
-+        rigid.block(3 * atom, c, 3, 1) = e;
-+        rigid.block(3 * atom, 3 + c, 3, 1) = e.cross(r);
-+      }
-+    }
-+    Mat overlap = rigid.transpose() * rigid;
-+    // five rigid motions, not six, when every atom is on one line
-+    Mat overlap_inverse =
-+        overlap.completeOrthogonalDecomposition().pseudoInverse();
-+
-+    for (const auto &bend : m_linear_bends) {
-+      auto grad = bend.gradient(positions);
-+
-+      B.block(row, 3 * bend.i, 1, 3) = grad.col(0).transpose();
-+      B.block(row, 3 * bend.j, 1, 3) = grad.col(1).transpose();
-+      B.block(row, 3 * bend.k, 1, 3) = grad.col(2).transpose();
-+      Mat along_rigid = B.row(row) * rigid;
-+      B.row(row) -= along_rigid * overlap_inverse * rigid.transpose();
-+      row++;
-+    }
-+  }
-+
-   return B;
- }
- 
-@@ -759,6 +886,11 @@ Mat InternalCoordinates::hessian_guess() {
-     idx++;
-   }
- 
-+  for (const auto &bend : m_linear_bends) {
-+    H(idx, idx) = bend.hessian(rho);
-+    idx++;
-+  }
-+
-   return H;
- }
- 
-diff --git a/src/opt/linear_bend_coordinate.cpp b/src/opt/linear_bend_coordinate.cpp
-new file mode 100644
-index 000000000..0895d4201
---- /dev/null
-+++ b/src/opt/linear_bend_coordinate.cpp
-@@ -0,0 +1,40 @@
-+/*
-+ * This Source Code Form is subject to the terms of the Mozilla Public
-+ * License, v. 2.0. If a copy of the MPL was not distributed with this
-+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
-+ */
-+
-+#include <occ/core/units.h>
-+#include <occ/opt/linear_bend_coordinate.h>
-+
-+namespace occ::opt {
-+
-+LinearBendCoordinate::LinearBendCoordinate(int i_in, int j_in, int k_in,
-+                                           const Vec3 &axis_in)
-+    : i(i_in), j(j_in), k(k_in), axis(axis_in) {}
-+
-+double LinearBendCoordinate::operator()(const Mat3N &coords) const {
-+  Vec3 v1 = coords.col(i) - coords.col(j);
-+  Vec3 v2 = coords.col(k) - coords.col(j);
-+  return axis.dot(v1.normalized() + v2.normalized());
-+}
-+
-+Mat3N LinearBendCoordinate::gradient(const Mat3N &coords) const {
-+  Vec3 v1 = (coords.col(i) - coords.col(j)) * occ::units::ANGSTROM_TO_BOHR;
-+  Vec3 v2 = (coords.col(k) - coords.col(j)) * occ::units::ANGSTROM_TO_BOHR;
-+  Vec3 u1 = v1.normalized();
-+  Vec3 u2 = v2.normalized();
-+
-+  Mat3N grad(3, 3);
-+  grad.col(0) = (axis - axis.dot(u1) * u1) / v1.norm();
-+  grad.col(2) = (axis - axis.dot(u2) * u2) / v2.norm();
-+  grad.col(1) = -grad.col(0) - grad.col(2);
-+  return grad;
-+}
-+
-+// the force constant of the angle it stands in for
-+double LinearBendCoordinate::hessian(const Mat &rho) const {
-+  return 0.15 * (rho(i, j) * rho(j, k));
-+}
-+
-+} // namespace occ::opt
-diff --git a/src/xtb/gfn2_engine.cpp b/src/xtb/gfn2_engine.cpp
-index 1e2480512..3df03dbc1 100644
---- a/src/xtb/gfn2_engine.cpp
-+++ b/src/xtb/gfn2_engine.cpp
-@@ -467,6 +467,10 @@ SccResult Gfn2Engine::single_point(const SccOptions &opts,
-         m_solvation->update(atom_q_new);
-       }
-     }
-+    if (include_multipoles) {
-+      result.atomic_dipoles = fresh.multipoles.dipm;
-+      result.atomic_quadrupoles = fresh.multipoles.qp;
-+    }
-     result.scc_energy = scc_energy;
-     result.repulsion_energy = m_e_rep;
-     result.dispersion_energy = e_disp;
 diff --git a/src/xtb/xtb_calculator.cpp b/src/xtb/xtb_calculator.cpp
-index 31b506292..c1ed619fe 100644
+index a2491381f..3d4e0bfa5 100644
 --- a/src/xtb/xtb_calculator.cpp
 +++ b/src/xtb/xtb_calculator.cpp
 @@ -2,6 +2,7 @@

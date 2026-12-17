@@ -109,21 +109,9 @@ const FALLBACK_STEP_ANGSTROM = 0.1;
  * above still bound each rung inside it.
  */
 const TIME_BUDGET_MS = 30_000;
-/** Berny's steps before it hands over to the ladder — it converges the app's
- *  molecules in 6–35, so a run past this is not going to. */
-const BERNY_MAX_STEPS = 100;
-/**
- * The largest Cartesian gradient component a Berny-converged point may have,
- * Eh/bohr: Gaussian's loose max force (opt=loose). Berny's own 4.5e-4 gate is
- * on its internal coordinates, and a soft torsion leaves a larger Cartesian
- * component at a sound stop. Measured 2026-10-23 where Berny stops: every
- * good stop ≤ 7.3e-4 (imidazole; 1,1-diphenylethane 6.4e-4) and the
- * phenylbutene bromonium 1.4e-3 (0.26 kcal/mol up); the false stops O₂
- * 3.3e-3, the diphenylethylene bromonium 8.5e-3, N₂ 9.2e-3.
- */
-const BERNY_GRADIENT_MAX = 2.5e-3;
-/** Restarts from a false stop before the ladder takes over. */
-const MAX_BERNY_RESTARTS = 3;
+/** The optimiser's steps before it hands over to the ladder — it converges the
+ *  app's molecules in 5–50, so a run past this is not going to. */
+const OPTIMISER_MAX_STEPS = 100;
 /** Above this atom count the Hessian verdict is skipped: the cost is 6N
  *  gradient evaluations (measured on the vendored engine, 2026-10-02: 45 ms at
  *  N=3, 182 ms at N=8, 653 ms at N=13, 3.1 s at N=21), and the verdict is a
@@ -134,7 +122,7 @@ const HESSIAN_STEP_BOHR = 0.005;
 /** How far a saddle is pushed down its imaginary mode before re-optimising, in
  *  bohr (the length of the 3N displacement). 0.30 was measured 2026-10-02 on
  *  the planar cyclopropenyl anion (4.15 kcal/mol down on both sides). A methyl
- *  rotor needs more: a nearly free one's torque is under Berny's force gate
+ *  rotor needs more: a nearly free one's torque is under the force gate
  *  within a few degrees of the saddle, so it stops on the slope — acetic
  *  acid's methyl, pushed 0.30 twice, turned ~12° each time and was still a
  *  saddle (54i cm⁻¹); at 0.60 it reaches 6i, flat. The other saddles measured
@@ -337,9 +325,8 @@ const energyComponents = (totalHartree: number) => ({
 /**
  * GFN2-xTB geometry optimisation.
  *
- * The optimiser is OCC's own Berny (internal coordinates — 6–35 steps on the
- * app's molecules), its converged point held to a Cartesian gradient gate
- * (see `relax`). When Berny cannot finish, mmff94-ts's Cartesian optimisers
+ * The optimiser is OCC's own (internal coordinates — 5–50 steps on the app's
+ * molecules; see `optimise`). When it cannot finish, mmff94-ts's Cartesian optimisers
  * take over through the library's `EnergyGradientFn` oracle (see `ladder`).
  *
  * If the result no longer has the drawn bonding, the molecule drawn is
@@ -365,7 +352,7 @@ export async function optimizeWithGfn2(
   const molecule = fillMissingHydrogens(input);
   const count = molecule.atoms.length;
   if (count === 0) return null;
-  // A single atom is a point: nothing to optimise, and Berny cannot even be
+  // A single atom is a point: nothing to optimise, and the optimiser cannot even be
   // built for it (it throws). The local pipeline never asks; this says so to
   // anything that does.
   if (count === 1) throw new Error('a single atom has no geometry to optimise');
@@ -494,7 +481,7 @@ export async function optimizeWithGfn2(
   });
 
   /**
-   * The fallback when Berny cannot finish (see `relax`): a ladder of Cartesian
+   * The fallback when OCC's optimiser cannot finish (see `relax`): a ladder of Cartesian
    * rungs from `start` (Angstrom coordinates, the molecule's atom order), each
    * run only if the one before did not converge, each on a fresh engine
    * instance (a thrashing rung leaves the SCF's warm start wherever it last
@@ -551,51 +538,51 @@ export async function optimizeWithGfn2(
     const geometry = converged ? at(found.best!) : moleculeAt(found.lowest!.flat);
     let energy = converged ? found.best!.energy.total : found.lowest!.energy;
     let evaluates = true;
-    let gradientMax = Infinity;
     try {
       const final = energyAt(calc, geometry.atoms.flatMap((a) => [a.x, a.y, a.z]));
       energy = final.energy;
-      gradientMax = Math.max(...final.gradient.flat().map(Math.abs));
     } catch {
       // The accepted point itself did not evaluate: the geometry and the
       // optimiser's energy stand, but nothing read from the cache would.
       evaluates = false;
     }
-    return { geometry, energy, iterations, converged, calc, evaluates, gradientMax };
+    return { geometry, energy, iterations, converged, calc, evaluates };
   };
   type Relaxed = NonNullable<ReturnType<typeof ladder>>;
 
   /**
-   * OCC's Berny optimiser from `start`: internal coordinates, a model Hessian
-   * and a trust radius, driven step by step with the engine's energy and
-   * analytic gradient. On the app's own starts it reaches
-   * the ladder's minima to 1e-6 Eh in 6–12 steps — benzene 0.1 s against the
-   * ladder's 3.5 s, PCl₅ 0.2 s against 6.8 s (NOTES.md). Converged is Berny's
-   * own test, Gaussian's default gate (max 4.5e-4, rms 1.5e-4). A run that
+   * OCC's geometry optimiser from `start`: translation-rotation internal
+   * coordinates, linear bends among them, a model Hessian and a trust radius —
+   * geomeTRIC's scheme — driven step by step with the engine's energy and
+   * analytic gradient. Converged is its own test, ORCA's NormalOpt: each atom's
+   * gradient at most 3e-4 Eh/bohr and its next step at most 4e-3 bohr. Those
+   * are per-atom Cartesian quantities, so no soft or ill-chosen coordinate
+   * hides a force, as one did from the Berny it replaced (NOTES.md,
+   * 2026-10-23 and 2026-12-17). A run that
    * stops short of it — out of steps, out of time, or the engine or the
    * optimiser failing on a step — returns the lowest point it evaluated, with
    * the calculator put back there; null when not even the start evaluated.
    */
-  const berny = (start: Molecule): Relaxed | null => {
+  const optimise = (start: Molecule): Relaxed | null => {
     const startAngstrom = start.atoms.flatMap((a) => [a.x, a.y, a.z]);
     const calc = buildCalculator();
     const shape = occMolecule(M, start.atoms, startAngstrom);
-    const optimiser = new M.BernyOptimizer(shape);
+    let optimiser: any = null;
     let positions = startAngstrom;
     let energy = Number.NaN;
     let steps = 0;
     let converged = false;
-    let gradientMax = Infinity;
     let lowest: { positions: number[]; energy: number } | null = null;
     try {
-      for (; steps < BERNY_MAX_STEPS && performance.now() < deadline; steps++) {
+      // it can refuse a start: PCl₅ squeezed and exactly symmetric, the once
+      optimiser = new M.GeometryOptimizer(shape);
+      for (; steps < OPTIMISER_MAX_STEPS && performance.now() < deadline; steps++) {
         const result = energyAt(calc, positions);
         if (!Number.isFinite(result.energy) || calc.lastResult()?.converged === false) {
-          throw new Error('GFN2: the SCC did not converge at a Berny step');
+          throw new Error('GFN2: the SCC did not converge at an optimiser step');
         }
         watch(positions, result.energy);
         evaluations += 1;
-        gradientMax = Math.max(...result.gradient.flat().map(Math.abs));
         energy = result.energy;
         lowestEnergy = lowestEnergy === null ? energy : Math.min(lowestEnergy, energy);
         report();
@@ -616,7 +603,7 @@ export async function optimizeWithGfn2(
     } catch {
       // stopped short: the points before this one stand
     } finally {
-      release(optimiser);
+      if (optimiser) release(optimiser);
       release(shape);
     }
     if (!lowest) {
@@ -627,50 +614,28 @@ export async function optimizeWithGfn2(
     if (!converged) {
       ({ positions, energy } = lowest);
       try {
-        gradientMax = Math.max(...energyAt(calc, positions).gradient.flat().map(Math.abs));
+        energyAt(calc, positions); // the calculator describes the point returned
       } catch {
         evaluates = false;
       }
     }
-    return { geometry: moleculeAt(positions), energy, iterations: steps, converged, calc, evaluates, gradientMax };
+    return { geometry: moleculeAt(positions), energy, iterations: steps, converged, calc, evaluates };
   };
 
   /**
-   * One optimisation from `start`: Berny, held to the Cartesian gradient, and
-   * when it cannot finish, the Cartesian ladder from the start, as it ran
-   * before Berny.
+   * One optimisation from `start`: OCC's optimiser, and when it cannot finish,
+   * the Cartesian ladder from the start.
    *
-   * Berny's own convergence test is on its internal coordinates, built from
-   * the geometry it started at, and a structure whose bonding shifts as it
-   * relaxes can pass that test with the Cartesian gradient still large: the
-   * 1,1-diphenylethylene bromonium "converged" with its C–Br at 2.63 Å and a
-   * gradient of 8.5e-3 Eh/bohr, 8 kcal/mol above the open ion at 2.75 Å
-   * (2026-10-23; xtb agrees on the gradient there). So a converged point must
-   * also meet Berny's own force gate on the true gradient, and when it does
-   * not, Berny starts again from it — new coordinates for the geometry as it
-   * now is. The last step's gradient is that check, so it costs nothing.
-   *
-   * It used to run on the NUMERICAL gradient, and only below 24 atoms: OCC
-   * 0.9.4's analytic gradient missed D4's charge response (peterspackman/
-   * occ#58; the cyclopropenyl anion 4.6e-4 Eh/bohr). The vendored build
-   * (5644eaf) made D4 self-consistent, and analytic and numerical now agree
-   * to 3e-7 Eh/bohr on the molecules that were worst.
+   * It runs on the analytic gradient, which is the derivative of the energy to
+   * 3e-7 Eh/bohr since OCC made D4 self-consistent (peterspackman/occ#58).
    */
   const relax = (start: Molecule): Relaxed | null => {
-    let relaxed = berny(start);
-    for (let restart = 0; relaxed?.converged && relaxed.gradientMax > BERNY_GRADIENT_MAX
-      && restart < MAX_BERNY_RESTARTS; restart++) {
-      const again = berny(relaxed.geometry);
-      if (!again) break;
-      release(relaxed.calc);
-      relaxed = { ...again, iterations: relaxed.iterations + again.iterations };
-    }
-    if (relaxed?.converged && relaxed.gradientMax <= BERNY_GRADIENT_MAX) return relaxed;
-    // Berny did not finish — out of steps, out of time, held past its gate or
-    // failed on a step — but where it got to is kept: the ladder may do better
-    // from the start, or (out of time itself) nothing at all, and a run that
-    // stops short must still show the lowest structure it reached, not the
-    // embedder's start.
+    const relaxed = optimise(start);
+    if (relaxed?.converged) return relaxed;
+    // It did not finish — out of steps, out of time, or failed on a step — but
+    // where it got to is kept: the ladder may do better from the start, or (out
+    // of time itself) nothing at all, and a run that stops short must still show
+    // the lowest structure it reached, not the embedder's start.
     const fallback = ladder(start);
     if (!relaxed) return fallback;
     const stopped: Relaxed = { ...relaxed, converged: false };

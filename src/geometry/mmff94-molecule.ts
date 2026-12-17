@@ -2,7 +2,7 @@
  * Valence Molecule → mmff94-ts Molecule, for everything that hands a molecule
  * to that library: the BCI charge model (chem/charge-model/bci-charges.ts) and
  * its parameter-gap report, and the GFN2 worker, whose fallback optimisers
- * (behind OCC's Berny) are the library's own L-BFGS and steepest descent.
+ * (behind OCC's optimiser) are the library's own L-BFGS and steepest descent.
  * The library is not a geometry engine here any more — GFN2-xTB is — but it
  * is still the charge model and that fallback.
  *

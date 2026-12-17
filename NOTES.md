@@ -7244,3 +7244,37 @@ ring's Kekulé structure the other way round.
 
 A ring tilted to show its chair was offered and declined: matching the drawing
 is the point, and turning the model is the first thing anyone does.
+
+## OCC v0.10.1: a new optimiser, and transition states (2026-12-17)
+
+Upstream replaced Berny in PR #66 (2026-11-17). The comparison of the two
+through the app's pipeline is in `vendor/occ-wasm/README.md`. Its gate is on
+each atom's Cartesian gradient, so the restarts from Berny's false stops (the
+diphenylethylene bromonium, 2026-10-23) and the linear bends patched into
+Berny on 2026-12-15 are both gone.
+
+**Barriers, tried and not built into the app.** Both ends optimised, an
+8-image nudged elastic band run until it climbs, its top image taken with a
+computed Hessian to the saddle search, all at GFN2 in this build under Node
+(kcal/mol):
+
+| | barrier | ΔE | imaginary mode | time |
+|---|---|---|---|---|
+| HCN → HNC | 73.2 | 20.0 | 1426i | 1.3 s |
+| cyclohexane, chair → twist-boat | 11.1 | 5.4 | 231i | 3.0 s |
+| cyclobutene → s-cis-butadiene | 44.2 | 3.3 | 769i | 3.1 s |
+| butane, anti → gauche | 2.6 | 0.6 | 114i | 1.1 s |
+
+The HCN numbers are those ReShiki publishes from xtb, to the digit, and the
+Fortran xtb finds the cyclobutene saddle's mode at 769i. Cyclohexane's barrier
+is close to experiment's 10–11. Cyclobutene's is well over experiment's 32–33,
+and its ΔE has the wrong sign: GFN2 is a rough guide where a bond breaks. It
+opened conrotatory, a C₂ saddle, as Woodward and Hoffmann have it; the
+disrotatory path found no converged saddle.
+
+What the band needs is the two ends with the same atom in the same place,
+hydrogens included: a badly built boat gave cyclohexane a 110 kcal/mol
+"barrier" with one imaginary mode. ReShiki (github.com/Ameyanagi/ReShiki)
+shows a barrier only when the saddle has one imaginary mode and the path
+downhill from it reaches both ends, and asks the user to confirm which bonds
+change.

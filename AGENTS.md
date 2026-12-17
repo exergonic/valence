@@ -72,9 +72,9 @@ This code is written for **chemists who code**, not software engineers.
    - **The start**: every main-group centre in the AXₘEₙ shape the VSEPR
      picture names (lone pairs are electron domains); a metal by its
      neighbour count, a four-coordinate d⁸ singlet square planar.
-   - **The optimiser** is OCC's Berny on the analytic gradient, held to a
-     Cartesian gate (Gaussian's loose max force, 2.5e-3 Eh/bohr) and
-     restarted from any stop that fails it; when Berny cannot finish,
+   - **The optimiser** is OCC's `GeometryOptimizer` (geomeTRIC's scheme) on
+     the analytic gradient, to its own gate (ORCA's NormalOpt: each atom's
+     gradient at most 3e-4 Eh/bohr); when it cannot finish,
      mmff94-ts's L-BFGS and bounded steepest descent take over through its
      `EnergyGradientFn` oracle. Never hand-roll a minimiser again (NOTES.md).
    - **Never silently a minimum**: a converged run below 16 atoms gets a
@@ -82,7 +82,7 @@ This code is written for **chemists who code**, not software engineers.
      re-optimised.
    - **A 30 s budget** for the whole run. A run that stops short shows the
      lowest structure it reached, labelled not fully converged — wherever it
-     stopped, Berny included — and offers to keep optimising; a run that
+     stopped — and offers to keep optimising; a run that
      produces nothing shows the embedder's start, labelled unoptimised.
    - **Every start is the molecule drawn** by the guard's own rule — tested
      for every sketch and example (`tests/embedder.test.ts`).
@@ -377,10 +377,10 @@ Each module's header comment says what it does and why; this list says where.
   `superpose.ts`, `march-tetrahedra.ts`
 - `vendor/mmff94-ts-0.1.0-alpha.2.tgz` — the MMFF94 engine; Vite embeds it in
   the worker chunk, so after updating it rebuild/restart the app
-- `vendor/occ-wasm/` — the GFN2-xTB engine (OCC 5644eaf, LGPL-3); its
+- `vendor/occ-wasm/` — the GFN2-xTB engine (OCC v0.10.1, LGPL-3); its
   `README.md` is the build recipe, `occ-valence.patch` the complete source
   modification. Vite emits the wasm and data as hashed assets.
-- `vendor/occ-hf-wasm/` — the Hartree–Fock engine (the same commit, its
+- `vendor/occ-hf-wasm/` — the Hartree–Fock engine (OCC 5644eaf, its
   `occ-hf.patch` on top; def2-SVP its only data); its `README.md` is the
   recipe.
 
@@ -516,10 +516,8 @@ Deliberate; the evidence is in NOTES.md or the test named.
 - During an optimisation, the Hessian verdict and the saddle escape run below
   16 atoms only; the Thermo view runs them at any size. Above, until then, a
   converged structure is a stationary point, not a verified minimum.
-- Berny is held to the loose gate, so a soft torsion can stop a fraction of a
-  kcal/mol above its minimum (NOTES.md, 2026-10-23).
-- The engine is pinned at an untagged OCC commit (5644eaf, unreleased 0.9.6);
-  move to the `v0.9.6` tag when it exists.
+- The optimiser settles a free rotor (an OH, an NH₂) in the minimum nearest
+  its start, which can lie a kcal/mol above another.
 - The embedder knows little of metal bonding beyond d⁸ square planar: η⁵
   rings and ligand-field geometry are unknown to it, so such a complex can
   exhaust the budget and show its start. Seven electron domains (IF₇, XeF₆)
