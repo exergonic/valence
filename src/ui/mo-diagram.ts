@@ -60,8 +60,10 @@ function pipekMezeyNotes(list: LocalizedList): ViewNotes {
         + 'delocalized orbitals.',
       'With an orbital drawn, a tick marks the ones it mixes with, brighter for stronger; hover one for the '
         + 'coupling ⟨φᵢ|F|φⱼ⟩. These couplings turn the localized orbitals back into the delocalized ones.',
-      'Filled mixes only with filled, and empty with empty: a lone pair’s donation into a σ* is already in the lone '
-        + 'pair’s own tail. “Lewis structure” shows it as a donation, E(2).',
+      'There is no “Donations” table here because nothing is left to donate. These orbitals are the filled ones '
+        + 'rearranged among themselves, so filled mixes only with filled, and empty with empty: a lone pair’s donation '
+        + 'into a σ* is already in the lone pair’s own tail. “Lewis structure” cuts the tails off and lists what '
+        + 'they held as donations, E(2).',
     ],
     computed: [
       `Pipek–Mezey localization of the ${source}: the delocalized orbitals rearranged into bonds and lone pairs, `
