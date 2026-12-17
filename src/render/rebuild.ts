@@ -707,8 +707,9 @@ function redrawScene(ctx: SceneContext) {
   }
 
   // π system highlighting: a cloud either side of each system's σ framework,
-  // its member p lobes tinted to match (pi-systems.ts)
-  if (ctx.display.highlightPiSystems && ctx.atomOrbitals && ctx.display.representation !== 'space-filling') {
+  // its member p lobes tinted to match (pi-systems.ts) — in the VSEPR view only,
+  // whose p orbitals they are made of; the box stays ticked for the next visit
+  if (ctx.display.highlightPiSystems && ctx.display.vseprOnStage && ctx.atomOrbitals && ctx.display.representation !== 'space-filling') {
     const systems = renderPiSystems(ctx.piSystemGroup, ctx.currentMolecule, ctx.atomOrbitals, ctx.display.orbitalPreset);
     tintPiSystemLobes(ctx.orbitalGroup, systems);
     ctx.piSystemGroup.visible = true;

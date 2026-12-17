@@ -116,6 +116,9 @@ export function applyViewState(ctx: SceneContext, state: ViewState, annotations:
   syncRepresentationControl(ctx);
   ctx.setAutoRotate(d.autoRotate);
   ctx.display.highlightPiSystems = d.highlightPiSystems;
+  // the box says so too: the clouds are drawn when the VSEPR view is opened
+  const highlightPi = document.getElementById('ctrl-highlight-pi') as HTMLInputElement | null;
+  if (highlightPi) highlightPi.checked = d.highlightPiSystems;
 
   // Rebuild the scene from the restored molecule, then apply the saved camera.
   buildScene(ctx);

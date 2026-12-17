@@ -125,6 +125,8 @@ export interface DisplaySettings {
    *  leaves them out, since its lobes trace the skeleton. A molecule with an
    *  element outside the valence model shows them in any view (rebuild.ts). */
   showAtoms: boolean;
+  /** The VSEPR view is the one shown: its π clouds are drawn (a view's doing, as showAtoms is) */
+  vseprOnStage: boolean;
   /** VSEPR/hybrid orbitals visible (the VSEPR view's checkbox). The MO
    *  picture takes precedence: an MO and the hybrid lobes are two different
    *  answers to the same question, so they never draw together. */
@@ -564,6 +566,7 @@ export function initScene(container: HTMLElement): SceneContext {
       vibrationIndex: null,
       localizedSelection: [],
       showAtoms: true,
+      vseprOnStage: false,
       showOrbitals: true,
       showEsp: false,
       chargeModel: 'gfn2-esp',

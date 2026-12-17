@@ -127,6 +127,7 @@ export function setupModelViews(ctx: SceneContext, moPanel: MoPanel, thermoPanel
     railLabel.textContent = preset.title;
     blurb.textContent = preset.blurb;
     ctx.display.showAtoms = preset.atoms;
+    ctx.display.vseprOnStage = preset.vseprOrbitals;
     setChecked('ctrl-show-orb', preset.vseprOrbitals);
     setSelected('ctrl-label-mode', preset.labels === 'atom' && numberedLabels ? 'atom-id' : preset.labels);
     setChecked('ctrl-show-esp', preset.esp);
