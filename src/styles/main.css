@@ -1244,9 +1244,6 @@ button.ledger-row:hover { background: var(--hover); }
 #inspector[data-view="localized"] .for-localized,
 #inspector[data-view="delocalized"] .for-delocalized,
 #inspector[data-view="thermo"] .for-thermo { display: flex; }
-/* Thermo plays a vibration, which hides the labels, and its readout needs
-   the height (2026-11-30): no Labels menu there */
-#inspector[data-view="thermo"] .labels-section { display: none; }
 
 /* the ESP colour key, negative to positive: its gradient is set from the
    surface's own colour function (controls.ts) */

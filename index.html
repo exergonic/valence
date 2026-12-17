@@ -28,6 +28,8 @@
     <div id="app">
       <div id="jsme-panel">
         <div id="brand-bar">
+          <!-- "./", never a full address: the new tab is the same Valence this one is,
+               on GitHub Pages, on Cloudflare or on localhost -->
           <a href="./" target="_blank" rel="noopener" class="brand-home" title="Open another Valence in a new tab">
           <svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true">
             <polygon class="brand-mark-ring" points="13,2 23,7.5 23,18.5 13,24 3,18.5 3,7.5"/>
@@ -199,21 +201,6 @@
         </div>
 
         <div id="inspector-body">
-          <section class="inspector-section labels-section">
-            <span class="ctrl-label">Labels</span>
-            <select id="ctrl-label-mode" class="label-mode-select">
-              <option value="atom">Element symbols</option>
-              <option value="atom-id" title="Each atom's symbol with its number — C1, O2, H7 — the names the orbital lists and the E(2) table use.">Element + number (C1, H7)</option>
-              <option value="orbital">Orbital types (σ/π/lp)</option>
-              <option value="hybrid">Hybridization (sp², sp³)</option>
-              <option value="charge">Partial charges</option>
-              <option value="bond-order" title="GFN2-xTB's Wiberg bond orders: how many electron pairs each bond shares — 2.0 for a carbonyl, 1.4 for benzene, about 0.5 for XeF₂'s three-centre bonds.">Bond orders (Wiberg)</option>
-              <option value="spin" title="Where the unpaired electrons sit: GFN2-xTB's spin population (α − β) on each atom. Only an open-shell structure — a radical, a doublet or triplet — has one.">Spin density</option>
-              <option value="axial" title="On each six-membered ring in a chair, every group marked ax (axial: along the ring's axis) or eq (equatorial: out around the ring's rim).">Axial / equatorial</option>
-              <option value="off">Off</option>
-            </select>
-          </section>
-
           <section class="inspector-section for-vsepr">
             <label class="ctrl-toggle">
               <input type="checkbox" id="ctrl-show-orb" checked />
@@ -359,6 +346,11 @@
               <button class="view-preset-btn" data-structure-tool="flip" aria-pressed="false" title="Flip a ring: click an atom of a six-membered ring in a chair. The ring flips to its other chair — every axial group equatorial, every equatorial one axial, each on its own face — optimised with GFN2-xTB, with the energy of each chair.">Flip a ring</button>
               <button class="view-preset-btn" data-structure-tool="measure" aria-pressed="false" title="Measure: click 2 atoms for a distance, 3 for an angle, 4 for a dihedral.">Measure</button>
             </div>
+            <!-- only with a six-membered ring in a chair on screen (rebuild.ts) -->
+            <label class="ctrl-toggle hidden" id="axial-labels" title="Mark every group on a six-membered ring in a chair: ax (axial, along the ring's axis) or eq (equatorial, out around the ring's rim).">
+              <input type="checkbox" id="ctrl-axial-labels" />
+              <span>Axial / equatorial</span>
+            </label>
 
             <div id="turn-tool" class="hidden">
               <p id="turn-hint" class="measure-hint">Click a bond to turn it. Then drag any atom beside it, or use the slider.</p>
@@ -438,7 +430,7 @@
                 <p>Hover an environment to see its atoms on the molecule; click it to keep them marked, and again to take the marks away. Atoms in one environment are equivalent: they give one signal, ¹H or ¹³C.</p>
                 <p>Equivalence here is the bond graph’s, with its stereocentres. Atoms that a rotation or a reflection of the graph exchanges (homotopic or enantiotopic: ethanol’s two CH₂ hydrogens) are one environment; atoms that no such operation exchanges (diastereotopic: the two CH₂ hydrogens beside 2-bromobutane’s stereocentre) are two.</p>
                 <p>That is NMR when every exchange is faster than its time-scale: bonds turning, rings flipping. Where an exchange is slower, the spectrum has more signals than the graph — DMF’s two N-methyls are one environment here, and two signals at room temperature, because the amide’s C–N bond is partly double and turns slowly.</p>
-                <p>The environments are OpenChemLib’s, read from the structure on screen; the numbers are the atoms’, as Labels → Element + number shows them.</p>
+                <p>The environments are OpenChemLib’s, read from the structure on screen; the numbers are the atoms’, as Settings → Labels → Element + number shows them.</p>
               </div>
             </details>
           </section>
@@ -454,7 +446,7 @@
                 <p>Hover a stereocentre or a double bond to see it on the molecule; click it to keep it marked, and again to take the mark away.</p>
                 <p>R and S, E and Z are the Cahn–Ingold–Prelog names, read from the structure on screen, not the sketch: a double bond turned by hand past 90° is renamed. An allene’s central carbon, or the axis of a hindered biaryl, is named M or P.</p>
                 <p>A nitrogen with three groups and a lone pair is not listed: it inverts far faster than it can be isolated.</p>
-                <p>The descriptors are OpenChemLib’s; the numbers are the atoms’, as Labels → Element + number shows them.</p>
+                <p>The descriptors are OpenChemLib’s; the numbers are the atoms’, as Settings → Labels → Element + number shows them.</p>
               </div>
             </details>
           </section>
@@ -508,6 +500,20 @@
 
           <details class="ctrl-group" open>
             <summary>Display</summary>
+            <div class="ctrl-section">
+              <span class="ctrl-label">Labels</span>
+              <select id="ctrl-label-mode" class="ctrl-select" title="What is written on the atoms. Each view has its own: element symbols, numbered in the orbital views, charges in the Charge Model. Anything else chosen here holds in every view.">
+                <option value="view">As the view sets them</option>
+                <option value="atom">Element symbols</option>
+                <option value="atom-id" title="Each atom's symbol with its number — C1, O2, H7 — the names the orbital lists and the E(2) table use.">Element + number (C1, H7)</option>
+                <option value="orbital">Orbital types (σ/π/lp)</option>
+                <option value="hybrid">Hybridization (sp², sp³)</option>
+                <option value="charge">Partial charges</option>
+                <option value="bond-order" title="GFN2-xTB's Wiberg bond orders: how many electron pairs each bond shares — 2.0 for a carbonyl, 1.4 for benzene, about 0.5 for XeF₂'s three-centre bonds.">Bond orders (Wiberg)</option>
+                <option value="spin" title="Where the unpaired electrons sit: GFN2-xTB's spin population (α − β) on each atom. Only an open-shell structure — a radical, a doublet or triplet — has one.">Spin density</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
             <div class="ctrl-section">
               <label class="ctrl-slider">
                 <span>Atom size</span>

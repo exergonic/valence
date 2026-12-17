@@ -5,7 +5,7 @@ export type { SceneContext, ColorScheme, LocalizedList, OrbitalTag } from './set
 export { ATOM_LAYER } from './atom-styles';
 export type { AtomStyle } from './atom-styles';
 export {
-  rebuildDisplay, buildScene, frameCamera, syncChargeModelControl, gfn2LadderOnScreen, gfn2PropertiesOnScreen, localizedOnScreen, singlePointPending, symmetryOnScreen,
+  rebuildDisplay, buildScene, frameCamera, labelModeOnScreen, syncChargeModelControl, gfn2LadderOnScreen, gfn2PropertiesOnScreen, localizedOnScreen, singlePointPending, symmetryOnScreen,
 } from './rebuild';
 export { highlightSymmetryElements, symmetryColor } from './symmetry-elements';
 export { highlightNmrEnvironment, nmrColor } from './nmr-environments';

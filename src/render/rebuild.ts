@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { activeIsoValue, isGfn2ChargeModel, isHfChargeModel, type ChargeModel, type LocalizedList, type OrbitalTag, type SceneContext } from './setup';
+import { activeIsoValue, isGfn2ChargeModel, isHfChargeModel, type ChargeModel, type LabelMode, type LocalizedList, type OrbitalTag, type SceneContext } from './setup';
 import { renderAtoms } from './atoms';
 import { renderBonds } from './bonds';
 import { renderHybridOrbitals } from './hybrid-orbitals';
@@ -487,13 +487,15 @@ function syncLabelModeControl(properties: Gfn2Properties | null) {
   option.textContent = properties.spin === null ? 'Spin density (closed shell: none)' : 'Spin density';
 }
 
-/** Axial and equatorial are on offer only with a ring in a chair on screen;
- *  the option says why when there is none. */
+/** Axial and equatorial are on offer only with a six-membered ring in a chair
+ *  on screen: the Structure view's checkbox is not there without one. */
 function syncAxialLabelControl(anyChair: boolean) {
-  const option = document.querySelector<HTMLOptionElement>('#ctrl-label-mode option[value="axial"]');
-  if (!option) return;
-  option.disabled = !anyChair;
-  option.textContent = anyChair ? 'Axial / equatorial' : 'Axial / equatorial (no ring in a chair)';
+  document.getElementById('axial-labels')?.classList.toggle('hidden', !anyChair);
+}
+
+/** The labels to draw: the reader's choice under Settings, or the view's. */
+export function labelModeOnScreen(ctx: SceneContext): LabelMode {
+  return ctx.display.labelChoice === 'view' ? ctx.display.labelMode : ctx.display.labelChoice;
 }
 
 /**
@@ -646,12 +648,12 @@ function redrawScene(ctx: SceneContext) {
     filterOrbitalsByPreset(ctx.orbitalGroup, preset);
   }
 
-  // Labels — one dropdown controls which (if any) label layer is visible.
+  // Labels — the view's, or the reader's one choice under Settings.
   // The atom-centered modes (element symbols, hybridizations, charges) are
   // mutually exclusive and share labelGroup; orbital σ/π/lp labels live in
   // orbitalLabelGroup (plain colored text whose colors must track the
   // background: pale tints on the dark presets, darkened hues on white/gray).
-  const labelMode = ctx.display.labelMode;
+  const labelMode = labelModeOnScreen(ctx);
   const labelPalette = labelPaletteFor(ctx.display.bgColor);
   // The partial charges on display — one array for the labels, the ESP and
   // the dipole (see displayedCharges).
@@ -663,7 +665,11 @@ function redrawScene(ctx: SceneContext) {
   // every group on a six-membered ring in a chair, axial or equatorial
   const chairs = chairPositions(ctx.currentMolecule);
   syncAxialLabelControl(chairs.length > 0);
-  if (labelMode === 'atom' || labelMode === 'atom-id') {
+  if (ctx.display.axialLabels && ctx.display.modelView === 'structure' && chairs.length > 0) {
+    renderAxialLabels(ctx.labelGroup, ctx.currentMolecule, chairs);
+    ctx.labelGroup.visible = true;
+    ctx.orbitalLabelGroup.visible = false;
+  } else if (labelMode === 'atom' || labelMode === 'atom-id') {
     // Element symbol labels (C, N, O...), or numbered as the orbital lists name them (C1, H7)
     renderLabels(ctx.labelGroup, ctx.currentMolecule, labelMode === 'atom-id');
     ctx.labelGroup.visible = true;
@@ -689,10 +695,6 @@ function redrawScene(ctx: SceneContext) {
     renderBondOrderLabels(ctx.labelGroup, ctx.currentMolecule, properties.bondOrders);
     ctx.labelGroup.visible = true;
     ctx.orbitalLabelGroup.visible = false;
-  } else if (labelMode === 'axial' && chairs.length > 0) {
-    renderAxialLabels(ctx.labelGroup, ctx.currentMolecule, chairs);
-    ctx.labelGroup.visible = true;
-    ctx.orbitalLabelGroup.visible = false;
   } else if (labelMode === 'spin' && properties?.spin) {
     renderSpinLabels(ctx.labelGroup, ctx.currentMolecule, properties.spin);
     ctx.labelGroup.visible = true;
@@ -702,14 +704,14 @@ function redrawScene(ctx: SceneContext) {
     ctx.labelGroup.visible = false;
     ctx.orbitalLabelGroup.visible = false;
   }
-  if (labelMode !== 'orbital') {
+  if (!ctx.orbitalLabelGroup.visible) {
     document.getElementById('orbital-legend')!.classList.add('hidden');
   }
 
   // π system highlighting: a cloud either side of each system's σ framework,
   // its member p lobes tinted to match (pi-systems.ts) — in the VSEPR view only,
   // whose p orbitals they are made of; the box stays ticked for the next visit
-  if (ctx.display.highlightPiSystems && ctx.display.vseprOnStage && ctx.atomOrbitals && ctx.display.representation !== 'space-filling') {
+  if (ctx.display.highlightPiSystems && ctx.display.modelView === 'vsepr' && ctx.atomOrbitals && ctx.display.representation !== 'space-filling') {
     const systems = renderPiSystems(ctx.piSystemGroup, ctx.currentMolecule, ctx.atomOrbitals, ctx.display.orbitalPreset);
     tintPiSystemLobes(ctx.orbitalGroup, systems);
     ctx.piSystemGroup.visible = true;

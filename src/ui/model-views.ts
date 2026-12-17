@@ -29,10 +29,9 @@
  * structure of the same drawing); a new drawing gets its HOMO.
  */
 import type { SceneContext } from '../render';
+import type { ModelView } from '../render/setup';
 import type { MoPanel } from './mo-diagram';
 import type { ThermoPanel } from './thermo-panel';
-
-export type ModelView = 'structure' | 'vsepr' | 'charge' | 'localized' | 'delocalized' | 'thermo';
 
 interface Preset {
   /** The atoms and bonds drawn (no control: the view decides) */
@@ -89,13 +88,6 @@ function setChecked(id: string, checked: boolean): void {
   box.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-function setSelected(id: string, value: string): void {
-  const select = document.getElementById(id) as HTMLSelectElement | null;
-  if (!select || select.value === value) return;
-  select.value = value;
-  select.dispatchEvent(new Event('change', { bubbles: true }));
-}
-
 export function setupModelViews(ctx: SceneContext, moPanel: MoPanel, thermoPanel: ThermoPanel): void {
   const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#model-views [data-model]'));
   const inspector = document.getElementById('inspector')!;
@@ -104,19 +96,6 @@ export function setupModelViews(ctx: SceneContext, moPanel: MoPanel, thermoPanel
   const blurb = document.getElementById('inspector-blurb')!;
 
   let active: ModelView = 'structure';
-  // The orbital views number their atoms, as their lists do. Elsewhere,
-  // numbered labels are a reader's choice: once picked, a view that shows
-  // element symbols shows them numbered, until plain symbols are picked
-  // again. Only the reader's own pick counts (a trusted event) — not an
-  // orbital view setting the menu itself.
-  let numberedLabels = false;
-  document.getElementById('ctrl-label-mode')?.addEventListener('change', (event) => {
-    if (!event.isTrusted) return;
-    const mode = (event.target as HTMLSelectElement).value;
-    if (mode === 'atom-id') numberedLabels = true;
-    else if (mode === 'atom') numberedLabels = false;
-  });
-
   const apply = (view: ModelView) => {
     const preset = PRESETS[view];
     active = view;
@@ -127,9 +106,10 @@ export function setupModelViews(ctx: SceneContext, moPanel: MoPanel, thermoPanel
     railLabel.textContent = preset.title;
     blurb.textContent = preset.blurb;
     ctx.display.showAtoms = preset.atoms;
-    ctx.display.vseprOnStage = preset.vseprOrbitals;
+    ctx.display.modelView = view;
     setChecked('ctrl-show-orb', preset.vseprOrbitals);
-    setSelected('ctrl-label-mode', preset.labels === 'atom' && numberedLabels ? 'atom-id' : preset.labels);
+    // what Settings' "As the view sets them" shows; a choice made there wins
+    ctx.display.labelMode = preset.labels;
     setChecked('ctrl-show-esp', preset.esp);
     setChecked('ctrl-show-dipole', preset.dipole);
     // The Structure view's tools (Turn a bond, Measure) and the Thermo view's

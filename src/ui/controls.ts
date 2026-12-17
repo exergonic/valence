@@ -108,10 +108,15 @@ export function setupControls(ctx: SceneContext): { measure: MeasureTool } {
   });
   syncChargeModelControl(ctx);
 
-  // Labels dropdown — one control for all label modes
+  // Labels, under Settings: as each view sets them, or one kind in every view
   const labelModeSelect = document.querySelector<HTMLSelectElement>('#ctrl-label-mode')!;
   labelModeSelect.addEventListener('change', () => {
-    ctx.display.labelMode = labelModeSelect.value as SceneContext['display']['labelMode'];
+    ctx.display.labelChoice = labelModeSelect.value as SceneContext['display']['labelChoice'];
+    ctx.rerender();
+  });
+  const axialToggle = document.querySelector<HTMLInputElement>('#ctrl-axial-labels')!;
+  axialToggle.addEventListener('change', () => {
+    ctx.display.axialLabels = axialToggle.checked;
     ctx.rerender();
   });
 

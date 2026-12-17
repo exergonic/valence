@@ -80,10 +80,22 @@ export interface ColorSettings {
   lonePair: [number, number, number];
 }
 
+export type LabelMode = 'atom' | 'atom-id' | 'orbital' | 'hybrid' | 'charge' | 'bond-order' | 'spin' | 'off';
+
+/** The model views (ui/model-views.ts), one on screen at a time. */
+export type ModelView = 'structure' | 'vsepr' | 'charge' | 'localized' | 'delocalized' | 'thermo';
+
 export interface DisplaySettings {
   atomScale: number;
   bondScale: number;
-  labelMode: 'atom' | 'atom-id' | 'orbital' | 'hybrid' | 'charge' | 'bond-order' | 'spin' | 'axial' | 'off';
+  /** The labels the view on screen asks for (model-views.ts) */
+  labelMode: LabelMode;
+  /** The reader's own, under Settings: they hold in every view, until given
+   *  back to the views */
+  labelChoice: 'view' | LabelMode;
+  /** The Structure view's checkbox: every group on a ring in a chair marked
+   *  ax or eq, in place of the labels, while that view is shown */
+  axialLabels: boolean;
   orbitalPreset: 'glass' | 'glossy' | 'matte' | 'metallic';
   atomStyle: AtomStyle;
   bgColor: string;
@@ -125,8 +137,9 @@ export interface DisplaySettings {
    *  leaves them out, since its lobes trace the skeleton. A molecule with an
    *  element outside the valence model shows them in any view (rebuild.ts). */
   showAtoms: boolean;
-  /** The VSEPR view is the one shown: its π clouds are drawn (a view's doing, as showAtoms is) */
-  vseprOnStage: boolean;
+  /** The view on screen: the π clouds are the VSEPR view's alone, the axial
+   *  and equatorial marks the Structure view's */
+  modelView: ModelView;
   /** VSEPR/hybrid orbitals visible (the VSEPR view's checkbox). The MO
    *  picture takes precedence: an MO and the hybrid lobes are two different
    *  answers to the same question, so they never draw together. */
@@ -553,7 +566,7 @@ export function initScene(container: HTMLElement): SceneContext {
   return {
     scene, camera, renderer, controls, moleculeGroup, orbitalGroup, labelGroup, orbitalLabelGroup, piSystemGroup, dipoleGroup, espGroup, moGroup, symmetryGroup, symmetry: null, nmrGroup, nmr: null, stereoGroup, stereo: null, atomRig,
     display: {
-      atomScale: 1, bondScale: 1, labelMode: 'atom', orbitalPreset: 'metallic', atomStyle: 'glossy', bgColor: '#ffffff',
+      atomScale: 1, bondScale: 1, labelMode: 'atom', labelChoice: 'view', axialLabels: false, orbitalPreset: 'metallic', atomStyle: 'glossy', bgColor: '#ffffff',
       colors: { scheme: 'element', sigma: [0, 0, 1], pi: [0.58, 0.7, 1], lonePair: [0.1, 0.7, 1] },
       viewPreset: 'all',
       representation: 'ball-and-stick',
@@ -566,7 +579,7 @@ export function initScene(container: HTMLElement): SceneContext {
       vibrationIndex: null,
       localizedSelection: [],
       showAtoms: true,
-      vseprOnStage: false,
+      modelView: 'structure',
       showOrbitals: true,
       showEsp: false,
       chargeModel: 'gfn2-esp',

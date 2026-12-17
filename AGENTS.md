@@ -221,12 +221,17 @@ Made with the user; the reasons are in NOTES.md under the date.
   drawn, not a chair, or not the other chair is refused with the reason, and
   so are a fused, bridged, spiro or unsaturated ring. A ring carrying OH
   groups gets a note: GFN2-xTB puts a sugar's chairs far too close. The
-  Labels option "Axial / equatorial" marks every group on a ring in a chair,
-  ax or eq, on the atom bonded to the ring.
+  checkbox "Axial / equatorial" (2026-12-17), there whenever a six-membered
+  ring is in a chair, marks every group on it, ax or eq, on the atom bonded
+  to the ring.
+- **Labels are the view's** (2026-12-17): each view sets its own — symbols,
+  numbered in the orbital views, charges in the Charge Model. The Labels menu
+  is under Settings, "As the view sets them" until the reader picks one,
+  which then holds in every view.
 - **Symmetry elements** (2026-12-02, 2026-12-08): the Structure view lists
   the point group's elements by kind, as a character table counts them, for
-  any structure that has one, and says so when it has none. A hover brings a kind forward; a click keeps
-  it drawn, as the localized orbitals are picked. What is picked there is
+  any structure that has one, and says so when it has none. A hover brings a
+  kind forward; a click keeps it drawn, as the localized orbitals are picked. What is picked there is
   drawn in every view and carried from structure to structure by name. An
   Sₙ is named on the proper axis it shares.
 - **NMR environments** (2026-12-09): the Structure view lists the ¹H or

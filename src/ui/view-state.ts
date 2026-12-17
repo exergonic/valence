@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import type { SceneContext } from '../render';
 import type { Bond } from '../mol-parser';
-import { buildScene } from '../render';
+import { buildScene, labelModeOnScreen } from '../render';
 import { asChargeModel } from '../render/setup';
 import type { Annotation } from './annotations';
 import { downloadFile, syncRepresentationControl } from './controls';
@@ -25,7 +25,9 @@ export interface ViewState {
   display: {
     atomScale: number;
     bondScale: number;
+    /** what was on screen; 'axial' in views saved while it was one of these */
     labelMode: string;
+    axialLabels?: boolean;
     /** Absent in views saved before the charge-model selector existed. */
     chargeModel?: string;
     orbitalPreset: string;
@@ -61,7 +63,8 @@ function serializeView(ctx: SceneContext, annotations: Annotation[]): ViewState 
     display: {
       atomScale: ctx.display.atomScale,
       bondScale: ctx.display.bondScale,
-      labelMode: ctx.display.labelMode,
+      labelMode: labelModeOnScreen(ctx),
+      axialLabels: ctx.display.axialLabels,
       chargeModel: ctx.display.chargeModel,
       orbitalPreset: ctx.display.orbitalPreset,
       atomStyle: ctx.display.atomStyle,
@@ -94,7 +97,14 @@ export function applyViewState(ctx: SceneContext, state: ViewState, annotations:
   const d = state.display;
   ctx.display.atomScale = d.atomScale;
   ctx.display.bondScale = d.bondScale;
-  ctx.display.labelMode = d.labelMode as any;
+  // the labels as they were saved, until another view is opened
+  ctx.display.axialLabels = d.axialLabels ?? d.labelMode === 'axial';
+  ctx.display.labelMode = d.labelMode === 'axial' ? 'atom' : d.labelMode as any;
+  ctx.display.labelChoice = 'view';
+  const labels = document.getElementById('ctrl-label-mode') as HTMLSelectElement | null;
+  if (labels) labels.value = 'view';
+  const axial = document.getElementById('ctrl-axial-labels') as HTMLInputElement | null;
+  if (axial) axial.checked = ctx.display.axialLabels;
   // The default (GFN2-xTB ESP-fitted) unless the view chose another: views
   // saved before the selector existed never chose, so they get it too.
   ctx.display.chargeModel = asChargeModel(d.chargeModel);
