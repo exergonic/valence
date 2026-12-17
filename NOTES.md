@@ -7223,3 +7223,24 @@ group in line with the axis) says so in the header.
 
 A wedged allene is not looked up, rather than looked up and mirrored when
 wrong: both enantiomers then come from GFN2, and compare as mirror images do.
+
+## The structure appears as it was drawn (2026-12-16)
+
+The user's question: could the sketch's coordinates inform the 3D placement,
+given that the two may look little alike? Moving atoms toward the drawing would
+be wrong, but a rotation is always possible, and it goes most of the way. Over
+the 41 JSME sketches of tests/references/sketches.ts (318 bonds), counting
+bonds that point on the screen within 30° of the way they were drawn, at the
+GFN2 structures: 42 under the rule of 2026-10-19, 282 rotated onto the sketch.
+
+Least squares on the heavy atoms (Horn's quaternion), a wedge's atom raised off
+the page so the right enantiomer's face is toward the reader. The older view
+enters at a thousandth of the weight, which settles what the sketch leaves open
+(the turn about ethane's C–C) with no special case. A fetched record is
+numbered afresh: its atoms are matched by element, charge, hydrogens and
+neighbours, and among the matches the molecule's symmetry allows the best
+fitting one is taken. Bond orders are not compared, since PubChem may write a
+ring's Kekulé structure the other way round.
+
+A ring tilted to show its chair was offered and declined: matching the drawing
+is the point, and turning the model is the first thing anyone does.

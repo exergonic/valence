@@ -31,7 +31,7 @@ import { extendedHuckelSpace, localizeOrbitals } from '../chem/localized-orbital
 import { orderLocalizedOrbitals } from '../chem/localized-orbitals/order-localized';
 import { fockCouplings } from '../chem/localized-orbitals/fock-couplings';
 import { lewisOrbitals } from '../chem/localized-orbitals/lewis-orbitals';
-import { framingDistance, presentingFrame } from './view-orientation';
+import { firstView, framingDistance } from './view-orientation';
 import type { Molecule } from '../mol-parser';
 import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
 import { resolveCharges } from '../chem/charge-model/bci-charges';
@@ -954,9 +954,9 @@ export function buildScene(ctx: SceneContext, keepCamera = false) {
 /** Point the camera at the molecule from in front, far enough back to see all
  *  of it — on a new molecule, and when the view is reset. */
 export function frameCamera(ctx: SceneContext) {
-  // longest extent across, next longest up, the broad face toward the reader
-  // (view-orientation.ts) — not whatever frame the structure arrived in
-  const frame = presentingFrame(ctx.currentMolecule?.atoms ?? []);
+  // lying as its sketch does (view-orientation.ts) — not in whatever frame
+  // the structure arrived
+  const frame = firstView(ctx.currentMolecule ?? { atoms: [], bonds: [] });
   const center = new THREE.Vector3(...frame.centre);
 
   const box = new THREE.Box3().setFromObject(ctx.moleculeGroup);

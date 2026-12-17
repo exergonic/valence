@@ -26,6 +26,7 @@ import { setupStereoPanel } from './ui/stereo-panel';
 import { setupAnnotations } from './ui/annotations';
 import { saveViewToFile, loadViewFromFile, buildShareLink, parseShareLink, applyViewState } from './ui/view-state';
 import { parseMolBlock, type Molecule } from './mol-parser';
+import { withDrawnPositions } from './geometry/drawn-positions';
 import { EXAMPLE_GROUPS, EXAMPLES } from './ui/examples';
 import { preloadGfn2 } from './geometry/gfn2-refine';
 import { setupTheme } from './ui/theme';
@@ -101,7 +102,13 @@ function setupExamples(ctx: SceneContext) {
     resetGfn2Spin();
     // the sketcher shows what the scene shows, rather than the last drawing
     if (window.jsmeApplet) drawInSketcher(window.jsmeApplet, ex.mol);
-    const parsed = parseMolBlock(ex.mol);
+    const example = parseMolBlock(ex.mol);
+    // the sketcher laid the example out afresh, its atoms in the same order:
+    // the structure is seen as it lies there
+    const sketch = window.jsmeApplet ? parseMolBlock(window.jsmeApplet.molFile()) : null;
+    const parsed = sketch?.atoms.length === example.atoms.length
+      ? { ...example, atoms: example.atoms.map((a, i) => ({ ...a, drawn: withDrawnPositions(sketch).atoms[i].drawn })) }
+      : example;
     const notes = loadMolecule(ctx, parsed, ex.multiplicity ?? 1);
     if (ctx.currentMolecule) {
       // examples are loaded from disk, not PubChem: no record, no warnings;

@@ -4,6 +4,12 @@
  * used (PubChem, CIR, the embedder), and water came up with its oxygen
  * pointing at the reader — the first move was always to rotate it.
  *
+ * **As it was drawn** (asked for 2026-12-16; `firstView`): turned, and only
+ * turned, to lie on its sketch as nearly as a rigid structure can, a wedge's
+ * atom toward the reader. Where the sketch leaves a choice — all of it, for a
+ * molecule with one heavy atom; the turn about the line, for a skeleton on one
+ * — and for a structure that has no sketch, the rule below settles it.
+ *
  * The rule (asked for 2026-10-19): the molecule's longest extent runs left
  * to right, its next longest top to bottom, and its thinnest faces the
  * reader, so a planar molecule shows its face. Extents are the principal
@@ -30,7 +36,9 @@
  * H–Cl and CH₃–Cl reading left to right as written).
  */
 import { ATOMIC_MASS } from '../chem/assign-mass';
+import type { Molecule } from '../mol-parser';
 import { jacobiSymmetric } from '../utils/eigen';
+import { bestRotation } from '../utils/superpose';
 import { crossProduct, vecDot, vecNormalize, type Vec3 } from '../utils/vec3';
 
 /** Two spreads within this fraction of the larger are the same length. */
@@ -54,6 +62,56 @@ export interface PresentingFrame {
 
 type Placed = { element: string; x: number; y: number; z: number };
 
+/** How much the unsketched view weighs beside the sketch: enough to settle what
+ *  the sketch leaves open, too little to pull against it. */
+const UNSKETCHED_WEIGHT = 1e-3;
+
+/** The view a structure is first seen in: as its sketch lies on the page. */
+export function firstView(molecule: Molecule): PresentingFrame {
+  const unsketched = presentingFrame(molecule.atoms);
+  const sketched = molecule.atoms.flatMap((a, i) => (a.drawn ? [i] : []));
+  if (sketched.length < 2 || isVseprShape(molecule, sketched)) return unsketched;
+
+  // everything in the unsketched view's own right, up and toward
+  const { centre, right, up, toward } = unsketched;
+  const inView = molecule.atoms.map((a): Vec3 => {
+    const r: Vec3 = [a.x - centre[0], a.y - centre[1], a.z - centre[2]];
+    return [vecDot(r, right), vecDot(r, up), vecDot(r, toward)];
+  });
+  const about = (points: Vec3[]): Vec3[] => {
+    const mean = [0, 1, 2].map((k) => points.reduce((s, p) => s + p[k], 0) / points.length);
+    return points.map((p) => [p[0] - mean[0], p[1] - mean[1], p[2] - mean[2]]);
+  };
+  const { rows } = bestRotation(
+    [...about(sketched.map((i) => inView[i])), ...inView],
+    [...about(sketched.map((i) => molecule.atoms[i].drawn!)), ...inView],
+    [...sketched.map(() => 1), ...inView.map(() => UNSKETCHED_WEIGHT)],
+  );
+  const back = (row: Vec3): Vec3 => vecNormalize([0, 1, 2].map((k) => row[0] * right[k] + row[1] * up[k] + row[2] * toward[k]) as Vec3);
+  return { centre, right: back(rows[0]), up: back(rows[1]), toward: back(rows[2]) };
+}
+
+/** One centre other than carbon, with three or more heavy atoms about it that
+ *  are not all in a plane: PCl₅, SF₄, SF₆. Its sketch is a flat star of bonds,
+ *  and laid on that the shape is seen end on, the one way it does not show.
+ *  A drawn wedge does say how it stands. */
+function isVseprShape(molecule: Molecule, heavy: number[]): boolean {
+  if (heavy.length < 4 || heavy.some((i) => molecule.atoms[i].drawn![2] !== 0)) return false;
+  const centre = heavy.find((i) => heavy.every((j) => j === i
+    || molecule.bonds.some((b) => (b.atom1Index === i && b.atom2Index === j) || (b.atom1Index === j && b.atom2Index === i))));
+  if (centre === undefined || molecule.atoms[centre].element === 'C') return false;
+  const { values } = spreadOf(heavy.map((i) => molecule.atoms[i])); // ascending
+  return values[0] > FLAT_SPREAD * values[2];
+}
+
+/** The principal axes of some atoms' spread about their mean, thinnest first. */
+function spreadOf(atoms: Placed[]) {
+  const mean = (k: 'x' | 'y' | 'z') => atoms.reduce((s, a) => s + a[k], 0) / atoms.length;
+  const [x, y, z] = [mean('x'), mean('y'), mean('z')];
+  const offsets = atoms.map((a): Vec3 => [a.x - x, a.y - y, a.z - z]);
+  return jacobiSymmetric([0, 1, 2].map((i) => [0, 1, 2].map((j) => offsets.reduce((s, r) => s + r[i] * r[j], 0))));
+}
+
 export function presentingFrame(atoms: Placed[]): PresentingFrame {
   const n = atoms.length;
   const centre: Vec3 = [0, 0, 0];
@@ -63,8 +121,7 @@ export function presentingFrame(atoms: Placed[]): PresentingFrame {
   const fallback: PresentingFrame = { centre, right: [1, 0, 0], up: [0, 1, 0], toward: [0, 0, 1] };
   if (n < 2) return fallback;
 
-  const spread = [0, 1, 2].map((i) => [0, 1, 2].map((j) => offsets.reduce((s, r) => s + r[i] * r[j], 0)));
-  const { values, vectors } = jacobiSymmetric(spread); // ascending
+  const { values, vectors } = spreadOf(atoms); // ascending
   const axis = (k: number): Vec3 => [vectors[0][k], vectors[1][k], vectors[2][k]];
   const [thin, middle, long] = values;
   const same = (a: number, b: number) => Math.abs(a - b) <= EQUAL_SPREAD * Math.max(a, b, 1e-12);
@@ -124,9 +181,8 @@ export function presentingFrame(atoms: Placed[]): PresentingFrame {
  * How far from a molecule of this size (its bounding box's diagonal) the camera
  * stands. 1.5 sizes away leaves room above and below, and in a picture at least
  * half as wide as it is tall, at the sides. A narrower one (the scene beside
- * both panels in a small window) needs it farther: the molecule's longest
- * extent lies across, and hexa-2,3,4-trienenitrile lost its nitrogen past the
- * edge (2026-12-16).
+ * both panels in a small window) needs it farther: hexa-2,3,4-trienenitrile
+ * lost its nitrogen past the edge (2026-12-16).
  */
 export function framingDistance(size: number, fovDegrees: number, aspect: number): number {
   const widthSeen = 2 * Math.tan((fovDegrees * Math.PI) / 360) * aspect; // per unit of distance

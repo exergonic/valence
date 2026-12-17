@@ -20,6 +20,10 @@ export interface Atom {
    * other atom.
    */
   radical?: 1 | 2;
+  /** Where a heavy atom was drawn (geometry/drawn-positions.ts): x across the
+   *  page, y up it, z toward the reader from a wedge. The structure is first
+   *  seen lying as the sketch does. */
+  drawn?: [number, number, number];
 }
 
 export interface Bond {

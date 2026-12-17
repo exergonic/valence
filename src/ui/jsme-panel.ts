@@ -15,6 +15,7 @@ import {
   cancelGfn2, Gfn2Cancelled, Gfn2Unavailable, refineWithGfn2, GFN2_NOTE, SADDLE_FREQUENCY_THRESHOLD, type Gfn2Held, type Gfn2Progress, type Gfn2Result,
 } from '../geometry/gfn2-refine';
 import { parameterGapWarnings } from '../geometry/parameter-warnings';
+import { drawnPositionsOnto, withDrawnPositions } from '../geometry/drawn-positions';
 import { hasWedgedAllene } from '../geometry/stereo-wedge';
 import { ringPuckerWarnings } from '../geometry/ring-pucker';
 import { vseprShapeMismatches } from '../chem/vsepr/compare-shape';
@@ -643,7 +644,7 @@ export function mountJsmePanel(ctx: SceneContext) {
       if (result) {
         // fetch3D validates the returned structure against the sketch and
         // returns the parsed molecule — no re-parse here.
-        molecule = result.molecule;
+        molecule = drawnPositionsOnto(result.molecule, molecule);
         const snapped = snapToSymmetry(molecule);
         molecule = snapped.molecule;
         const caveats = result.info.source === 'pubchem' ? mmff94ConformerCaveats(molecule) : [];
@@ -657,7 +658,7 @@ export function mountJsmePanel(ctx: SceneContext) {
         // molecule takes tens of seconds, so the overlay counts as it goes and
         // Cancel shows the unoptimised start instead.
         showLoading('Starting GFN2-xTB…', true);
-        const local = await computeLocalGeometry(molecule, trackGfn2Progress());
+        const local = await computeLocalGeometry(withDrawnPositions(molecule), trackGfn2Progress());
         const t4 = performance.now();
         if (!local) {
           // Not even a starting structure: refuse to render rather than show

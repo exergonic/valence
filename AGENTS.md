@@ -297,9 +297,16 @@ Made with the user; the reasons are in NOTES.md under the date.
   share of the ZPE and of TS, its partition function q_vib, read as Ault reads it
   (N/n₀, so 1/q_vib of the molecules in the ground state), its C_p, a soft
   mode's quasi-RRHO split — and the hovered atom's share of its kinetic energy.
-- **The first view** (2026-10-19): longest extent across, broad face toward
-  the reader, heavier end up and right; a symmetric top turned and tilted 25°
-  so no atom hides.
+- **The first view is the sketch's** (2026-12-16, replacing 2026-10-19's
+  rule where there is a sketch): the structure appears lying as it was drawn,
+  rotated onto its sketch and never bent to it, a wedge's atom toward the
+  reader; a fetched structure's atoms are matched to the sketch's first. A
+  ring is not tilted to show its chair. What the sketch leaves open — one
+  heavy atom, the turn about a straight skeleton — and a VSEPR shape about a
+  centre other than carbon (PCl₅, SF₄: the flat star of bonds would hide it)
+  keep the older rule: longest extent across, broad face toward the reader,
+  heavier end up and right; a symmetric top turned and tilted 25° so no atom
+  hides.
 - **Export** (2026-10-13): one format, SDF, carrying what Valence computed —
   the structure's source, GFN2's energy, spin, dipole, frontier orbitals,
   frequencies and thermochemistry, every charge set (HF's too, when it was
@@ -348,6 +355,7 @@ Each module's header comment says what it does and why; this list says where.
   `esp-surface.ts` (the 0.001 au surface either engine's density gives),
   `worker-client.ts` (the two engines' worker plumbing),
   `mmff94-molecule.ts`, `parameter-warnings.ts`, `stereo-wedge.ts`,
+  `drawn-positions.ts` (where each atom was drawn, for the first view),
   `bond-integrity.ts`, `ring-pucker.ts`, `symmetrize.ts`, `symmetry-elements.ts` (the
   operations gathered into the elements they are done about), `torsion.ts` (a
   bond turned by hand), `ring-flip.ts` (a chair flipped by hand, and the
@@ -366,7 +374,7 @@ Each module's header comment says what it does and why; this list says where.
   `turn-panel.ts`, `flip-panel.ts`, `symmetry-panel.ts`, `nmr-panel.ts`, `stereo-panel.ts`, `long-runs.ts` (the 15 s gate they share), `tooltip.ts`, `context-menu.ts`, `examples.ts`, the export
   (`sdf-data.ts`, `mo-data.ts`), `theme.ts` (the three looks)
 - `src/utils/` — generic math, no chemistry: `vec3.ts`, `eigen.ts`,
-  `march-tetrahedra.ts`
+  `superpose.ts`, `march-tetrahedra.ts`
 - `vendor/mmff94-ts-0.1.0-alpha.2.tgz` — the MMFF94 engine; Vite embeds it in
   the worker chunk, so after updating it rebuild/restart the app
 - `vendor/occ-wasm/` — the GFN2-xTB engine (OCC 5644eaf, LGPL-3); its
