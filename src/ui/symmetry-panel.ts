@@ -5,7 +5,8 @@
  * orbitals' does: a hover brings a kind forward on the molecule, picked or
  * not, and fades the rest; a click keeps it drawn, and another takes it away.
  * Nothing is drawn until picked: methane's thirteen elements at once are a
- * thicket, and the lesson is usually one kind at a time.
+ * thicket, and the lesson is usually one kind at a time. A structure with no
+ * symmetry says so, rather than leaving the reader to wonder where the list is.
  *
  * Each row's dot is ringed in the colour its elements are drawn in, and
  * filled while they are drawn. The list is the Structure view's, but what
@@ -86,6 +87,7 @@ export function setupSymmetryPanel(ctx: SceneContext): void {
   const group = document.getElementById('symmetry-group')!;
   const list = document.getElementById('symmetry-list')!;
   const note = document.getElementById('symmetry-note')!;
+  const reading = document.getElementById('symmetry-reading')!;
 
   const toggle = (label: string) => {
     const picked = ctx.display.symmetrySelection;
@@ -98,9 +100,14 @@ export function setupSymmetryPanel(ctx: SceneContext): void {
     list.replaceChildren();
     const elements = ctx.currentMolecule ? symmetryOnScreen(ctx) : null;
     const kinds = elements ? elementKinds(elements) : [];
-    // only a structure that has an element lists any: C1 (and an empty scene)
-    // has no section at all
-    section.classList.toggle('hidden', kinds.length === 0);
+    const none = elements?.symbol === 'C1';
+    section.classList.toggle('hidden', kinds.length === 0 && !none);
+    reading.classList.toggle('hidden', none);
+    if (none) {
+      group.innerHTML = `No symmetry detected <span class="symmetry-symbol">(${pointGroupHtml('C1')})</span>`;
+      note.classList.add('hidden');
+      return;
+    }
     if (!elements || kinds.length === 0) return;
     group.innerHTML = `Point group <span class="symmetry-symbol">${pointGroupHtml(elements.symbol)}</span>`;
     for (const kind of kinds) {

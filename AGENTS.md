@@ -225,7 +225,7 @@ Made with the user; the reasons are in NOTES.md under the date.
   ax or eq, on the atom bonded to the ring.
 - **Symmetry elements** (2026-12-02, 2026-12-08): the Structure view lists
   the point group's elements by kind, as a character table counts them, for
-  any structure that has one. A hover brings a kind forward; a click keeps
+  any structure that has one, and says so when it has none. A hover brings a kind forward; a click keeps
   it drawn, as the localized orbitals are picked. What is picked there is
   drawn in every view and carried from structure to structure by name. An
   Sₙ is named on the proper axis it shares.
