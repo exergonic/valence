@@ -27,6 +27,132 @@ export function chiralitySign(pos: Vec3[], center: number, n1: number, n2: numbe
   return sign(vecDot(crossProduct(vecSub(pos[n1], c), vecSub(pos[n2], c)), vecSub(pos[wedged], c)));
 }
 
+/** An allene, from the end carrying a wedge: `end` = `next` = … = `far`,
+ *  `before` the atom of the chain bonded to `far`. */
+interface AlleneAxis { end: number; next: number; before: number; far: number }
+
+function adjacency(molecule: Molecule): number[][] {
+  const adj: number[][] = molecule.atoms.map(() => []);
+  for (const bond of molecule.bonds) {
+    adj[bond.atom1Index].push(bond.atom2Index);
+    adj[bond.atom2Index].push(bond.atom1Index);
+  }
+  return adj;
+}
+
+/**
+ * The allenes with a wedge or hash at one end. Their two ends stand at right
+ * angles, so with two different groups on each end they are chiral, with no
+ * stereocentre. Any even number of cumulated double bonds is the same; the
+ * ends of a cumulene with an odd number lie in one plane, cis or trans.
+ */
+function wedgedAllenes(molecule: Molecule, adj: number[][]): AlleneAxis[] {
+  const order = (i: number, j: number) => molecule.bonds.find((b) =>
+    (b.atom1Index === i && b.atom2Index === j) || (b.atom1Index === j && b.atom2Index === i))!.order;
+  const cumulated = (i: number) => molecule.atoms[i].element === 'C'
+    && adj[i].length === 2 && adj[i].every((nb) => order(i, nb) === 2);
+
+  const wedgedEnds = new Set(molecule.bonds.filter((b) => b.stereo === 1 || b.stereo === 6).map((b) => b.atom1Index));
+  const found: AlleneAxis[] = [];
+  for (const end of wedgedEnds) {
+    const next = adj[end].find(cumulated);
+    if (next === undefined || cumulated(end) || order(end, next) !== 2) continue;
+    let before = end;
+    let far = next;
+    let doubleBonds = 1;
+    while (cumulated(far)) {
+      [before, far] = [far, adj[far].find((nb) => nb !== before)!];
+      doubleBonds++;
+    }
+    if (doubleBonds % 2 === 0) found.push({ end, next, before, far });
+  }
+  return found;
+}
+
+/** Does a wedge or hash say which enantiomer of an allene is drawn? PubChem's
+ *  records do not: it resolves either one's SMILES to the same compound, with
+ *  one conformer. */
+export function hasWedgedAllene(molecule: Molecule): boolean {
+  return wedgedAllenes(molecule, adjacency(molecule)).length > 0;
+}
+
+/** Two ends this near one plane (sin 6°) have no handedness to speak of. */
+const FLAT = 0.1;
+
+/**
+ * Give each wedged allene the handedness drawn. The wedge says that end stands
+ * out of the page; the other end lies in it, its groups drawn either side of
+ * the axis. Seen along the axis the wedged group and a group of the other end
+ * make a quarter turn, one way or the other. Where the geometry has it the
+ * wrong way, the wedged end is turned half a turn about the axis, which
+ * exchanges its two groups and nothing else.
+ */
+function applyAlleneStereo(molecule: Molecule, pos: Vec3[], adj: number[][], warnings: string[]): void {
+  const at = (i: number) => molecule.atoms[i];
+  // the groups drawn out of the page at one end, and to which side
+  const raised = (end: number) => molecule.bonds
+    .filter((b) => b.atom1Index === end && (b.stereo === 1 || b.stereo === 6))
+    .map((b) => ({ atom: b.atom2Index, side: b.stereo === 1 ? 1 : -1 }));
+
+  for (const { end, next, before, far } of wedgedAllenes(molecule, adj)) {
+    const refuse = (reason: string) =>
+      warnings.push(`C${end + 1}: the drawn wedge does not say which enantiomer of the allene this is — ${reason}`);
+    const groups = raised(end);
+    if (groups.length === 2 && groups[0].side === groups[1].side) {
+      refuse('its two groups are drawn on the same side of the page');
+      continue;
+    }
+    if (raised(far).length > 0) {
+      // said once, from the lower-numbered end
+      if (end < far) refuse('both ends are drawn out of the page; draw one end with plain bonds');
+      continue;
+    }
+    // Read from the groups drawn there, not from a hydrogen: the filler puts
+    // those anywhere on the page. A bare =CH₂ has no handedness to ask for.
+    const farGroups = adj[far].filter((nb) => nb !== before && at(nb).element !== 'H');
+    if (farGroups.length === 0) continue;
+    const alongX = at(far).x - at(end).x;
+    const alongY = at(far).y - at(end).y;
+    // which side of the axis, on the page: the sine of the angle to it
+    const pageSide = (i: number) => {
+      const [x, y] = [at(i).x - at(far).x, at(i).y - at(far).y];
+      return (alongX * y - alongY * x) / (Math.hypot(alongX, alongY) * Math.hypot(x, y) || 1);
+    };
+    const inPage = farGroups.find((i) => Math.abs(pageSide(i)) > FLAT);
+    if (inPage === undefined) {
+      refuse('the other end\'s group is drawn in line with the axis');
+      continue;
+    }
+    const { atom: wedged, side } = groups[0];
+    if ([end, next, far, wedged, inPage].some((i) => !pos[i])) continue;
+
+    // the sine of the turn from the in-page group to the wedged one
+    const turn = () => {
+      const axis = vecNormalize(vecSub(pos[far], pos[end]));
+      const across = (i: number, from: number) => {
+        const v = vecSub(pos[i], pos[from]);
+        return vecNormalize(vecSub(v, scale(axis, vecDot(v, axis))));
+      };
+      return vecDot(axis, crossProduct(across(inPage, far), across(wedged, end)));
+    };
+    const required = sign(pageSide(inPage)) * side;
+    if (sign(turn()) === required && Math.abs(turn()) > FLAT) continue;
+    if (Math.abs(turn()) <= FLAT) {
+      warnings.push(`C${end + 1}: the two ends of the allene came out in one plane, so it has no handedness to show`);
+      continue;
+    }
+    const branches = adj[end].filter((nb) => nb !== next).flatMap((nb) => collect(adj, nb, end));
+    if (branches.includes(far)) {
+      warnings.push(`C${end + 1}: the drawn wedge is not honored — the allene is in a ring, and its end cannot be turned`);
+      continue;
+    }
+    const axis = vecNormalize(vecSub(pos[next], pos[end]));
+    for (const i of new Set(branches)) {
+      pos[i] = add(pos[end], rotateRodrigues(vecSub(pos[i], pos[end]), axis, -1, 0));
+    }
+  }
+}
+
 /**
  * Put the drawn wedge and hash bonds onto a 3D seed.
  *
@@ -49,15 +175,13 @@ export function chiralitySign(pos: Vec3[], center: number, n1: number, n2: numbe
  * opposite sides of the (n1, n2) plane, so after the move the sign is
  * re-checked; a failure undoes the swap and reports instead of leaving a
  * silently wrong structure.
+ *
+ * A wedge at the end of an allene is read by applyAlleneStereo.
  */
 export function applyWedgeStereo(molecule: Molecule, pos: Vec3[]): string[] {
   const warnings: string[] = [];
-  const n = molecule.atoms.length;
-  const adj: number[][] = Array.from({ length: n }, () => []);
-  for (const bond of molecule.bonds) {
-    adj[bond.atom1Index].push(bond.atom2Index);
-    adj[bond.atom2Index].push(bond.atom1Index);
-  }
+  const adj = adjacency(molecule);
+  applyAlleneStereo(molecule, pos, adj, warnings);
 
   for (const bond of molecule.bonds) {
     const flag = bond.stereo;

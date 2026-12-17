@@ -15,6 +15,7 @@ import {
   cancelGfn2, Gfn2Cancelled, Gfn2Unavailable, refineWithGfn2, GFN2_NOTE, SADDLE_FREQUENCY_THRESHOLD, type Gfn2Held, type Gfn2Progress, type Gfn2Result,
 } from '../geometry/gfn2-refine';
 import { parameterGapWarnings } from '../geometry/parameter-warnings';
+import { hasWedgedAllene } from '../geometry/stereo-wedge';
 import { ringPuckerWarnings } from '../geometry/ring-pucker';
 import { vseprShapeMismatches } from '../chem/vsepr/compare-shape';
 import { fetch3D, computeFormula } from '../geometry/resolve3d';
@@ -633,7 +634,11 @@ export function mountJsmePanel(ctx: SceneContext) {
       // "[C•]", which neither service reads, and PubChem has 3D for few
       // radicals.
       const radical = molecule.atoms.some((a) => a.radical);
-      const result = forceLocal || metal || atom || radical ? null : await fetch3D(smiles, molecule);
+      // And so does an allene drawn with a wedge: PubChem reads both
+      // enantiomers' SMILES as one compound and returns the same conformer for
+      // either, so both are built here, by one method, and are mirror images.
+      const allene = hasWedgedAllene(molecule);
+      const result = forceLocal || metal || atom || radical || allene ? null : await fetch3D(smiles, molecule);
       const t3 = performance.now();
       if (result) {
         // fetch3D validates the returned structure against the sketch and
@@ -692,7 +697,10 @@ export function mountJsmePanel(ctx: SceneContext) {
           const builtLocally = metal && !forceLocal && shown.engine !== 'atom'
             ? [`Built locally, without asking PubChem or CIR: the sketch contains a metal (${metal}). PubChem has `
               + 'no 3D structure for most metal compounds, and CIR builds them by rule, roughly.']
-            : [];
+            : allene && !forceLocal
+              ? ['Built locally, without asking PubChem or CIR: the wedge says which enantiomer of the allene is '
+                + 'drawn, and PubChem returns the same structure for both.']
+              : [];
           const method = shown.engine === 'gfn2' || shown.engine === 'held' ? [GFN2_NOTE] : [];
           const notes = joinNotes(
             { warnings: onRequest ? [onRequest] : [] }, run, { warnings: shown.warnings },

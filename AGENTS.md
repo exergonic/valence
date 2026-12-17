@@ -62,7 +62,9 @@ This code is written for **chemists who code**, not software engineers.
    containing a metal skips steps 3–4**: PubChem has no 3D for most metal
    compounds, and CIR builds them by rule, roughly (NOTES.md: H₃Si–Ni). **So
    does a sketch with a drawn radical**: JSME writes it "[C•]", which neither
-   service reads, and PubChem has 3D for few radicals (2026-10-26).
+   service reads, and PubChem has 3D for few radicals (2026-10-26). **So does
+   an allene drawn with a wedge**: PubChem returns one structure for both
+   enantiomers (2026-12-16).
 4. NIH CACTUS (CIR), with the same guard.
 5. The local pipeline: implicit H's → the graph-walk embedder (`place3d.ts`)
    → **GFN2-xTB, the one local geometry engine**: OCC's, vendored as wasm, in

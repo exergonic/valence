@@ -7112,7 +7112,7 @@ Still open, both older than this change:
   try.
 - **An allene's handedness is not drawn.** A wedge on penta-2,3-diene says
   which enantiomer, and the wedge pass, which handles centres with four
-  neighbours, ignores it without a word.
+  neighbours, ignores it without a word. (Fixed 2026-12-16, last entry.)
 
 ## The vinyl radical is bent, and VSEPR now says so (2026-12-15)
 
@@ -7204,3 +7204,22 @@ lowest structure it reached":
   the energy and charges of the one before.
 - A ladder rung that aborted lost everything it had reached; so did Berny when
   it threw.
+
+## A wedge on an allene says which enantiomer (2026-12-16)
+
+It bit the user once, unnoted at the time. Two things ignored it. The wedge
+pass only knew centres with four neighbours. And JSME writes the handedness
+(CC=[C@@]=CC for the wedge, [C@] for the hash), but PubChem resolves both, and
+the plain CC=C=CC, to CID 136378 with its one conformer, so a fetched allene
+was one enantiomer whichever was drawn.
+
+The wedged end stands out of the page and the other lies in it, which fixes
+the turn from one to the other; a geometry with the other turn has its wedged
+end rotated half a turn about the axis. Read against OpenChemLib both ways,
+from the flat drawing's wedge and from the 3D structure: the same letter for
+penta-2,3-diene (wedge M, hash P, both methyls up the page) and for four
+different groups. A drawing that does not settle it (both ends wedged, the far
+group in line with the axis) says so in the header.
+
+A wedged allene is not looked up, rather than looked up and mirrored when
+wrong: both enantiomers then come from GFN2, and compare as mirror images do.
