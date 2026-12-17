@@ -31,7 +31,7 @@ import { extendedHuckelSpace, localizeOrbitals } from '../chem/localized-orbital
 import { orderLocalizedOrbitals } from '../chem/localized-orbitals/order-localized';
 import { fockCouplings } from '../chem/localized-orbitals/fock-couplings';
 import { lewisOrbitals } from '../chem/localized-orbitals/lewis-orbitals';
-import { presentingFrame } from './view-orientation';
+import { framingDistance, presentingFrame } from './view-orientation';
 import type { Molecule } from '../mol-parser';
 import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
 import { resolveCharges } from '../chem/charge-model/bci-charges';
@@ -964,7 +964,7 @@ export function frameCamera(ctx: SceneContext) {
   // and framed on the atom alone, Li's 2s filled the screen past its edges
   if (ctx.currentMolecule?.atoms.length === 1) box.expandByObject(ctx.orbitalGroup);
   const size = box.getSize(new THREE.Vector3()).length();
-  const dist = size * 1.5;
+  const dist = framingDistance(size, ctx.camera.fov, ctx.camera.aspect);
   ctx.camera.position.copy(center).addScaledVector(new THREE.Vector3(...frame.toward), dist);
   // the trackball tilts the camera's up as it rotates: set it, or the last
   // molecule's tilt carries over to the next

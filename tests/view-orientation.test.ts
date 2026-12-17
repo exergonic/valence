@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseMolBlock, type Molecule } from '../src/mol-parser';
 import { EXAMPLES } from '../src/ui/examples';
-import { presentingFrame } from '../src/render/view-orientation';
+import { framingDistance, presentingFrame } from '../src/render/view-orientation';
 import { localGeometry } from './helpers/local-geometry';
 import type { Vec3 } from '../src/utils/vec3';
 
@@ -102,5 +102,21 @@ describe('a molecule is presented broad face on, longest across', () => {
     const frame = presentingFrame(example('Pyridine').atoms);
     const handed = cross(frame.right, frame.up);
     expect(dot(handed, frame.toward)).toBeCloseTo(1, 9);
+  });
+});
+
+describe('framingDistance', () => {
+  const sees = (distance: number, aspect: number) => 2 * Math.tan((75 * Math.PI) / 360) * aspect * distance;
+
+  it('is 1.5 times the molecule in an ordinary picture', () => {
+    for (const aspect of [0.6, 1, 1.8]) expect(framingDistance(8, 75, aspect)).toBe(12);
+  });
+
+  it('stands back in a narrow one until the molecule fits across', () => {
+    for (const aspect of [0.2, 0.39, 0.49]) {
+      const distance = framingDistance(8, 75, aspect);
+      expect(distance).toBeGreaterThan(12);
+      expect(sees(distance, aspect)).toBeGreaterThan(8);
+    }
   });
 });

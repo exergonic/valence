@@ -120,6 +120,19 @@ export function presentingFrame(atoms: Placed[]): PresentingFrame {
   return { centre, right: vecNormalize(turnedRight), up: vecNormalize(tiltedUp), toward: vecNormalize(toward) };
 }
 
+/**
+ * How far from a molecule of this size (its bounding box's diagonal) the camera
+ * stands. 1.5 sizes away leaves room above and below, and in a picture at least
+ * half as wide as it is tall, at the sides. A narrower one (the scene beside
+ * both panels in a small window) needs it farther: the molecule's longest
+ * extent lies across, and hexa-2,3,4-trienenitrile lost its nitrogen past the
+ * edge (2026-12-16).
+ */
+export function framingDistance(size: number, fovDegrees: number, aspect: number): number {
+  const widthSeen = 2 * Math.tan((fovDegrees * Math.PI) / 360) * aspect; // per unit of distance
+  return Math.max(1.5 * size, (1.15 * size) / widthSeen);
+}
+
 /** The direction from an axis to the atom farthest off it (lowest index on a
  *  tie), perpendicular to the axis: a symmetric molecule's free direction,
  *  pinned to an atom. */
