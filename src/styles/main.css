@@ -688,11 +688,10 @@ button, input, select, textarea { font-family: inherit; }
   align-items: center;
   gap: 8px;
   padding: 6px 0;
-  /* coloured, to say that a panel is folded here */
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-soft-border);
+  background: none;
+  border: 1px dashed var(--border-strong);
   border-radius: 8px;
-  color: var(--accent);
+  color: var(--text-muted);
   cursor: pointer;
   font-family: inherit;
 }
@@ -701,7 +700,7 @@ button, input, select, textarea { font-family: inherit; }
   display: flex;
 }
 
-#jsme-rail:hover { border-color: var(--accent); }
+#jsme-rail:hover { border-color: var(--accent); color: var(--accent); }
 
 .rail-expand {
   font-size: 14px;
@@ -1272,14 +1271,13 @@ button.ledger-row:hover { background: var(--hover); }
   gap: 8px;
   margin: 8px 6px;
   padding: 6px 0;
-  /* coloured, to say that a panel is folded here */
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-soft-border);
+  background: none;
+  border: 1px dashed var(--border-strong);
   border-radius: 8px;
-  color: var(--accent);
+  color: var(--text-muted);
   cursor: pointer;
 }
-#inspector-rail:hover { border-color: var(--accent); }
+#inspector-rail:hover { border-color: var(--accent); color: var(--accent); }
 
 #inspector.collapsed { width: 40px; }
 #inspector.collapsed .inspector-head,
@@ -1497,6 +1495,8 @@ html.projector #tooltip { font-size: 17px; padding: 6px 12px; }
   cursor: pointer;
   padding: 3px 0;
 }
+
+.ctrl-toggle.hidden { display: none; }
 
 .ctrl-toggle input[type="checkbox"] {
   accent-color: var(--accent);
@@ -2924,3 +2924,18 @@ button.orb-rail:focus-visible { outline: none; }
 }
 
 .panel-fold-btn:hover { color: var(--text); border-color: var(--border-strong); }
+
+/* « and »: each folds its panel and gives the molecule the room. Coloured, so
+   they are found; the rails they leave behind stay quiet. */
+#jsme-collapse,
+#inspector-collapse {
+  background: var(--accent-soft);
+  border-color: var(--accent-soft-border);
+  color: var(--accent);
+}
+#jsme-collapse:hover,
+#inspector-collapse:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
