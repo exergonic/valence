@@ -114,7 +114,17 @@ knows, for the app's bond orders, spin, dipole and orbital pictures:
 - `src/CMakeLists.txt` exports `getExceptionMessage`, so an engine error can
   be read and not only caught.
 
-The complete set of source modifications — steps 2–3c — is
+**3d. An out-of-plane coordinate that holds at a T-shape (2026-12-17).** At a
+centre b with three neighbours, `src/opt/coordinates.cpp` adds the dihedral
+b–a–c–d, with a, c, d the neighbours as listed. In ClF₃ the two opposite
+ligands can be a and c: b is then almost on the line a–c, the dihedral is
+undefined, no step back-transforms, and the optimiser returns the point it is
+at, step after step. Where either of the dihedral's two bends is within 15°
+of a line, the patch takes the order of the neighbours that keeps them
+furthest from one; every other centre keeps the coordinate it had. It also rebuilds the coordinates when a dihedral's bend comes within
+5° of 0°, as upstream does near 180°. Not reported upstream yet.
+
+The complete set of source modifications — steps 2–3d — is
 `occ-valence.patch` in this directory (`git diff` of the build tree against
 the pinned commit, `share/` excluded): `git apply occ-valence.patch` on a
 fresh clone reproduces the tree, then steps 4–5.
@@ -270,7 +280,8 @@ precision AGENTS.md quotes them. The full suite passes unchanged.
 
 ### The v0.10.1 build (2026-12-17)
 
-`occjs.wasm` md5 `c9496d6307b74937ef4b7882a3a70e45`, `occjs.js`
+`occjs.wasm` md5 `50bc78323e87942ca7a5ac33a8a48a68` (with step 3d; the first
+build of the day, `c9496d63…`, lacked it), `occjs.js`
 `2e2f934c83f8cb5e44a505695dbf5943`, `occjs.data`
 `e180f66e9c23d321a92e557152f55f0d`.
 
@@ -281,7 +292,11 @@ unchanged. Through the app's pipeline on 85 molecules (the 32 examples, 41
 JSME sketches, linear chains, floppy chains) both optimisers converge on every
 one; 80 agree within 0.02 kcal/mol, and the other five settle an OH, NH₂ or
 CH₃ in another rotamer, each a minimum. 1,196 steps in 52 s against
-Berny's 935 in 49 s: its gate is tighter.
+Berny's 935 in 49 s: its gate is tighter. That set had the finished examples
+and no VSEPR shape built from a flat sketch, and so missed step 3d's fault.
+With it, 112 molecules, 39 of them such shapes: all converge, 107 agree (the
+other five are the rotamers above), in 49 s against Berny's 164. Berny had
+been slow on T-shapes too (IF₃ 28 s, now 0.1 s).
 
 The wasm is 1.5 MB larger (+310 KB gzip). Upstream now compiles everything
 with `-fexceptions`, so an error inside the library is caught instead of

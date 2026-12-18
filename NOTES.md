@@ -7278,3 +7278,19 @@ hydrogens included: a badly built boat gave cyclohexane a 110 kcal/mol
 shows a barrier only when the saddle has one imaginary mode and the path
 downhill from it reaches both ends, and asks the user to confirm which bonds
 change.
+
+## The new optimiser stood still on T-shaped centres (2026-12-17)
+
+Found by `tests/vsepr-start.test.ts` running out of its budget on a busy
+machine, the evening of the OCC upgrade: ClF₃ drawn and built took 8.5 s, and
+BrF₃ did not converge at all. From the first or second step the optimiser
+proposed the point it was already at, a hundred times, and the Cartesian
+fallback took over. The cause and the patch: `vendor/occ-wasm/README.md`, step
+3d. The comparison made before the merge had missed it, because its ClF₃ was
+the example, already at its minimum.
+
+Two safeguards in the worker, each tried on the unpatched engine:
+- An unconverged step that moves nothing hands over to the fallback at once.
+- The fallback's lowest point is refused when it lies more than 1 Eh below the
+  optimiser's. BrF₃'s was a spurious SCF solution 1.2 Eh down, and since
+  2026-12-15 an unfinished run shows the lowest point it reached.

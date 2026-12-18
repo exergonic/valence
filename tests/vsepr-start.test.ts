@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Atom, Molecule } from '../src/mol-parser';
 import { embed3D } from '../src/geometry/embed';
-import { localGeometry } from './helpers/local-geometry';
+import { localGeometry, onCpuClock } from './helpers/local-geometry';
 
 /** A centre and its ligands drawn as a flat star, as on the sketcher page. */
 function star(centre: string, ligands: string[], charge = 0): Molecule {
@@ -98,6 +98,17 @@ describe('GFN2 from the lone-pair-aware start', () => {
     expect(b).toBeLessThan(90);
     expect(c).toBeGreaterThan(160);
   }, 120_000);
+
+  // OCC 0.10.1's optimiser stood still on a T-shaped centre: its out-of-plane
+  // coordinate ran along the two opposite bonds (vendor/occ-wasm/README.md,
+  // step 3d). BrF₃ ended unconverged after 9 s. The energies are xtb 6.7.1's.
+  it.each([['Cl', -18.572757867], ['Br', -18.140554694]] as const)('optimises T-shaped %sF₃ without the fallback', async (centre, oracle) => {
+    const local = await onCpuClock(() => localGeometry(star(centre, ['F', 'F', 'F'])));
+    expect(local?.gfn2?.converged).toBe(true);
+    expect(Math.abs(local!.gfn2!.energyHartree - oracle)).toBeLessThan(1e-5);
+    expect(local!.gfn2!.lowestFrequency).toBeGreaterThan(0);
+    expect(local!.gfn2!.iterations).toBeLessThan(30);
+  }, 60_000);
 
   it('reaches square-planar ICl₄⁻', async () => {
     const local = await localGeometry(star('I', ['Cl', 'Cl', 'Cl', 'Cl'], -1));

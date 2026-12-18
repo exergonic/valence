@@ -474,6 +474,56 @@ index 01029686a..a1e77768c 100644
  
      // Global utility functions
      // Note: LogLevel enum and logging functions are now registered in core_bindings.cpp
+diff --git a/src/opt/coordinates.cpp b/src/opt/coordinates.cpp
+index 42a07cf09..91c9fa602 100644
+--- a/src/opt/coordinates.cpp
++++ b/src/opt/coordinates.cpp
+@@ -1,6 +1,7 @@
+ #include <Eigen/Eigenvalues>
+ #include <Eigen/Geometry>
+ #include <algorithm>
++#include <array>
+ #include <cmath>
+ #include <numbers>
+ #include <numeric>
+@@ -293,7 +294,25 @@ TRICCoordinates::TRICCoordinates(const IVec &atomic_numbers, const Mat3N &x)
+     const auto &nb = neighbours[b];
+     if (nb.size() != 3)
+       continue;
+-    const int a = nb[0], c = nb[1], d = nb[2];
++    // As listed, the two opposite ligands of a T-shaped centre (ClF3) can be a
++    // and c: b is then almost on the line a-c, the bend at a almost zero, and
++    // the dihedral undefined. Such a centre takes the order of its neighbours
++    // whose bends b-a-c and a-c-d are the furthest from a line.
++    constexpr double well_defined = 0.26; // sin 15 degrees
++    auto open = [&](const std::array<int, 3> &o) {
++      return std::min(std::sin(bend(x, b, o[0], o[1])),
++                      std::sin(bend(x, o[0], o[1], o[2])));
++    };
++    std::array<int, 3> best{nb[0], nb[1], nb[2]};
++    if (open(best) < well_defined) {
++      std::array<int, 3> order = best;
++      std::sort(order.begin(), order.end());
++      do {
++        if (open(order) > open(best))
++          best = order;
++      } while (std::next_permutation(order.begin(), order.end()));
++    }
++    const auto [a, c, d] = best;
+     if (bend(x, b, a, c) < linear_angle && bend(x, a, c, d) < linear_angle)
+       m_primitives.push_back({Primitive::Kind::Dihedral, {b, a, c, d}});
+   }
+@@ -431,7 +450,9 @@ bool TRICCoordinates::degenerate(const Mat3N &x) const {
+       break;
+     case Primitive::Kind::Dihedral:
+       if (bend(x, a[0], a[1], a[2]) > rebuild_angle ||
+-          bend(x, a[1], a[2], a[3]) > rebuild_angle)
++          bend(x, a[1], a[2], a[3]) > rebuild_angle ||
++          bend(x, a[0], a[1], a[2]) < pi - rebuild_angle ||
++          bend(x, a[1], a[2], a[3]) < pi - rebuild_angle)
+         return true;
+       break;
+     case Primitive::Kind::Rotation:
 diff --git a/src/xtb/xtb_calculator.cpp b/src/xtb/xtb_calculator.cpp
 index a2491381f..3d4e0bfa5 100644
 --- a/src/xtb/xtb_calculator.cpp

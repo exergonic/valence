@@ -112,6 +112,9 @@ const TIME_BUDGET_MS = 30_000;
 /** The optimiser's steps before it hands over to the ladder — it converges the
  *  app's molecules in 5–50, so a run past this is not going to. */
 const OPTIMISER_MAX_STEPS = 100;
+/** An unconverged step in which no coordinate moves this far is no step: the
+ *  optimiser's own least trust radius is 1e-4 Å. */
+const STALLED_STEP_ANGSTROM = 1e-6;
 /** Above this atom count the Hessian verdict is skipped: the cost is 6N
  *  gradient evaluations (measured on the vendored engine, 2026-10-02: 45 ms at
  *  N=3, 182 ms at N=8, 653 ms at N=13, 3.1 s at N=21), and the verdict is a
@@ -596,9 +599,15 @@ export async function optimizeWithGfn2(
         }
         const nextGeometry = optimiser.getNextGeometry();
         const next = nextGeometry.positions(); // Angstrom
+        const from = positions;
         positions = Array.from({ length: 3 * count }, (_, k) => next.get(k % 3, Math.floor(k / 3)));
         next.delete?.();
         nextGeometry.delete?.();
+        // Unconverged and asking for the same point again: its coordinates have
+        // failed, and every further step would be this one (ClF₃, 2026-12-17).
+        if (positions.every((x, k) => Math.abs(x - from[k]) < STALLED_STEP_ANGSTROM)) {
+          throw new Error('GFN2: the optimiser stopped moving');
+        }
       }
     } catch {
       // stopped short: the points before this one stand
@@ -640,7 +649,10 @@ export async function optimizeWithGfn2(
     if (!relaxed) return fallback;
     const stopped: Relaxed = { ...relaxed, converged: false };
     if (!fallback) return stopped;
-    if (fallback.converged || fallback.energy <= stopped.energy) {
+    // An unfinished fallback far below the optimiser's points is not a lower
+    // structure but a spurious SCF solution: BrF₃ "reached" one 1.2 Eh down.
+    const spurious = fallback.energy < stopped.energy - SPURIOUS_DROP_LIMIT_HARTREE;
+    if (fallback.converged || (fallback.energy <= stopped.energy && !spurious)) {
       release(stopped.calc);
       return fallback;
     }
