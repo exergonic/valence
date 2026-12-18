@@ -588,7 +588,9 @@ async function orbitalListStaysPut(b: Browser) {
     const rows = [...document.querySelectorAll('button.orb-item')];
     const list = rows[0].closest("#mo-list");
     const box = list.getBoundingClientRect();
-    const row = rows.find((r) => { const b = r.getBoundingClientRect(); return b.top > box.top + 2 && b.bottom < box.top + 80; });
+    // below the section's heading, which stays at the top of the list
+    const top = list.querySelector('.orb-group').getBoundingClientRect().bottom;
+    const row = rows.find((r) => { const b = r.getBoundingClientRect(); return b.top > top + 2 && b.bottom < top + 80; });
     const b = row.getBoundingClientRect();
     return { scroll: list.scrollTop, x: b.x + b.width / 2, y: b.y + b.height / 2, label: row.textContent.trim() };`);
   await b.moveTo(before.x, before.y);
