@@ -125,7 +125,7 @@ did for PCl₅ squeezed to 1.6–1.8 Å and exactly symmetric, whose Cl···Cl 
 count as bonds. Where either of the dihedral's two bends is within 15°
 of a line, the patch takes the order of the neighbours that keeps them
 furthest from one; every other centre keeps the coordinate it had. It also rebuilds the coordinates when a dihedral's bend comes within
-5° of 0°, as upstream does near 180°. A report is drafted, not posted.
+5° of 0°, as upstream does near 180°. Reported as peterspackman/occ#72; drop the patch when a release has the fix.
 
 The complete set of source modifications — steps 2–3d — is
 `occ-valence.patch` in this directory (`git diff` of the build tree against
