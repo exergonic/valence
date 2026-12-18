@@ -222,8 +222,9 @@ function pairReadout(shown: LocalizedList, i: number, j: number): string {
 /** A section header of either list. It names the unit once, above the energy
  *  column, so the rows can carry bare numbers — a unit on every row left no
  *  room for the coupling. */
-function sectionHeader(label: string): string {
-  return `<div class="orb-group"><span>${label}</span><span class="orb-unit">${ENERGY_UNIT}</span></div>`;
+function sectionHeader(label: string, detail = ''): string {
+  return `<div class="orb-group"><span><b>${label}</b>${detail ? ` ${detail}` : ''}</span>`
+    + `<span class="orb-unit">${ENERGY_UNIT}</span></div>`;
 }
 
 /**
@@ -678,10 +679,9 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
         section = tag;
         const spin = shown.spin ? ` (${shown.spin === 'alpha' ? 'α' : 'β'})` : '';
         const lewis = shown.method === 'lewis';
-        const header = tag === 'occupied'
-          ? `${lewis ? 'Lewis — filled' : `Occupied${spin}`} · ${occupiedCount}`
-          : `${lewis ? 'Non-Lewis — empty' : `Empty${spin} — valence-virtual`} · ${orbitals.length - occupiedCount}`;
-        html += sectionHeader(header);
+        html += tag === 'occupied'
+          ? sectionHeader(`Filled${spin}`, `${lewis ? '(Lewis) ' : ''}· ${occupiedCount}`)
+          : sectionHeader(`Empty${spin}`, `${lewis ? '(non-Lewis)' : 'valence-virtual'} · ${orbitals.length - occupiedCount}`);
       }
       const rows = [...run].reverse().map(row).join('');
       if (run.length === 1) return html + rows;
@@ -771,7 +771,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     };
     e2Panel.innerHTML = `<details class="e2-table"${e2Open ? ' open' : ''}>`
       + `<summary title="Every donation from a filled orbital into an empty one, strongest first; an entry draws the pair">`
-      + `<span>Donations, E(2) · ${rows.length}</span><span class="orb-unit">${ENERGY_UNIT}</span></summary>`
+      + `<span><b>Donations, E(2)</b> · ${rows.length}</span><span class="orb-unit">${ENERGY_UNIT}</span></summary>`
       + `<div class="e2-tools">${focus}<button class="e2-copy" title="Copy these rows, with the gap E(j) − E(i), `
       + `the coupling F(i,j) and the donor's occupancy, as tab-separated text for a spreadsheet">Copy</button></div>`
       + `<div class="e2-head">${heading('donor', 'Donor')}${heading('acceptor', 'Acceptor')}${heading('e2', 'E(2)')}</div>`
@@ -964,7 +964,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     const emptyCount = occupations ? levels.filter((l) => !l.occupied).length : 0;
     let section: boolean | null = null;
     // without a known filling there are no sections, but the unit still needs a header
-    if (!occupations) rows.push(sectionHeader(`${levels.length} levels`));
+    if (!occupations) rows.push(sectionHeader('Levels', `· ${levels.length}`));
     for (const group of [...groups].reverse()) {
       // The occupied/empty split, as the localized list has it. Only when the
       // filling is known: an open shell (or a partly-filled degenerate set)
@@ -973,7 +973,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
         const occupied = group[0].occupied;
         if (occupied !== section) {
           section = occupied;
-          rows.push(sectionHeader(occupied ? `Occupied · ${levels.length - emptyCount}` : `Empty · ${emptyCount}`));
+          rows.push(occupied ? sectionHeader('Filled', `· ${levels.length - emptyCount}`) : sectionHeader('Empty', `· ${emptyCount}`));
         }
       }
       // the frontier can sit inside a degenerate set, so the tag belongs to the

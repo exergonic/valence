@@ -14,6 +14,7 @@
   --bg: #0b0c0e;              /* the app ground */
   --surface: #111317;         /* the sketcher column */
   --surface-2: #15181d;       /* inputs, buttons, dialogs */
+  --heading-band: #20252d;    /* the bar a list's heading sits on: opaque, rows scroll under it */
   --surface-sunken: #0d0f12;  /* wells: the sketcher's drawing area */
   --panel: rgba(17, 19, 23, 0.92);        /* floating panels over the scene */
   --panel-solid: rgba(17, 19, 23, 0.98);  /* their pinned headers */
@@ -71,6 +72,7 @@
   --bg: #08101b;
   --surface: #0b1522;
   --surface-2: #0e1826;
+  --heading-band: #16273f;    /* the bar a list's heading sits on: opaque, rows scroll under it */
   --surface-sunken: #08101b;
   --panel: rgba(14, 24, 38, 0.92);
   --panel-solid: rgba(14, 24, 38, 0.98);
@@ -122,6 +124,7 @@
   --bg: #f3f4f6;
   --surface: #fafafb;
   --surface-2: #ffffff;
+  --heading-band: #e7ebf0;
   --surface-sunken: #ffffff;
   --panel: rgba(255, 255, 255, 0.94);
   --panel-solid: rgba(255, 255, 255, 0.98);
@@ -2538,56 +2541,63 @@ body .mosaic-WindowPanel button:first-of-type:hover { background: var(--accent-h
   flex-direction: column;
   gap: 2px;
   overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
 }
 
-/* Section headers: what is filled vs empty. The unit sits at the right, over
-   the energy column, so the rows print bare numbers; the padding is the row's
-   (border + 8px), so the unit's right edge is the numbers' right edge. */
+/* Section headings: what is filled vs empty, on a bar that stays at the top of
+   the list while its rows scroll under it, brighter than they are. The unit
+   sits at the right, over the energy column, so the rows print bare numbers;
+   the padding is the row's (border + 8px), so the unit's right edge is the
+   numbers' right edge. */
 .orb-group {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  margin: 6px 0 2px;
-  padding-right: 9px;
-  color: var(--text-faint);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  position: sticky;
+  top: 0;
+  z-index: 1; /* over the degenerate sets' rails, which are positioned too */
+  margin: 8px 0 2px -12px; /* across the rail's gutter */
+  padding: 5px 9px 5px 10px;
+  background: var(--heading-band);
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
-.orb-unit { text-transform: none; letter-spacing: 0; }
+.orb-group b,
+.e2-table summary b { font-weight: 600; font-size: 12px; color: var(--text); }
+.orb-unit { color: var(--text-muted); }
 
 #mo-list .orb-group:first-child { margin-top: 0; }
 
 /* The E(2) table above the Lewis-structure list: every donation in the
-   molecule, strongest first, a short scrolling list of its own. Its header
-   reads like the list's section headers; an entry draws its pair. */
-#mo-e2 { margin-bottom: 6px; }
+   molecule, strongest first, a short scrolling list of its own, boxed with its
+   tools and column heads. Its header reads like the list's section headings;
+   an entry draws its pair. */
+#mo-e2 { margin-bottom: 10px; }
 #mo-e2.hidden { display: none; }
 
-/* closed at first sight, so the summary is drawn as the button it is */
+.e2-table {
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  overflow: hidden;
+}
+/* closed at first sight, the box is its heading, and the button that opens it */
 .e2-table summary {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text-2);
+  padding: 5px 9px 5px 10px;
+  background: var(--heading-band);
+  color: var(--text-muted);
   font-size: 11px;
   cursor: pointer;
   list-style: none;
-  transition: all 0.12s;
 }
 
-.e2-table summary:hover {
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-
-.e2-table[open] summary { margin-bottom: 4px; }
+.e2-table:hover:not([open]) { border-color: var(--accent-soft-border); }
 
 .e2-table summary::-webkit-details-marker { display: none; }
 .e2-table summary > span:first-child::before { content: '▸ '; color: var(--accent); }
@@ -2645,21 +2655,22 @@ body .mosaic-WindowPanel button:first-of-type:hover { background: var(--accent-h
 .e2-entry.faint { color: var(--text-faint); }
 .e2-entry.faint .e2-value { color: var(--text-faint); font-weight: 400; }
 
-/* the sortable column heads, over the rows' own columns */
-.e2-head { padding: 0 9px; }
+/* the sortable column heads, over the rows' own columns, ruled off from them */
+.e2-head { padding: 0 9px 2px; border-bottom: 1px solid var(--border-strong); }
 .e2-sort {
   padding: 2px 0;
   border: none;
   background: none;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
 .e2-sort:last-child { text-align: right; }
 .e2-sort:hover,
-.e2-sort.on { color: var(--text-2); }
+.e2-sort.on { color: var(--text); }
 
 /* the atoms the table is narrowed to (or how to narrow it), and Copy */
 .e2-tools {
@@ -2667,9 +2678,9 @@ body .mosaic-WindowPanel button:first-of-type:hover { background: var(--accent-h
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 2px;
+  padding: 6px 9px 4px 10px;
 }
-.e2-hint { color: var(--text-faint); font-size: 10.5px; line-height: 1.35; }
+.e2-hint { color: var(--text-muted); font-size: 10.5px; line-height: 1.35; }
 .e2-focus,
 .e2-copy {
   flex: 0 0 auto;

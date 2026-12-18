@@ -67,7 +67,7 @@ const PRESETS: Record<ModelView, Preset> = {
   localized: {
     atoms: true, vseprOrbitals: false, labels: 'atom-id', esp: false, dipole: false, orbitals: 'localized',
     title: 'Localized orbitals',
-    blurb: 'The calculated orbitals rearranged into bonds and lone pairs (Pipek–Mezey).',
+    blurb: 'The calculated orbitals rearranged into bonds and lone pairs.',
   },
   delocalized: {
     atoms: true, vseprOrbitals: false, labels: 'atom-id', esp: false, dipole: false, orbitals: 'delocalized',
