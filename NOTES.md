@@ -7294,3 +7294,9 @@ Two safeguards in the worker, each tried on the unpatched engine:
 - The fallback's lowest point is refused when it lies more than 1 Eh below the
   optimiser's. BrF₃'s was a spurious SCF solution 1.2 Eh down, and since
   2026-12-15 an unfinished run shows the lowest point it reached.
+
+Narrowed down for the report to OCC: the stall needs the two opposite F listed
+first *and* their angle to pass through 180° on the way to the minimum. A tidy
+T leaning the right way never showed it, which is why the first explanation,
+the order alone, did not reproduce. The throw on a squeezed symmetric PCl₅ is
+the same fault, and the patch cures both.

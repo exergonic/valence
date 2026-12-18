@@ -74,10 +74,9 @@ describe('GFN2-xTB', () => {
   }, 180_000);
 
   it('optimises PCl5 to a trigonal bipyramid, axial bonds the longer pair', async () => {
-    // with the kick the app gives every start (embed.ts): OCC 0.10.1's optimiser
-    // refuses this one, squeezed to 1.6 Å, while it is exactly symmetric
-    const { breakSymmetry } = await import('../src/geometry/embed');
-    const result = await refine(breakSymmetry(pcl5));
+    // squeezed to 1.6 Å and exactly symmetric: OCC 0.10.1's optimiser threw on
+    // it until the patch of vendor/occ-wasm/README.md, step 3d
+    const result = await refine(pcl5);
     expect(result).not.toBeNull();
     expect(result!.converged).toBe(true);
     const atoms = result!.molecule.atoms;

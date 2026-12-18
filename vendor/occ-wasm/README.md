@@ -118,11 +118,14 @@ knows, for the app's bond orders, spin, dipole and orbital pictures:
 centre b with three neighbours, `src/opt/coordinates.cpp` adds the dihedral
 b–a–c–d, with a, c, d the neighbours as listed. In ClF₃ the two opposite
 ligands can be a and c: b is then almost on the line a–c, the dihedral is
-undefined, no step back-transforms, and the optimiser returns the point it is
-at, step after step. Where either of the dihedral's two bends is within 15°
+undefined, and as a–b–c passes through 180° no step back-transforms: the
+optimiser returns the point it is at, step after step. Exactly on the line the
+constructor throws "Symmetric eigendecomposition failed to converge", as it
+did for PCl₅ squeezed to 1.6–1.8 Å and exactly symmetric, whose Cl···Cl then
+count as bonds. Where either of the dihedral's two bends is within 15°
 of a line, the patch takes the order of the neighbours that keeps them
 furthest from one; every other centre keeps the coordinate it had. It also rebuilds the coordinates when a dihedral's bend comes within
-5° of 0°, as upstream does near 180°. Not reported upstream yet.
+5° of 0°, as upstream does near 180°. A report is drafted, not posted.
 
 The complete set of source modifications — steps 2–3d — is
 `occ-valence.patch` in this directory (`git diff` of the build tree against
@@ -301,10 +304,6 @@ been slow on T-shapes too (IF₃ 28 s, now 0.1 s).
 The wasm is 1.5 MB larger (+310 KB gzip). Upstream now compiles everything
 with `-fexceptions`, so an error inside the library is caught instead of
 aborting the module; that is the likely cause, not measured.
-
-Known: the `GeometryOptimizer` constructor throws "Symmetric eigendecomposition
-failed to converge" on PCl₅ squeezed to 1.6–1.8 Å and exactly symmetric; a
-displacement of 1e-6 Å cures it. The app kicks every start (embed.ts).
 
 ## API notes for callers
 

@@ -577,7 +577,7 @@ export async function optimizeWithGfn2(
     let converged = false;
     let lowest: { positions: number[]; energy: number } | null = null;
     try {
-      // it can refuse a start: PCl₅ squeezed and exactly symmetric, the once
+      // it can refuse a start, by throwing: then the ladder has it
       optimiser = new M.GeometryOptimizer(shape);
       for (; steps < OPTIMISER_MAX_STEPS && performance.now() < deadline; steps++) {
         const result = energyAt(calc, positions);
