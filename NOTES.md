@@ -7300,3 +7300,16 @@ first *and* their angle to pass through 180° on the way to the minimum. A tidy
 T leaning the right way never showed it, which is why the first explanation,
 the order alone, did not reproduce. The throw on a squeezed symmetric PCl₅ is
 the same fault, and the patch cures both.
+
+## Upstream's T-shape fix replaces ours (2026-12-25)
+
+peterspackman/occ#73, merged today, fixes the report (#72) and two relatives
+of the fault: linear bridges whose ends count as bonded (Li₂O), and bent
+molecules that go straight (HCN). It is not in a release yet, so the engine
+stays at v0.10.1 with that one file taken from upstream `main`; the figures
+are in `vendor/occ-wasm/README.md`. The worker's two safeguards stay.
+
+The pull request names a failure it leaves: K₂O started 3° from linear can
+collapse to a nonsense energy, a false SCC solution seeded by the previous
+step's charges. K₂O started 0, 3, 13 and 40° from linear reaches its minimum
+in Valence, so it was not reproduced here.

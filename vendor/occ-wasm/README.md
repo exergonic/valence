@@ -114,18 +114,18 @@ knows, for the app's bond orders, spin, dipole and orbital pictures:
 - `src/CMakeLists.txt` exports `getExceptionMessage`, so an engine error can
   be read and not only caught.
 
-**3d. An out-of-plane coordinate that holds at a T-shape (2026-12-17).** At a
-centre b with three neighbours, `src/opt/coordinates.cpp` adds the dihedral
-b–a–c–d, with a, c, d the neighbours as listed. In ClF₃ the two opposite
-ligands can be a and c: b is then almost on the line a–c, the dihedral is
-undefined, and as a–b–c passes through 180° no step back-transforms: the
-optimiser returns the point it is at, step after step. Exactly on the line the
-constructor throws "Symmetric eigendecomposition failed to converge", as it
-did for PCl₅ squeezed to 1.6–1.8 Å and exactly symmetric, whose Cl···Cl then
-count as bonds. Where either of the dihedral's two bends is within 15°
-of a line, the patch takes the order of the neighbours that keeps them
-furthest from one; every other centre keeps the coordinate it had. It also rebuilds the coordinates when a dihedral's bend comes within
-5° of 0°, as upstream does near 180°. Reported as peterspackman/occ#72; drop the patch when a release has the fix.
+**3d. Upstream's fix for T-shaped centres, ahead of its release (2026-12-25).**
+`src/opt/coordinates.cpp` is upstream `main`'s, commit `55e824dc2`
+(peterspackman/occ#73, fixing Valence's report #72); nothing else in
+`src/opt` changed since v0.10.1. At a centre b with three neighbours the
+optimiser adds the dihedral b–a–c–d; in ClF₃ the two opposite ligands could be
+a and c, b then lay almost on the line a–c, and the optimiser stood still, or
+its constructor threw "Symmetric eigendecomposition failed to converge". The
+fix takes the neighbours in the order that keeps the bends furthest from a
+line, leaves out angles folded shut (O–Li–Li in linear Li₂O), and rebuilds the
+coordinates when a bend nears 0° or a bent fragment (HCN) goes straight.
+From 2026-12-17 to 2026-12-25 Valence carried its own patch for the first of
+these. Drop this step at the first release after v0.10.1 that has the fix.
 
 The complete set of source modifications — steps 2–3d — is
 `occ-valence.patch` in this directory (`git diff` of the build tree against
@@ -283,8 +283,9 @@ precision AGENTS.md quotes them. The full suite passes unchanged.
 
 ### The v0.10.1 build (2026-12-17)
 
-`occjs.wasm` md5 `50bc78323e87942ca7a5ac33a8a48a68` (with step 3d; the first
-build of the day, `c9496d63…`, lacked it), `occjs.js`
+`occjs.wasm` md5 `4e166aca8d3619171a8b70c32bca9e8c` (2026-12-25, with
+upstream's step 3d; `50bc7832…` had Valence's own, and the first build,
+`c9496d63…`, neither), `occjs.js`
 `2e2f934c83f8cb5e44a505695dbf5943`, `occjs.data`
 `e180f66e9c23d321a92e557152f55f0d`.
 
@@ -300,6 +301,12 @@ and no VSEPR shape built from a flat sketch, and so missed step 3d's fault.
 With it, 112 molecules, 39 of them such shapes: all converge, 107 agree (the
 other five are the rotamers above), in 49 s against Berny's 164. Berny had
 been slow on T-shapes too (IF₃ 28 s, now 0.1 s).
+
+Upstream's step 3d against Valence's own, on 141 molecules (those shapes, the
+examples, the sketches, linear oxides and halides, and Li₂O, Na₂O, K₂O, Cs₂O
+and HCN started 0, 3, 13 and 40° from a line): both converge on every one, to
+the same energies within 0.02 kcal/mol; 1,597 steps in 56 s against 1,624 in
+69 s.
 
 The wasm is 1.5 MB larger (+310 KB gzip). Upstream now compiles everything
 with `-fexceptions`, so an error inside the library is caught instead of
