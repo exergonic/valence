@@ -1,7 +1,7 @@
 /**
  * One long-lived Web Worker per method, and the requests sent to it — the
- * plumbing the GFN2-xTB and Hartree–Fock workers share (gfn2-refine.ts,
- * hf-single-point.ts).
+ * plumbing the GFN2-xTB, Hartree–Fock and ωB97X-D workers share (gfn2-refine.ts,
+ * def2-single-point.ts).
  *
  * Reentrant: one id per request, so concurrent callers each resolve only
  * their own answer. An engine is synchronous inside its worker, so a run is

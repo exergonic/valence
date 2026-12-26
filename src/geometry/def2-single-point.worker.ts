@@ -1,20 +1,22 @@
 /**
- * Hartree–Fock/def2-SVP at a structure exactly as displayed — one single
- * point, run when the user asks for it, never a geometry engine. From its
- * density: the ESP surface as the textbook draws it, the CHELPG and CM5
- * charges, the dipole, and the orbitals the Localized view lists, in their
- * natural atomic orbitals (natural-atomic-orbitals.ts), and draws.
+ * Hartree–Fock or ωB97X-D, both in the def2-SVP basis, at a structure exactly
+ * as displayed — one single point, run when the user asks for it, never a
+ * geometry engine. From its density: the ESP surface as the textbook draws it,
+ * the CHELPG and CM5 charges, the dipole, and the orbitals the Localized view
+ * lists, in their natural atomic orbitals (natural-atomic-orbitals.ts), and
+ * draws. The two methods differ in the SCF alone; everything after it is one
+ * code, so their numbers differ by their theory.
  *
- * Why HF, and why def2-SVP (NOTES.md, 2026-11-10 and 11-11): GFN2-xTB's
- * density gets some ESPs qualitatively wrong — Br₂'s quadrupole is reversed,
- * so its σ-holes are missing — and its dipoles fall out of experiment's order.
- * HF/def2-SVP overshoots dipoles by a similar margin each time (Hartree–Fock's
- * familiar over-polarisation), keeps experiment's order, and has the σ-holes;
- * a hybrid functional at the same basis bought little for an ESP at three
- * times the download.
+ * Why these two (NOTES.md, 2026-11-10, 11-11 and 12-25): GFN2-xTB's density
+ * gets some ESPs qualitatively wrong — Br₂'s quadrupole is reversed, so its
+ * σ-holes are missing — and its dipoles fall out of experiment's order.
+ * Hartree–Fock has the σ-holes and the order, and overshoots dipoles by a
+ * similar margin each time (its familiar over-polarisation). ωB97X-D adds
+ * electron correlation, which takes most of that overshoot away, at two to
+ * three times the time.
  *
- * The engine is GFN2's own (load-occ.ts), in a second worker started the first
- * time it is asked for. Iodine and beyond carry the def2 effective core
+ * The engine is GFN2's own (load-occ.ts), in a worker started the first time
+ * its method is asked for. Iodine and beyond carry the def2 effective core
  * potential, which OCC handles (the potential's nuclei and the dipole count
  * each such atom at Z less its core electrons).
  */
@@ -33,14 +35,17 @@ const DEBYE_PER_E_BOHR = 2.541746473;
 const EV_PER_HARTREE = 27.211386245988;
 
 /** The basis, by its name in OCC's data. */
-export const HF_BASIS = 'def2-svp';
+const BASIS = 'def2-svp';
+
+/** The methods that share this basis and everything after the SCF. */
+export type Def2Method = 'hf' | 'wb97xd';
 
 /** Points per call into the engine: its basis values for a block are points ×
  *  basis functions doubles, so a whole 400 000-point grid at once would ask
  *  for hundreds of megabytes. */
 const POINTS_PER_BLOCK = 8192;
 
-export interface HfEspSurface {
+export interface Def2EspSurface {
   positions: Float32Array;
   normals: Float32Array;
   /** The exact potential at each vertex, e/Å. */
@@ -48,24 +53,26 @@ export interface HfEspSurface {
   vertexCount: number;
 }
 
-export interface HfSinglePoint {
-  /** The total energy, Eh. */
+export interface Def2SinglePoint {
+  method: Def2Method;
+  /** The total energy, Eh — ωB97X-D's without its dispersion term, a sum over
+   *  pairs of atoms that OCC does not have and no orbital or charge feels. */
   energy: number;
-  /** Closed shell (RHF) or not (UHF). */
+  /** Closed shell (RHF, RKS) or not (UHF, UKS). */
   restricted: boolean;
   multiplicity: number;
   basisFunctions: number;
   /** The density's dipole about the coordinate origin, Debye, in the
    *  molecule's axes (GFN2's convention: p + Q·r for an ion). */
   dipole: [number, number, number];
-  /** Fitted to HF's potential, as GFN2's set is to GFN2's (e). */
+  /** Fitted to the density's potential, as GFN2's set is to GFN2's (e). */
   chelpg: number[];
-  /** Hirshfeld charges on HF's density, with HF free atoms (e); null when a
+  /** Hirshfeld charges, with free atoms by the same method (e); null when a
    *  free atom's SCF gives nothing. */
   hirshfeld: number[] | null;
   /** Hirshfeld plus the CM5 correction (e). */
   cm5: number[] | null;
-  surface: HfEspSurface | null;
+  surface: Def2EspSurface | null;
   /** The orbitals, for the Localized view; null for an open shell or a
    *  transition metal, whose orbitals it takes from GFN2 (render/rebuild.ts). */
   orbitals: NaturalSpace | null;
@@ -80,7 +87,7 @@ function basisFor(M: any, molecule: Molecule) {
   const positions = M.Mat3N.create(molecule.atoms.length);
   molecule.atoms.forEach((a, i) => { positions.set(0, i, a.x); positions.set(1, i, a.y); positions.set(2, i, a.z); });
   const occMolecule = new M.Molecule(M.IVec.fromArray(molecule.atoms.map((a) => atomicNumber(a.element))), positions);
-  const basis = M.AOBasis.load(occMolecule.atoms(), HF_BASIS);
+  const basis = M.AOBasis.load(occMolecule.atoms(), BASIS);
   // def2's d and f shells are spherical (five d, seven f); OCC loads them
   // Cartesian unless told, which is another basis — six d per shell, energies
   // millihartrees from every other program's def2-SVP
@@ -90,13 +97,14 @@ function basisFor(M: any, molecule: Molecule) {
 
 /** The SCF itself: restricted for a singlet, unrestricted otherwise. `wfn` is
  *  null when it gives no energy. */
-function runScf(M: any, molecule: Molecule, netCharge: number, multiplicity: number) {
+function runScf(M: any, method: Def2Method, molecule: Molecule, netCharge: number, multiplicity: number) {
   const basis = basisFor(M, molecule);
-  const hf = new M.HartreeFock(basis);
-  const scf = new M.HartreeFockSCF(hf, multiplicity === 1 ? M.SpinorbitalKind.Restricted : M.SpinorbitalKind.Unrestricted);
+  const theory = method === 'hf' ? new M.HartreeFock(basis) : new M.DFT('wb97x-d', basis);
+  const kind = multiplicity === 1 ? M.SpinorbitalKind.Restricted : M.SpinorbitalKind.Unrestricted;
+  const scf = method === 'hf' ? new M.HartreeFockSCF(theory, kind) : new M.KohnShamSCF(theory, kind);
   scf.setChargeMultiplicity(netCharge, multiplicity);
   const energy: number = scf.run();
-  return { basis, hf, energy, wfn: Number.isFinite(energy) ? scf.wavefunction() : null };
+  return { basis, theory, energy, wfn: Number.isFinite(energy) ? scf.wavefunction() : null };
 }
 
 /** Which atom, l and direction each basis function is; a shell's directions
@@ -115,9 +123,9 @@ function shellFunctions(basis: any): ShellFunction[] {
 }
 
 /** A closed shell's orbitals in plain arrays. */
-function closedShellOrbitals(basis: any, hf: any, wfn: any): GaussianSpace {
+function closedShellOrbitals(basis: any, theory: any, wfn: any): GaussianSpace {
   const n = basis.nbf();
-  const S = hf.overlapMatrix();
+  const S = theory.overlapMatrix();
   const C = wfn.coefficients();
   const energies = wfn.orbitalEnergies();
   const orbitals = wfn.molecularOrbitals;
@@ -133,15 +141,18 @@ function closedShellOrbitals(basis: any, hf: any, wfn: any): GaussianSpace {
 }
 
 /** The whole run, SCF and surface, in Coulomb-and-exchange builds of the
- *  probe below: 10–16 for every main-group molecule above 100 basis functions
- *  measured, in Node and in the browser (NOTES.md, 2026-11-11), so 14. */
-const RUN_PER_PROBE = 14;
+ *  probe below. Hartree–Fock: 10–16 for every main-group molecule above 100
+ *  basis functions measured, in Node and in the browser (NOTES.md, 2026-11-11),
+ *  so 14. ωB97X-D builds a second, long-range exchange and integrates its
+ *  functional on a grid: 18 for benzene, so 20 (NOTES.md, 2026-12-26). */
+const RUN_PER_PROBE: Record<Def2Method, number> = { hf: 14, wb97xd: 20 };
 /** A transition-metal complex's SCF takes several times the iterations of a
  *  main-group molecule's: NiCl₄²⁻ (UHF) ran 114 s against 35 s estimated
  *  without this. One measurement, so a provisional factor. */
 const D_BLOCK_SCF_FACTOR = 3;
-/** What a small molecule costs whatever its builds: the grid and the surface. */
-const RUN_OVERHEAD_SECONDS = 0.5;
+/** What a small molecule costs whatever its builds: the grids, the surface,
+ *  and the free atoms its Hirshfeld charges need. */
+const RUN_OVERHEAD_SECONDS: Record<Def2Method, number> = { hf: 0.5, wb97xd: 1.5 };
 
 /**
  * How long the single point of this structure will take on this machine, in
@@ -150,7 +161,7 @@ const RUN_OVERHEAD_SECONDS = 0.5;
  * (with its overlap matrix standing in for a density) and scaled; an open
  * shell builds both spins'. Null when the engine cannot set the molecule up.
  */
-export async function hfSeconds(molecule: Molecule, locateFile?: (path: string) => string): Promise<number | null> {
+export async function def2Seconds(method: Def2Method, molecule: Molecule, locateFile?: (path: string) => string): Promise<number | null> {
   const M = await loadOcc(locateFile);
   try {
     const hf = new M.HartreeFock(basisFor(M, molecule));
@@ -162,7 +173,7 @@ export async function hfSeconds(molecule: Molecule, locateFile?: (path: string) 
     const build = (performance.now() - started) / 1000;
     const spins = (molecule.multiplicity ?? lowestMultiplicity(molecule.atoms)) === 1 ? 1 : 2;
     const metal = molecule.atoms.some((a) => isDBlock(a.element)) ? D_BLOCK_SCF_FACTOR : 1;
-    return RUN_PER_PROBE * spins * metal * build + RUN_OVERHEAD_SECONDS;
+    return RUN_PER_PROBE[method] * spins * metal * build + RUN_OVERHEAD_SECONDS[method];
   } catch {
     return null;
   }
@@ -266,32 +277,33 @@ function chelpgCharges(molecule: Molecule, netCharge: number, potentialAtBohr: (
   return fitChargesToPotential(atoms, points, potentials, netCharge);
 }
 
-/** The free atoms, by element: computed once per worker. */
+/** The free atoms, by method and element: computed once per worker. */
 const freeAtoms = new Map<string, RadialDensity | null>();
 
 /** A neutral atom in its ground state at the same level of theory, spherically
  *  averaged — Hirshfeld's reference atom. An atom with an effective core
  *  potential lacks its core here as it does in the molecule. */
-function freeAtomDensity(M: any, element: string): RadialDensity | null {
-  if (!freeAtoms.has(element)) {
+function freeAtomDensity(M: any, method: Def2Method, element: string): RadialDensity | null {
+  const key = `${method}:${element}`;
+  if (!freeAtoms.has(key)) {
     let density: RadialDensity | null = null;
     try {
-      const { wfn } = runScf(M, { atoms: [{ element, x: 0, y: 0, z: 0 }], bonds: [] }, 0, groundStateMultiplicity(element));
+      const { wfn } = runScf(M, method, { atoms: [{ element, x: 0, y: 0, z: 0 }], bonds: [] }, 0, groundStateMultiplicity(element));
       density = wfn && sphericalDensity((points) => densityAt(M, wfn, Array.from(points)));
     } catch {
       density = null; // the engine could not converge the atom on its own
     }
-    freeAtoms.set(element, density);
+    freeAtoms.set(key, density);
   }
-  return freeAtoms.get(element)!;
+  return freeAtoms.get(key)!;
 }
 
 /** Hirshfeld charges of the density, or null without a free atom to share by.
  *  A lanthanide's 4f shell takes its free atom half a minute or more to
  *  converge, so a molecule holding one goes without. */
-function hirshfeldOf(M: any, atoms: Molecule['atoms'], netCharge: number, wfn: any): number[] | null {
+function hirshfeldOf(M: any, method: Def2Method, atoms: Molecule['atoms'], netCharge: number, wfn: any): number[] | null {
   if (!cm5Covers(atoms) || atoms.some((a) => isLanthanide(a.element))) return null;
-  const free = atoms.map((a) => freeAtomDensity(M, a.element));
+  const free = atoms.map((a) => freeAtomDensity(M, method, a.element));
   if (!free.every((f): f is RadialDensity => f !== null)) return null;
   const bohr = atoms.map((a) => ({ x: a.x / ANGSTROM_PER_BOHR, y: a.y / ANGSTROM_PER_BOHR, z: a.z / ANGSTROM_PER_BOHR }));
   return hirshfeldCharges(bohr, free, (points) => densityAt(M, wfn, Array.from(points)), netCharge).charges;
@@ -302,14 +314,14 @@ function hirshfeldOf(M: any, atoms: Molecule['atoms'], netCharge: number, wfn: a
  * structure's own charge and the spin the app gives it (its own, or the
  * lowest the electron count allows). Null when the SCF gives no energy.
  */
-export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: string) => string): Promise<HfSinglePoint | null> {
+export async function def2SinglePoint(method: Def2Method, molecule: Molecule, locateFile?: (path: string) => string): Promise<Def2SinglePoint | null> {
   const M = await loadOcc(locateFile);
   const started = performance.now();
   const atoms = molecule.atoms;
   const netCharge = atoms.reduce((sum, a) => sum + (a.charge ?? 0), 0);
   const multiplicity = molecule.multiplicity ?? lowestMultiplicity(atoms);
   const restricted = multiplicity === 1;
-  const { basis, hf, energy, wfn } = runScf(M, molecule, netCharge, multiplicity);
+  const { basis, theory, energy, wfn } = runScf(M, method, molecule, netCharge, multiplicity);
   if (!wfn) return null;
 
   const mu = wfn.dipoleMoment();
@@ -317,7 +329,7 @@ export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: stri
   mu.delete?.();
 
   const chelpg = chelpgCharges(molecule, netCharge, (points) => potentialAt(M, wfn, points));
-  const hirshfeld = hirshfeldOf(M, atoms, netCharge, wfn);
+  const hirshfeld = hirshfeldOf(M, method, atoms, netCharge, wfn);
   const correction = cm5Corrections(atoms);
 
   const soup = densitySurface(atoms, {
@@ -335,6 +347,7 @@ export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: stri
 
   kept = { key: nextKey++, basis, atoms, fields: new Map() };
   return {
+    method,
     energy,
     restricted,
     multiplicity,
@@ -344,7 +357,7 @@ export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: stri
     hirshfeld,
     cm5: hirshfeld && hirshfeld.map((q, a) => q + correction[a]),
     surface,
-    orbitals: restricted ? naturalSpace(molecule, closedShellOrbitals(basis, hf, wfn)) : null,
+    orbitals: restricted ? naturalSpace(molecule, closedShellOrbitals(basis, theory, wfn)) : null,
     key: kept.key,
     seconds: (performance.now() - started) / 1000,
   };
@@ -369,7 +382,7 @@ export async function orbitalSurface(request: OrbitalSurfaceRequest): Promise<Or
 export async function electronsOnGrid(molecule: Molecule, locateFile: (path: string) => string, step = 0.1, reach = 6): Promise<number> {
   const M = await loadOcc(locateFile);
   const multiplicity = molecule.multiplicity ?? lowestMultiplicity(molecule.atoms);
-  const { wfn } = runScf(M, molecule, molecule.atoms.reduce((s, a) => s + (a.charge ?? 0), 0), multiplicity);
+  const { wfn } = runScf(M, 'hf', molecule, molecule.atoms.reduce((s, a) => s + (a.charge ?? 0), 0), multiplicity);
   // a box `reach` bohr past the nuclei
   const lo = [0, 1, 2].map((c) => Math.min(...molecule.atoms.map((a) => [a.x, a.y, a.z][c])) / ANGSTROM_PER_BOHR - reach);
   const hi = [0, 1, 2].map((c) => Math.max(...molecule.atoms.map((a) => [a.x, a.y, a.z][c])) / ANGSTROM_PER_BOHR + reach);
@@ -380,13 +393,13 @@ export async function electronsOnGrid(molecule: Molecule, locateFile: (path: str
 
 type Task = 'load' | 'single-point' | 'seconds' | 'surface';
 
-self.onmessage = async (e: MessageEvent<{ id: number; task: Task; molecule?: Molecule; surface?: OrbitalSurfaceRequest }>) => {
-  const { id, task, molecule, surface } = e.data;
+self.onmessage = async (e: MessageEvent<{ id: number; task: Task; method?: Def2Method; molecule?: Molecule; surface?: OrbitalSurfaceRequest }>) => {
+  const { id, task, method, molecule, surface } = e.data;
   try {
     const result = task === 'load' ? (await loadOcc(), true)
-      : task === 'seconds' ? await hfSeconds(molecule!)
+      : task === 'seconds' ? await def2Seconds(method!, molecule!)
       : task === 'surface' ? await orbitalSurface(surface!)
-      : await hfSinglePoint(molecule!);
+      : await def2SinglePoint(method!, molecule!);
     // the surface's arrays move, not copy: a large molecule's are megabytes
     const transfer = result && typeof result === 'object' && 'surface' in result && result.surface
       ? [result.surface.positions.buffer, result.surface.normals.buffer, result.surface.potentials.buffer] : [];

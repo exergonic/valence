@@ -17,7 +17,7 @@ import { setupContextMenu } from './ui/context-menu';
 import { setupMoPanel, type MoPanel } from './ui/mo-diagram';
 import { setupModelViews } from './ui/model-views';
 import { setupThermoPanel } from './ui/thermo-panel';
-import { setupHfPanel } from './ui/hf-panel';
+import { setupDef2Panel } from './ui/def2-panel';
 import { setupTurnPanel } from './ui/turn-panel';
 import { setupFlipPanel } from './ui/flip-panel';
 import { setupSymmetryPanel } from './ui/symmetry-panel';
@@ -265,7 +265,7 @@ async function main() {
   setupSketcherToolbar();
   const moPanel = setupMoPanel(ctx);
   setupModelViews(ctx, moPanel, setupThermoPanel(ctx));
-  setupHfPanel(ctx);
+  setupDef2Panel(ctx);
   // after the orbital panel: it chains that panel's hooks for the single point
   setupTurnPanel(ctx);
   setupFlipPanel(ctx);

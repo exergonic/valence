@@ -5,7 +5,8 @@
  * the reason given in marchMoField.
  *
  * Two engines feed it: GFN2-xTB (gfn2-refine.worker.ts) and Hartree–Fock
- * (hf-single-point.worker.ts), each through its own `orbitalValues`.
+ * or ωB97X-D
+ * (def2-single-point.worker.ts), each through its own `orbitalValues`.
  */
 import { levelForFraction } from '../chem/extended-huckel/mo-surface';
 import { marchSignedField } from '../utils/march-tetrahedra';
@@ -57,7 +58,7 @@ const FIELDS_KEPT = 8;
 type Atoms = Array<{ x: number; y: number; z: number }>;
 /** An engine's evaluation of an orbital at points (its own matrices): row 0
  *  is ψ and, when the gradient is asked for, rows 1–3 are ∂x, ∂y, ∂z. The
- *  grid needs ψ alone, and Hartree–Fock's larger basis is several times
+ *  grid needs ψ alone, and def2-SVP, a larger basis, is several times
  *  quicker without the rest. */
 export type OrbitalValues = (points: any, coefficients: any, gradient: boolean) => any;
 

@@ -1,6 +1,6 @@
 /**
- * The dipole moment, ready to draw: the density's own, from GFN2-xTB or
- * Hartree–Fock, about the molecule's centre of mass.
+ * The dipole moment, ready to draw: the density's own, from GFN2-xTB,
+ * Hartree–Fock or ωB97X-D, about the molecule's centre of mass.
  *
  * The engines give it about the coordinate origin. For a neutral molecule the
  * origin does not matter; for an ion it does, so the dipole is moved to the

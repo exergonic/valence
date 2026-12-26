@@ -1,8 +1,8 @@
 /**
  * The electrostatic potential's colours, and the potential of point charges.
  *
- * The surface itself is the 0.001 au density surface of GFN2-xTB or
- * Hartree–Fock, coloured by the density's exact potential, both built in the
+ * The surface itself is the 0.001 au density surface of GFN2-xTB,
+ * Hartree–Fock or ωB97X-D, coloured by the density's exact potential, both built in the
  * engine's worker (geometry/esp-surface.ts).
  *
  * `espPotentialAt` is the tests' check on that potential: the electric

@@ -30,7 +30,7 @@ import { fockCouplings } from '../chem/localized-orbitals/fock-couplings';
 import { isDBlock, lowestMultiplicity } from '../chem/elements';
 import { lewisOrbitals } from '../chem/localized-orbitals/lewis-orbitals';
 import { inEngineBasis, type NaturalSpace } from '../chem/localized-orbitals/natural-atomic-orbitals';
-import { hfOrbitalSurface } from '../geometry/hf-single-point';
+import { DEF2_METHOD, def2OrbitalSurface, type Def2Method } from '../geometry/def2-single-point';
 import type { OrbitalSurface, OrbitalSurfaceRequest } from '../geometry/orbital-surface';
 import { firstView, framingDistance } from './view-orientation';
 import type { Molecule } from '../mol-parser';
@@ -77,48 +77,56 @@ export function singlePointPending(ctx: SceneContext): boolean {
   return !gfn2PropertiesOnScreen(ctx) && !gfn2Failed(ctx);
 }
 
-/** True when the Hartree–Fock single point could not be had for this molecule. */
-function hfFailed(ctx: SceneContext): boolean {
-  return ctx.hfFailed !== null && ctx.hfFailed.molecule === ctx.currentMolecule;
+/** Why the chosen Hartree–Fock or ωB97X-D single point could not be had for
+ *  this molecule, or null. */
+function def2Failure(ctx: SceneContext, method: Def2Method): string | null {
+  const failed = ctx.def2Failed[method];
+  return failed && failed.molecule === ctx.currentMolecule ? failed.reason : null;
 }
 
-/** The Hartree–Fock single point of the molecule on screen, or null until it
- *  has run (ui/hf-panel.ts runs it). */
-function hfOnScreen(ctx: SceneContext): NonNullable<SceneContext['hf']> | null {
-  return ctx.hf && ctx.hf.molecule === ctx.currentMolecule ? ctx.hf : null;
+/** That method's single point of the molecule on screen, or null until it has
+ *  run (ui/def2-panel.ts runs it). */
+export function def2OnScreen(ctx: SceneContext, method: Def2Method) {
+  const run = ctx.def2[method];
+  return run && run.molecule === ctx.currentMolecule ? run : null;
 }
 
 /**
- * Why the Localized view cannot take Hartree–Fock's orbitals for the molecule
- * on screen, or null when it can. GFN2-xTB's stand in, and the panel says so.
- * Known before a run for an open shell and a transition metal, so none is
- * spent on them.
+ * Why the Localized view cannot take the chosen method's orbitals for the
+ * molecule on screen, or null when it can. GFN2-xTB's stand in, and the panel
+ * says so. Known before a run for an open shell and a transition metal.
  */
-export function hfOrbitalsRefusal(ctx: SceneContext): string | null {
+export function orbitalsRefusal(ctx: SceneContext): string | null {
   const molecule = ctx.currentMolecule;
-  if (!molecule) return null;
+  const method = ctx.display.method;
+  if (!molecule || method === 'gfn2') return null;
+  const name = DEF2_METHOD[method].short;
   if ((molecule.multiplicity ?? lowestMultiplicity(molecule.atoms)) !== 1) {
-    return 'this is an open shell, and Hartree–Fock’s orbitals are localized for closed shells only';
+    return `this is an open shell, and ${name}’s orbitals are localized for closed shells only`;
   }
   if (molecule.atoms.some((a) => isDBlock(a.element))) {
-    return 'Hartree–Fock’s orbitals are localized for main-group molecules only';
+    return `${name}’s orbitals are localized for main-group molecules only`;
   }
-  if (hfFailed(ctx)) return `Hartree–Fock could not be run for this molecule (${ctx.hfFailed!.reason})`;
-  if (hfOnScreen(ctx) && !hfOnScreen(ctx)!.result.orbitals) return 'the natural atomic orbitals of its density could not be built';
+  const failure = def2Failure(ctx, method);
+  if (failure) return `${name} could not be run for this molecule (${failure})`;
+  const run = def2OnScreen(ctx, method);
+  if (run && !run.result.orbitals) return 'the natural atomic orbitals of its density could not be built';
   return null;
 }
 
 /** The calculation the charges, the ESP surface and the dipole on screen come
- *  from: the one chosen, or GFN2-xTB's where Hartree–Fock could not be run. */
+ *  from: the one chosen, or GFN2-xTB's where that could not be run. */
 function methodOnScreen(ctx: SceneContext): Method {
-  return ctx.display.method === 'hf' && hfFailed(ctx) ? 'gfn2' : ctx.display.method;
+  const { method } = ctx.display;
+  return method !== 'gfn2' && def2Failure(ctx, method) !== null ? 'gfn2' : method;
 }
 
 /** The chosen charges of the density on screen: null while its run, or the
  *  division of it, is still on, and when it has none (chargesRefusal). */
 function displayedCharges(ctx: SceneContext): number[] | null {
   const set = ctx.display.chargeSet;
-  if (methodOnScreen(ctx) === 'hf') return hfOnScreen(ctx)?.result[set] ?? null;
+  const method = methodOnScreen(ctx);
+  if (method !== 'gfn2') return def2OnScreen(ctx, method)?.result[set] ?? null;
   const properties = gfn2PropertiesOnScreen(ctx);
   return (properties && gfn2ChargeSetsOnScreen(ctx, properties)?.[set]) ?? null;
 }
@@ -130,10 +138,11 @@ const CHARGE_SET_NAME: Record<ChargeSet, string> = { chelpg: 'CHELPG', cm5: 'CM5
  *  question. */
 function chargesRefusal(ctx: SceneContext): string | null {
   const set = ctx.display.chargeSet;
-  if (methodOnScreen(ctx) === 'hf') {
-    const run = hfOnScreen(ctx);
+  const method = methodOnScreen(ctx);
+  if (method !== 'gfn2') {
+    const run = def2OnScreen(ctx, method);
     return run && !run.result[set]
-      ? `No ${CHARGE_SET_NAME[set]} charges here: they compare each atom with its free atom, and Hartree–Fock could not give `
+      ? `No ${CHARGE_SET_NAME[set]} charges here: they compare each atom with its free atom, and ${DEF2_METHOD[method].short} could not give `
         + 'one for every element.'
       : null;
   }
@@ -165,6 +174,10 @@ const METHOD_ABOUT: Record<Method, string> = {
   hf: 'The density is Hartree–Fock/def2-SVP’s, at the geometry on screen, which stays GFN2-xTB’s (or PubChem’s). '
     + 'Hartree–Fock leaves out electron correlation, and so over-polarises: dipoles come out too large, by a similar '
     + 'margin from one molecule to the next, so their order holds.',
+  wb97xd: 'The density is ωB97X-D/def2-SVP’s, at the geometry on screen, which stays GFN2-xTB’s (or PubChem’s). ωB97X-D '
+    + 'is a density functional, with exact exchange mixed in. It has the electron correlation Hartree–Fock leaves out, so '
+    + 'its charges and dipoles come nearer the best calculations’. Its dispersion term is a sum over pairs of atoms, '
+    + 'which moves no electron, and is left out.',
 };
 
 /** Keep the Charge Model's controls honest: they show the method on screen
@@ -180,7 +193,7 @@ export function syncChargeControls(ctx: SceneContext) {
   }
   const note = document.getElementById('charge-note');
   if (note) {
-    const noSurface = method === 'hf' ? hfOnScreen(ctx)?.esp === null : ctx.gfn2EspRequest?.failed;
+    const noSurface = method !== 'gfn2' ? def2OnScreen(ctx, method)?.esp === null : ctx.gfn2EspRequest?.failed;
     note.textContent = !ctx.currentMolecule ? ''
       : [chargesRefusal(ctx), noSurface ? 'The ESP surface could not be built for this molecule.' : null].filter(Boolean).join(' ');
     note.classList.toggle('hidden', note.textContent === '');
@@ -261,35 +274,35 @@ export function gfn2LadderOnScreen(ctx: SceneContext): Gfn2Ladder | null {
  * The Localized view's orbitals: GFN2-xTB's once the single point is in — each
  * spin channel of an open shell localized on its own — and extended Hückel's
  * only when GFN2 has none to give (the engine failed, or a build without the
- * orbital bindings); Hartree–Fock's when they are chosen, unless it has none
- * (hfOrbitalsRefusal). 'pending' while the single point runs, or waits for
+ * orbital bindings); Hartree–Fock's or ωB97X-D's when chosen, unless it has
+ * none (orbitalsRefusal). 'pending' while the single point runs, or waits for
  * the reader's go-ahead. Localized on first ask and kept until the orbitals change: Pipek–Mezey costs up to a second
  * (PCl₅) on the main thread, and no other view reads it.
  */
 export function localizedOnScreen(ctx: SceneContext): LocalizedList | 'pending' | null {
   const molecule = ctx.currentMolecule;
   if (!molecule) return null;
-  const wantsHf = ctx.display.localizedFrom === 'hf' && hfOrbitalsRefusal(ctx) === null;
-  const hf = wantsHf ? hfOnScreen(ctx)?.result.orbitals ?? null : null;
-  if (wantsHf ? !hf : singlePointPending(ctx)) return 'pending';
-  const ladder = !hf && gfn2PropertiesOnScreen(ctx) ? gfn2LadderOnScreen(ctx) : null;
-  const from = hf ?? ladder ?? ctx.ehResult;
+  const method = orbitalsRefusal(ctx) === null ? ctx.display.method : 'gfn2';
+  const natural = method === 'gfn2' ? null : def2OnScreen(ctx, method)?.result.orbitals ?? null;
+  if (method === 'gfn2' ? singlePointPending(ctx) : !natural) return 'pending';
+  const ladder = !natural && gfn2PropertiesOnScreen(ctx) ? gfn2LadderOnScreen(ctx) : null;
+  const from = natural ?? ladder ?? ctx.ehResult;
   if (!from) return null;
   // Every list built for this molecule is kept, not just the one on screen:
   // an open shell's two spin channels are two lists, and keeping one meant
   // that going back from β to α localized α all over again (0.9 s for the
   // triplet NiCl₄²⁻).
-  const build = (method: LocalizedList['method']): LocalizedList => {
-    const kept = ctx.localizedLists.find((list) => list.from === from && list.method === method);
+  const build = (localizer: LocalizedList['method']): LocalizedList => {
+    const kept = ctx.localizedLists.find((list) => list.from === from && list.method === localizer);
     if (kept) return kept;
     const base = {
-      source: hf ? 'hf' as const : ladder ? 'gfn2' as const : 'eh' as const, method, spin: ladder?.spin ?? null, basis: from.basis, from,
+      source: natural || ladder ? method : 'eh' as const, method: localizer, spin: ladder?.spin ?? null, basis: from.basis, from,
     };
     let list: LocalizedList;
-    if (method === 'lewis') {
-      list = { ...base, ...lewisList(molecule, hf, ladder) };
+    if (localizer === 'lewis') {
+      list = { ...base, ...lewisList(molecule, natural, ladder) };
     } else {
-      const space = hf ?? (ladder ? gfn2OrbitalSpace(ladder) : extendedHuckelSpace(molecule, ctx.ehResult!));
+      const space = natural ?? (ladder ? gfn2OrbitalSpace(ladder) : extendedHuckelSpace(molecule, ctx.ehResult!));
       const sets = space && localizeOrbitals(space, molecule.atoms.map((atom) => atom.element));
       const orbitals = space && sets ? orderLocalizedOrbitals(molecule, space, sets) : null;
       list = {
@@ -316,15 +329,15 @@ export function localizedOnScreen(ctx: SceneContext): LocalizedList | 'pending' 
 }
 
 /** The drawn Lewis structure's orbitals and their E(2), or the reason there
- *  are none. They need a self-consistent Fock matrix, Hartree–Fock's or
- *  GFN2's, and a closed shell: a Lewis structure pairs every electron. */
-function lewisList(molecule: Molecule, hf: NaturalSpace | null, ladder: Gfn2Ladder | null) {
+ *  are none. They need a self-consistent Fock matrix, GFN2's,
+ *  Hartree–Fock's or ωB97X-D's, and a closed shell: a Lewis structure pairs every electron. */
+function lewisList(molecule: Molecule, natural: NaturalSpace | null, ladder: Gfn2Ladder | null) {
   const none = (refusal: string) => ({
     orbitals: null, couplings: null, donation: null, lewisShare: null, rydbergs: 0, refusal,
   });
-  if (!hf && !ladder) return none('they are built from GFN2-xTB’s density and Fock matrix, and GFN2-xTB had none for this structure');
+  if (!natural && !ladder) return none('they are built from GFN2-xTB’s density and Fock matrix, and GFN2-xTB had none for this structure');
   if (ladder?.spin) return none('this is an open shell, and a Lewis structure pairs every electron');
-  const space = hf ?? gfn2OrbitalSpace(ladder!);
+  const space = natural ?? gfn2OrbitalSpace(ladder!);
   if (!space) return none('GFN2-xTB leaves a level at the frontier partly filled, so which orbitals are occupied is not settled');
   const result = lewisOrbitals(molecule, space);
   if ('refusal' in result) return none(result.refusal);
@@ -378,13 +391,13 @@ function canonicalTag(
 
 /** An engine's latest run, and how its worker is asked for a surface. */
 interface OrbitalEngine {
-  name: 'gfn2' | 'hf';
+  name: Method;
   key: number;
   surface(request: OrbitalSurfaceRequest): Promise<OrbitalSurface | null>;
 }
 
 /**
- * Draw GFN2's or Hartree–Fock's orbitals. Their surfaces are built in the
+ * Draw GFN2's, Hartree–Fock's or ωB97X-D's orbitals. Their surfaces are built in the
  * worker — the field and its gradient need the engine's own basis — so the first draw asks for each
  * and the picture fills in when it lands; after that it is cached by orbital
  * and level like extended Hückel's.
@@ -415,11 +428,12 @@ function drawEngineOrbitals(ctx: SceneContext, engine: OrbitalEngine, picks: Eng
 }
 
 /** The selected orbitals of GFN2, from the ladder or the localized list, or of
- *  Hartree–Fock's localized list. True when one is selected (drawn or on its
+ *  the localized list of Hartree–Fock or ωB97X-D. True when one is selected (drawn or on its
  *  way), so the hybrid lobes step aside. */
 function drawSelectedEngineOrbitals(ctx: SceneContext, localized: LocalizedList | null): boolean {
-  const hf = localized?.source === 'hf' ? hfOnScreen(ctx)!.result : null;
-  const key = hf ? hf.key : gfn2PropertiesOnScreen(ctx)?.key;
+  const method = localized && localized.source !== 'eh' ? localized.source : 'gfn2';
+  const run = method === 'gfn2' ? null : def2OnScreen(ctx, method)!.result;
+  const key = run ? run.key : gfn2PropertiesOnScreen(ctx)?.key;
   if (key === undefined) return false;
   const picks: EnginePick[] = [];
   if (localized) {
@@ -428,7 +442,7 @@ function drawSelectedEngineOrbitals(ctx: SceneContext, localized: LocalizedList 
       if (!orbital) return;
       picks.push({
         orbital: `${localized.method}:${localized.spin ?? 'alpha'}:${index}`,
-        coefficients: hf ? inEngineBasis(hf.orbitals!, orbital.coefficients) : orbital.coefficients,
+        coefficients: run ? inEngineBasis(run.orbitals!, orbital.coefficients) : orbital.coefficients,
         atoms: atomsHolding(orbital.populations),
         phase: MO_PHASE_PAIRS[slot % MO_PHASE_PAIRS.length],
         tag: localizedTag(localized, index),
@@ -450,7 +464,8 @@ function drawSelectedEngineOrbitals(ctx: SceneContext, localized: LocalizedList 
       });
     }
   }
-  drawEngineOrbitals(ctx, hf ? { name: 'hf', key, surface: hfOrbitalSurface } : { name: 'gfn2', key, surface: gfn2OrbitalSurface }, picks);
+  const surface: OrbitalEngine['surface'] = method === 'gfn2' ? gfn2OrbitalSurface : (request) => def2OrbitalSurface(method, request);
+  drawEngineOrbitals(ctx, { name: method, key, surface }, picks);
   return picks.length > 0;
 }
 
@@ -520,6 +535,16 @@ function gfn2ChargeSetsOnScreen(ctx: SceneContext, properties: Gfn2Properties): 
   return null;
 }
 
+/** Whose dipole the header reads, and how far to trust it. */
+const DIPOLE_ABOUT: Record<Method, string> = {
+  gfn2: 'The full GFN2-xTB dipole, from its electron density — the same whichever charges the labels print. '
+    + 'Semiempirical: water reads 2.28 D against experiment’s 1.85 D. ',
+  hf: 'The Hartree–Fock/def2-SVP dipole, from its electron density — the same whichever charges the labels print. '
+    + 'Hartree–Fock over-polarises: water reads 2.12 D against experiment’s 1.85 D. ',
+  wb97xd: 'The ωB97X-D/def2-SVP dipole, from its electron density — the same whichever charges the labels print. '
+    + 'What it still overshoots (water reads 2.01 D against experiment’s 1.85 D) is mostly the basis set’s. ',
+};
+
 /** The header's dipole readout — which method it came from is in the hover. */
 function showDipoleReadout(ctx: SceneContext, dipole: DipoleResult | null, method: Method, pending: boolean) {
   const element = document.getElementById('mol-dipole');
@@ -527,18 +552,14 @@ function showDipoleReadout(ctx: SceneContext, dipole: DipoleResult | null, metho
   element.classList.toggle('unsupported', !dipole && !pending);
   if (dipole) {
     element.textContent = `Dipole: ${dipole.debye.toFixed(2)} D`;
-    element.title = (method === 'hf'
-      ? 'The Hartree–Fock/def2-SVP dipole, from its electron density — the same whichever charges the labels print. '
-        + 'Hartree–Fock over-polarises: water reads 2.12 D against experiment’s 1.85 D. '
-      : 'The full GFN2-xTB dipole, from its electron density — the same whichever charges the labels print. '
-        + 'Semiempirical: water reads 2.28 D against experiment’s 1.85 D. ')
+    element.title = DIPOLE_ABOUT[method]
       + 'The arrow points from the positive end (δ+) toward the negative end (δ−) — the chemistry convention; the '
       + 'physics convention draws it the other way.';
   } else if (pending) {
     element.textContent = 'Dipole: …';
-    element.title = method === 'hf'
-      ? 'Waiting on the Hartree–Fock single point (the Charge Model view says how it is going).'
-      : 'Computing the GFN2-xTB density (the first molecule loads the engine).';
+    element.title = method === 'gfn2'
+      ? 'Computing the GFN2-xTB density (the first molecule loads the engine).'
+      : `Waiting on the ${DEF2_METHOD[method].short} single point (the Charge Model view says how it is going).`;
   } else {
     element.textContent = ctx.currentMolecule ? 'Dipole: n/a' : '';
     element.title = '';
@@ -678,13 +699,13 @@ function redrawScene(ctx: SceneContext) {
   // The dipole arrow: the full density's, whichever engine's — nothing until
   // its run lands. Visibility belongs to the #ctrl-show-dipole checkbox, so a
   // rebuild never flips the user's choice.
-  const hf = method === 'hf' ? hfOnScreen(ctx) : null;
-  const dipole = method === 'hf' ? hf?.result.dipole : properties?.dipole;
+  const run = method === 'gfn2' ? null : def2OnScreen(ctx, method);
+  const dipole = method === 'gfn2' ? properties?.dipole : run?.result.dipole;
   ctx.dipole = dipole ? dipoleAboutCentreOfMass(ctx.currentMolecule, dipole) : null;
   if (ctx.dipole) {
     renderDipole(ctx.dipoleGroup, ctx.dipole);
   }
-  showDipoleReadout(ctx, ctx.dipole, method, method === 'hf' ? !hf : singlePointPending(ctx));
+  showDipoleReadout(ctx, ctx.dipole, method, method === 'gfn2' ? singlePointPending(ctx) : !run);
 
   // The symmetry elements, found once per structure. Every element is built;
   // the kinds picked in the Structure view's list are visible in every view —
@@ -711,7 +732,7 @@ function redrawScene(ctx: SceneContext) {
   // that density's exact potential, both built in its worker. Nothing is drawn
   // while it is being built, or when it could not be.
   const esp = !ctx.display.showEsp ? null
-    : method === 'hf' ? hf?.esp ?? null
+    : method !== 'gfn2' ? run?.esp ?? null
     : properties ? gfn2EspOnScreen(ctx, properties)?.exact ?? null : null;
   if (esp) renderEsp(ctx.espGroup, esp, ctx.display.espOpacity);
   ctx.espGroup.visible = esp !== null;
@@ -728,7 +749,7 @@ function redrawScene(ctx: SceneContext) {
     ? localizedOnScreen(ctx) : null;
   const localized = localizedShown === 'pending' ? null : localizedShown;
   if ((ctx.display.orbitalView === 'delocalized' && ctx.display.moMethod === 'gfn2')
-    || localized?.source === 'gfn2' || localized?.source === 'hf') {
+    || (localized && localized.source !== 'eh')) {
     const selected = drawSelectedEngineOrbitals(ctx, localized);
     ctx.moGroup.visible = selected;
     ctx.orbitalGroup.visible = selected ? false : ctx.display.showOrbitals;
@@ -843,8 +864,10 @@ export function buildScene(ctx: SceneContext, keepCamera = false) {
   ctx.gfn2EspRequest = null;
   ctx.gfn2ChargeSets = null;
   ctx.gfn2ChargeSetsRequest = null;
-  if (ctx.hf && ctx.hf.molecule !== ctx.currentMolecule) ctx.hf = null;
-  if (ctx.hfFailed && ctx.hfFailed.molecule !== ctx.currentMolecule) ctx.hfFailed = null;
+  for (const method of ['hf', 'wb97xd'] as const) {
+    if (ctx.def2[method]?.molecule !== ctx.currentMolecule) delete ctx.def2[method];
+    if (ctx.def2Failed[method]?.molecule !== ctx.currentMolecule) delete ctx.def2Failed[method];
+  }
   ctx.moSurfaces.clear();
   ctx.moFields.clear();
   // Extended Hückel is geometry-dependent (unlike the BCI charges), so it is

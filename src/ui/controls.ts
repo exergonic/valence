@@ -96,10 +96,10 @@ export function setupControls(ctx: SceneContext): { measure: MeasureTool } {
   });
 
   // Charge Model — whose density, and how the labels divide it into charges.
-  // The run a method needs is hf-panel.ts's, which listens to the same buttons.
+  // The run a method needs is def2-panel.ts's, which listens to the same buttons.
   for (const button of document.querySelectorAll<HTMLButtonElement>('#charge-method-row [data-method]')) {
     button.addEventListener('click', () => {
-      ctx.display.method = button.dataset.method === 'hf' ? 'hf' : 'gfn2';
+      ctx.display.method = button.dataset.method as SceneContext['display']['method'];
       rerender();
     });
   }

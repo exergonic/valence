@@ -99,7 +99,7 @@ const gallery: Shot[] = [
     await view(b, 'charge');
     // GFN2-xTB has no σ-hole here; Hartree–Fock does
     await b.run(`document.querySelector('#charge-method-row [data-method="hf"]').click();`);
-    await until(b, `/Hartree/.test(document.getElementById('mol-dipole').title) && document.getElementById('hf-status').classList.contains('hidden')`);
+    await until(b, `/Hartree/.test(document.getElementById('mol-dipole').title) && document.getElementById('def2-status').classList.contains('hidden')`);
     await surface(b, 'esp');
     await aim(b, [0, 1], [0.72, -0.6, 0.3], [0, 0, 1], 0.62);
     await saveScene(b, file('show-br2'));

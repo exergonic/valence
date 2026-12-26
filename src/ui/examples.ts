@@ -582,7 +582,7 @@ const HALIDE_DIPOLES: InfoNote = {
   text: 'Experiment\'s dipoles fall down the group: HF 1.83, HCl 1.09, HBr 0.83, HI 0.45 D. '
     + 'GFN2-xTB\'s computed dipole does not follow them for HBr and HI, nor do its CHELPG '
     + 'charges, fitted to the same potential. Read the trend from the CM5 charges, or choose '
-    + 'HF/def2-SVP (both in the Charge Model view), whose dipoles do.',
+    + 'HF (both in the Charge Model view), whose dipoles do.',
   link: {
     label: 'NIST CCCBDB, experimental dipoles',
     href: 'https://cccbdb.nist.gov/diplistx.asp',

@@ -1,7 +1,7 @@
 /**
  * Pipek–Mezey localization of a calculation's MOs — GFN2-xTB's when the
- * single point has run, extended Hückel's otherwise, Hartree–Fock's when it is
- * chosen (an `OrbitalSpace` each time: the localization reads coefficients,
+ * single point has run, extended Hückel's otherwise, Hartree–Fock's or ωB97X-D's
+ * when chosen (an `OrbitalSpace` each time: the localization reads coefficients,
  * overlap and a one-electron Hamiltonian, and nothing that tells them apart).
  *
  * Localization is a unitary transform of the occupied space: it cannot create

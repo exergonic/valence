@@ -2,9 +2,9 @@
 /**
  * The one quantum-chemistry engine, OCC (vendor/occ-wasm): GFN2-xTB,
  * Hartree–Fock and ωB97X-D in a single WebAssembly file. The GFN2 worker
- * loads it at startup; the ab initio worker runs its own instance of the same
- * file, from the browser's cache, so a long run there never holds up GFN2 and
- * can be stopped by stopping its worker.
+ * loads it at startup; the other two methods each run their own instance of
+ * the same file, from the browser's cache, so a long run there never holds up
+ * GFN2 and can be stopped by stopping its worker.
  */
 import createOccModule from '../../vendor/occ-wasm/occjs.js';
 import wasmUrl from '../../vendor/occ-wasm/occjs.wasm?url';

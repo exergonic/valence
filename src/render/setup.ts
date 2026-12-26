@@ -4,7 +4,7 @@ import type { Molecule } from '../mol-parser';
 import type { AtomOrbitals } from '../chem/vsepr/assign-orbitals';
 import type { DipoleResult } from '../chem/charge-model/dipole';
 import type { Gfn2Properties, Gfn2ChargeSets } from '../geometry/gfn2-refine';
-import type { HfSinglePoint } from '../geometry/hf-single-point';
+import type { Def2Method, Def2SinglePoint } from '../geometry/def2-single-point';
 import type { SymmetryElements } from '../geometry/symmetry-elements';
 import type { NmrEnvironments } from '../chem/nmr-environments';
 import type { Stereodescriptors } from '../chem/stereodescriptors';
@@ -25,10 +25,14 @@ import { ATOM_LAYER, type AtomStyle } from './atom-styles';
 
 export type ColorScheme = 'element' | 'monochrome' | 'pedagogical' | 'complementary' | 'cool' | 'warm' | 'highcontrast' | 'custom';
 
-/** Whose electron density the charges, the ESP surface and the dipole come
- *  from: GFN2-xTB's background single point, or Hartree–Fock/def2-SVP's, run
- *  when it is chosen (ui/hf-panel.ts). */
-export type Method = 'gfn2' | 'hf';
+/**
+ * Which calculation the views read: GFN2-xTB's background single point, or
+ * Hartree–Fock's or ωB97X-D's, both at def2-SVP and run when chosen
+ * (ui/def2-panel.ts). One choice for the Charge Model and the Localized view
+ * (decided with the user 2026-12-26), so the charges, the ESP surface, the
+ * dipole and the localized orbitals on screen are one calculation's.
+ */
+export type Method = 'gfn2' | Def2Method;
 
 /**
  * How that density is divided into the atoms' charges the labels print
@@ -89,10 +93,6 @@ export interface DisplaySettings {
    *  tails and all), which also stands in when the drawing has no Lewis
    *  orbitals. */
   localizeMethod: 'pipek-mezey' | 'lewis';
-  /** Whose orbitals the Localized view lists and draws: GFN2-xTB's, or
-   *  Hartree–Fock/def2-SVP's, whose single point runs when they are chosen
-   *  (ui/hf-panel.ts). */
-  localizedFrom: 'gfn2' | 'hf';
   /** For an open shell's GFN2 orbitals — the ladder or the localized list —
    *  which spin channel is listed. */
   moSpin: 'alpha' | 'beta';
@@ -189,11 +189,11 @@ export function setActiveIsoValue(display: DisplaySettings, value: number): void
 
 /**
  * The localized orbitals the Localized view lists, and where they came from:
- * GFN2-xTB's (one spin channel of an open shell), Hartree–Fock's when they are
- * chosen, or extended Hückel's when GFN2 has none to give.
+ * GFN2-xTB's (one spin channel of an open shell), Hartree–Fock's or ωB97X-D's
+ * when that method is chosen, or extended Hückel's when GFN2 has none to give.
  */
 export interface LocalizedList {
-  source: 'gfn2' | 'hf' | 'eh';
+  source: Method | 'eh';
   /** Pipek–Mezey's orbitals, or the drawn Lewis structure's (NBO-style). */
   method: 'pipek-mezey' | 'lewis';
   spin: 'alpha' | 'beta' | null;
@@ -303,16 +303,17 @@ export interface SceneContext {
   gfn2ChargeSets: { key: number; sets: Gfn2ChargeSets } | null;
   /** Those charges, asked of the worker, and whether that failed. */
   gfn2ChargeSetsRequest: { key: number; failed: boolean } | null;
-  /** The Hartree–Fock single point of the structure on screen, paired with
-   *  its molecule, its ESP surface ready to draw. Run on request
-   *  (ui/hf-panel.ts) and kept for the structure's life. */
-  hf: { molecule: Molecule; result: HfSinglePoint; esp: EspSurfaceData | null } | null;
-  /** Why the single point could not be had for this molecule; GFN2's
+  /** The Hartree–Fock and ωB97X-D single points of the structure on screen,
+   *  each with its ESP surface ready to draw. Run on request
+   *  (ui/def2-panel.ts) and kept for the structure's life, so the two can be
+   *  compared at a click. */
+  def2: Partial<Record<Def2Method, { molecule: Molecule; result: Def2SinglePoint; esp: EspSurfaceData | null }>>;
+  /** Why a method's single point could not be had for this molecule; GFN2's
    *  charges, and its localized orbitals, stand in. */
-  hfFailed: { molecule: Molecule; reason: string } | null;
+  def2Failed: Partial<Record<Def2Method, { molecule: Molecule; reason: string }>>;
   /** Extracted isosurfaces, keyed by orbital and level (`mo:<index>@…`,
    *  `localized:<index>@…`, `gfn2:<run>:<orbital>@…`,
-   *  `hf:<run>:<orbital>@…`). Each costs ~50 ms to
+   *  `hf:<run>:<orbital>@…`, `wb97xd:…`). Each costs ~50 ms to
    *  extract, and the same orbital can be picked, dropped and
    *  picked again while comparing orbitals — so they are kept until the
    *  isovalue or the molecule changes. */
@@ -338,9 +339,9 @@ export interface SceneContext {
   /** Called when the GFN2 single point lands — its orbitals are the ladder's
    *  GFN2 rows and the Localized view's list, which waited for it. */
   onGfn2Orbitals: () => void;
-  /** The Hartree–Fock single point landed, or could not be had: the Localized
-   *  view, waiting on its orbitals, fills in. */
-  onHfOrbitals: () => void;
+  /** A Hartree–Fock or ωB97X-D single point landed, or could not be had: the
+   *  Localized view, waiting on its orbitals, fills in. */
+  onDef2Orbitals: () => void;
   /** GFN2-xTB's harmonic vibrations for the structure on screen — only when
    *  that structure is GFN2's own minimum (a fetched conformer is not one, so
    *  its "frequencies" would be meaningless). Paired with its molecule. */
@@ -536,7 +537,6 @@ export function initScene(container: HTMLElement): SceneContext {
       moMethod: 'gfn2',
       moSpin: 'alpha',
       localizeMethod: 'lewis',
-      localizedFrom: 'gfn2',
       vibrationIndex: null,
       localizedSelection: [],
       showAtoms: true,
@@ -569,8 +569,8 @@ export function initScene(container: HTMLElement): SceneContext {
     gfn2Esp: null,
     gfn2EspRequest: null,
     gfn2ChargeSets: null,
-    hf: null,
-    hfFailed: null,
+    def2: {},
+    def2Failed: {},
     gfn2ChargeSetsRequest: null,
     moSurfaces: new Map(),
     moFields: new Map(),
@@ -586,7 +586,7 @@ export function initScene(container: HTMLElement): SceneContext {
     frame,
     onSceneBuilt: () => {},
     onGfn2Orbitals: () => {},
-    onHfOrbitals: () => {},
+    onDef2Orbitals: () => {},
     teardown,
     get autoRotate() { return autoRotate; },
     setAutoRotate: (on: boolean) => { autoRotate = on; requestRender(); },

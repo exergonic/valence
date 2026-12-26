@@ -7,7 +7,7 @@ second engine, `vendor/occ-hf-wasm/`):
 - **GFN2-xTB**, OCC's in-tree implementation: the geometry engine of the local
   pipeline, and the single point behind every view;
 - **Hartree–Fock/def2-SVP**, the single point run on request
-  (`src/geometry/hf-single-point.worker.ts`);
+  (`src/geometry/def2-single-point.worker.ts`);
 - **ωB97X-D/def2-SVP** (Chai and Head-Gordon, 2008), its Kohn–Sham energy
   without the empirical dispersion, checked but not yet used by a view.
 
@@ -386,5 +386,5 @@ The bindings are raw embind, and the units are **not** uniform:
   then every point's β density (2 × points rows).
 - The SCF prints its table to stdout: `load-occ.ts` drops `print`.
 
-`src/geometry/gfn2-refine.worker.ts` and `hf-single-point.worker.ts` encode all
+`src/geometry/gfn2-refine.worker.ts` and `def2-single-point.worker.ts` encode all
 of this; read them first.

@@ -6,7 +6,7 @@
  * of the calculation's charge distribution there.
  *
  * Two engines feed it: GFN2-xTB (gfn2-refine.worker.ts, its valence density
- * with free-atom cores added back) and Hartree–Fock (hf-single-point.worker.ts,
+ * with free-atom cores added back) and Hartree–Fock (def2-single-point.worker.ts,
  * an all-electron density). The engine supplies the density on a grid, the
  * density at scattered points (for the normals) and the potential at points;
  * this module does the rest, so the two surfaces are built the same way and

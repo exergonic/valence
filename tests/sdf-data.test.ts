@@ -98,3 +98,20 @@ describe('the SDF data fields', () => {
     ]);
   });
 });
+
+describe('the Hartree–Fock and ωB97X-D fields', () => {
+  it('names each method’s own, and says ωB97X-D’s energy lacks its dispersion', async () => {
+    const { def2SinglePoint } = await import('../src/geometry/def2-single-point.worker');
+    const water = example('Water (');
+    const def2 = [(await def2SinglePoint('hf', water, vendorFile))!, (await def2SinglePoint('wb97xd', water, vendorFile))!];
+    const fields = sdfDataFields({
+      molecule: water, header: { name: null, source: null, cid: null, warnings: null }, properties: null, ladders: null,
+      chargeSets: null, atomOrbitals: null, vibrations: null, def2,
+    });
+    expect(fields.map((f) => f.name)).toEqual([
+      'TOTAL_CHARGE', 'HF_METHOD', 'HF_TOTAL_ENERGY_HARTREE', 'HF_DIPOLE_DEBYE',
+      'WB97XD_METHOD', 'WB97XD_ENERGY_WITHOUT_DISPERSION_HARTREE', 'WB97XD_DIPOLE_DEBYE',
+      'atom.dprop.HF_CHELPG_CHARGE', 'atom.dprop.HF_CM5_CHARGE', 'atom.dprop.WB97XD_CHELPG_CHARGE', 'atom.dprop.WB97XD_CM5_CHARGE',
+    ]);
+  }, 60_000);
+});

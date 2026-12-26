@@ -110,7 +110,7 @@ export function applyViewState(ctx: SceneContext, state: ViewState, annotations:
   if (axial) axial.checked = ctx.display.axialLabels;
   // A set no longer offered (ESP-fitted, Mulliken, MMFF94's) opens as CHELPG
   // on the same density.
-  ctx.display.method = d.method === 'hf' || d.chargeModel?.startsWith('hf') ? 'hf' : 'gfn2';
+  ctx.display.method = d.method === 'wb97xd' ? 'wb97xd' : d.method === 'hf' || d.chargeModel?.startsWith('hf') ? 'hf' : 'gfn2';
   ctx.display.chargeSet = d.chargeSet === 'cm5' || d.chargeModel === 'gfn2-cm5' ? 'cm5' : 'chelpg';
   ctx.display.orbitalPreset = d.orbitalPreset as any;
   // Views saved before atom styles existed fall back to the classic look.

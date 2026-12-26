@@ -1,5 +1,5 @@
 /**
- * The on-demand Hartree–Fock single point (hf-single-point.worker.ts) against
+ * The on-demand Hartree–Fock single point (def2-single-point.worker.ts) against
  * ORCA's HF/def2-SVP on the same geometries (tests/references/orca-hf.json):
  * energies to a microhartree and dipoles to 10⁻³ e·bohr — the same method and
  * basis, so they must agree, an ECP (HI) and an open shell (triplet O₂)
@@ -45,8 +45,8 @@ function read(geometry: string): Molecule {
 describe('HF/def2-SVP against ORCA', () => {
   for (const name of Object.keys(oracle.molecules)) {
     it(`${name}: the energy and the dipole`, async () => {
-      const { hfSinglePoint } = await import('../src/geometry/hf-single-point.worker');
-      const result = (await hfSinglePoint(reference(name), vendorFile))!;
+      const { def2SinglePoint } = await import('../src/geometry/def2-single-point.worker');
+      const result = (await def2SinglePoint('hf', reference(name), vendorFile))!;
       const entry = oracle.molecules[name];
       expect(result.restricted).toBe(entry.multiplicity === 1);
       expect(Math.abs(result.energy - entry.energy)).toBeLessThan(1e-6);
@@ -57,7 +57,7 @@ describe('HF/def2-SVP against ORCA', () => {
 
 describe('what the app draws from the HF density', () => {
   it('the density holds every electron the SCF placed: all of water’s, O₂’s triplet, HI less iodine’s ECP core', async () => {
-    const { electronsOnGrid } = await import('../src/geometry/hf-single-point.worker');
+    const { electronsOnGrid } = await import('../src/geometry/def2-single-point.worker');
     // a uniform 0.1-bohr grid over-counts a little at each nuclear cusp (O₂:
     // 16.10); a reading of one spin alone would give 7 or 9
     const within = async (name: string, electrons: number) =>
@@ -68,19 +68,22 @@ describe('what the app draws from the HF density', () => {
     await within('hydrogen-iodide', 26);
   }, 300_000);
 
-  it('Br₂’s surface has its σ-holes: positive at the tips, negative around the belt', async () => {
-    const { hfSinglePoint } = await import('../src/geometry/hf-single-point.worker');
-    const { surface } = (await hfSinglePoint(reference('br2'), vendorFile))!;
-    let tip = 0, belt = 0;
-    for (let v = 0; v < surface!.vertexCount; v++) {
-      const [x, y, z] = [0, 1, 2].map((c) => surface!.positions[3 * v + c]);
-      if (Math.abs(x) > Math.abs(surface!.positions[3 * tip])) tip = v;
-      // beside an atom, out across the bond
-      if (Math.abs(Math.abs(x) - 1.13) < 0.1 && Math.hypot(y, z) > Math.hypot(surface!.positions[3 * belt + 1], surface!.positions[3 * belt + 2])) belt = v;
-    }
-    expect(surface!.potentials[tip]).toBeGreaterThan(0);
-    expect(surface!.potentials[belt]).toBeLessThan(0);
-  }, 180_000);
+  // ωB97X-D's too: the app sends the reader to either for them
+  for (const method of ['hf', 'wb97xd'] as const) {
+    it(`Br₂’s surface has its σ-holes: positive at the tips, negative around the belt (${method})`, async () => {
+      const { def2SinglePoint } = await import('../src/geometry/def2-single-point.worker');
+      const { surface } = (await def2SinglePoint(method, reference('br2'), vendorFile))!;
+      let tip = 0, belt = 0;
+      for (let v = 0; v < surface!.vertexCount; v++) {
+        const [x, y, z] = [0, 1, 2].map((c) => surface!.positions[3 * v + c]);
+        if (Math.abs(x) > Math.abs(surface!.positions[3 * tip])) tip = v;
+        // beside an atom, out across the bond
+        if (Math.abs(Math.abs(x) - 1.13) < 0.1 && Math.hypot(y, z) > Math.hypot(surface!.positions[3 * belt + 1], surface!.positions[3 * belt + 2])) belt = v;
+      }
+      expect(surface!.potentials[tip]).toBeGreaterThan(0);
+      expect(surface!.potentials[belt]).toBeLessThan(0);
+    }, 180_000);
+  }
 
 });
 
@@ -91,11 +94,11 @@ const gaussian = JSON.parse(readFileSync(fileURLToPath(new URL('./references/g09
 describe('the HF charges against Gaussian 09', () => {
   for (const name of ['water', 'methanol', 'formamide', 'hydrogen-chloride', 'hydrogen-bromide', 'boron-trifluoride']) {
     it(name, async () => {
-      const { hfSinglePoint } = await import('../src/geometry/hf-single-point.worker');
+      const { def2SinglePoint } = await import('../src/geometry/def2-single-point.worker');
       const { cm5Corrections } = await import('../src/chem/charge-model/cm5');
       const { geometry, HF } = gaussian.molecules[name];
       const molecule = read(geometry);
-      const result = (await hfSinglePoint(molecule, vendorFile))!;
+      const result = (await def2SinglePoint('hf', molecule, vendorFile))!;
       for (const charges of [result.chelpg, result.hirshfeld!, result.cm5!]) {
         expect(charges.reduce((a, b) => a + b, 0)).toBeCloseTo(0, 6);
       }

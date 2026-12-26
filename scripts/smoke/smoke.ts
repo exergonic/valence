@@ -659,15 +659,15 @@ async function hartreeFockOrbitals(b: Browser) {
     rows: document.querySelectorAll('#mo-list button.orb-item').length,
     selected: document.querySelector('#mo-list button.orb-item.selected .orb-type')?.textContent ?? '',
     top: parseFloat(document.querySelector('#mo-e2 .e2-entry .e2-value')?.textContent ?? '0'),
-    from: document.querySelector('#mo-source-row .active')?.dataset.localizedFrom,
-    status: document.getElementById('mo-hf-status').textContent,
+    from: document.querySelector('#mo-source-row .active')?.dataset.method,
+    status: document.getElementById('mo-def2-status').textContent,
     note: document.getElementById('mo-note').textContent,
   };`);
   await b.run(`
     for (const row of document.querySelectorAll('#mo-list button.orb-item.selected')) row.click();
     [...document.querySelectorAll('#mo-list button.orb-item')].find((row) => /^N\\d+\\(LP\\)/.test(row.textContent)).click();`);
   const gfn2 = await read();
-  await b.run(`document.querySelector('[data-localized-from="hf"]').click();`);
+  await b.run(`document.querySelector('#mo-source-row [data-method="hf"]').click();`);
   let hf = await read();
   for (let waited = 0; waited < 60_000 && hf.rows === 0 && !hf.note; waited += 500) {
     await sleep(500);
@@ -682,6 +682,31 @@ async function hartreeFockOrbitals(b: Browser) {
   const coverage = await sceneCoverage(b);
   const drawn = await b.run(`return document.querySelector('#mo-list button.orb-item.selected') !== null;`);
   check('Localized: its orbital is on screen', drawn && coverage > 0.02, `${(coverage * 100).toFixed(1)}% of the scene`);
+
+  // one method for both views: chosen here, it is the Charge Model's too
+  await b.run(`document.querySelector('#mo-source-row [data-method="wb97xd"]').click();`);
+  let dft = await read();
+  for (let waited = 0; waited < 60_000 && dft.rows === 0 && !dft.note; waited += 500) {
+    await sleep(500);
+    dft = await read();
+  }
+  check('Localized: ωB97X-D runs, and draws the same orbital', dft.from === 'wb97xd' && dft.status === '' && dft.selected === hf.selected
+    && Math.abs(dft.top - hf.top) < 10 && dft.top !== hf.top, `${dft.rows} rows, ${dft.selected}, ${hf.top} → ${dft.top} kcal/mol`);
+  await view(b, 'charge');
+  const shared = await b.run(`return {
+    method: document.querySelector('#charge-method-row .active').dataset.method,
+    dipole: document.getElementById('mol-dipole').title,
+    rows: [...document.querySelectorAll('#structure-facts [data-def2]')].map((row) => row.dataset.def2).join(),
+  };`);
+  check('the method is one choice: the Charge Model view reads ωB97X-D too',
+    shared.method === 'wb97xd' && /ωB97X-D/.test(shared.dipole) && shared.rows === 'hf,wb97xd', JSON.stringify(shared).slice(0, 120));
+  // the finished Hartree–Fock run is still there, at a click
+  await b.run(`document.querySelector('#charge-method-row [data-method="hf"]').click();`);
+  await view(b, 'localized');
+  await sleep(1500);
+  const back = await read();
+  check('Localized: Hartree–Fock’s orbitals come back without a new run', back.from === 'hf' && back.rows === hf.rows && back.top === hf.top,
+    `${back.rows} rows, ${back.top} kcal/mol`);
 
   await pickExample(b, 'Tetrachloronickelate(II) ([NiCl₄]²⁻, triplet)');
   await orbitalsReady(b);
@@ -748,7 +773,7 @@ async function hartreeFockCharges(b: Browser) {
   let status = 'pending';
   for (let waited = 0; waited < 60_000; waited += 500) {
     await sleep(500);
-    status = await b.run(`const s = document.getElementById('hf-status'); return s.classList.contains('hidden') ? '' : s.textContent;`);
+    status = await b.run(`const s = document.getElementById('def2-status'); return s.classList.contains('hidden') ? '' : s.textContent;`);
     if (!status || /could not/.test(status)) break;
   }
   await settle(b, 600);

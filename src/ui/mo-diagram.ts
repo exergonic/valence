@@ -3,8 +3,8 @@
  * canonical orbitals — GFN2-xTB's by default, extended Hückel's beside them —
  * one row per level, ascending, lowest at the bottom, and clicking a row draws
  * that MO over the molecule. **Localized** lists the Pipek–Mezey orbitals —
- * GFN2-xTB's, Hartree–Fock's when the reader chooses them (hf-panel.ts runs
- * it), or extended Hückel's when GFN2 has none to give — also ascending
+ * GFN2-xTB's, Hartree–Fock's or ωB97X-D's when the reader chooses that method
+ * (def2-panel.ts runs it), or extended Hückel's when GFN2 has none to give — also ascending
  * by ⟨φ|H|φ⟩. Both are rows of the same kind, because they describe the same
  * electrons.
  *
@@ -22,8 +22,8 @@
  * degenerate set the count would only partly fill (O₂'s π* pair). The levels
  * are real; the filling would be a lie.
  */
-import type { SceneContext } from '../render';
-import { activeIsoValue, setActiveIsoValue, gfn2LadderOnScreen, gfn2PropertiesOnScreen, hfOrbitalsRefusal, localizedOnScreen, singlePointPending, type LocalizedList } from '../render';
+import type { Method, SceneContext } from '../render';
+import { activeIsoValue, setActiveIsoValue, gfn2LadderOnScreen, gfn2PropertiesOnScreen, def2OnScreen, orbitalsRefusal, localizedOnScreen, singlePointPending, type LocalizedList } from '../render';
 import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
 import { MO_SURFACE_ISOVALUES, MO_SURFACE_PERCENTILES } from '../chem/extended-huckel/mo-surface';
 import type { Molecule } from '../mol-parser';
@@ -40,7 +40,7 @@ import {
 } from './donation-table';
 import { computeFormula } from '../geometry/resolve3d';
 import { GFN2_NOTE } from '../geometry/gfn2-refine';
-import { HF_METHOD } from '../geometry/hf-single-point';
+import { DEF2_METHOD } from '../geometry/def2-single-point';
 import { writeNote, writeViewNotes, type ViewNotes } from './info-note';
 
 const PIPEK_MEZEY_LINK = {
@@ -50,16 +50,22 @@ const PIPEK_MEZEY_LINK = {
 
 /** The calculation a localized list came from, as the app names it. */
 const SOURCE_NAME: Record<LocalizedList['source'], string> = {
-  gfn2: 'GFN2-xTB', hf: HF_METHOD, eh: 'extended Hückel',
+  gfn2: 'GFN2-xTB', hf: DEF2_METHOD.hf.name, wb97xd: DEF2_METHOD.wb97xd.name, eh: 'extended Hückel',
 };
+/** What kind of method it is. */
+const SOURCE_KIND: Record<LocalizedList['source'], string> = {
+  gfn2: 'semiempirical, self-consistent', hf: 'ab initio', wb97xd: 'density functional theory', eh: 'semiempirical',
+};
+/** Whether a list is Hartree–Fock's or ωB97X-D's, at def2-SVP. */
+const fromDef2 = (list: LocalizedList) => list.source === 'hf' || list.source === 'wb97xd';
 
-/** What Hartree–Fock's lists are written in, for either list's fine print. */
+/** What the def2-SVP methods' lists are written in, for either list's fine print. */
 const NATURAL_ORBITALS = 'def2-SVP has several functions to a shell, so the orbitals are written in NBO’s natural atomic '
   + 'orbitals: one 2s and three 2p to a carbon, as the density fills them.';
 
 /** The Pipek–Mezey list's fine print, naming the calculation it localized. */
 function pipekMezeyNotes(list: LocalizedList): ViewNotes {
-  const source = list.source === 'hf' ? `${HF_METHOD} orbitals (ab initio), the core left out` : list.source === 'gfn2'
+  const source = fromDef2(list) ? `${SOURCE_NAME[list.source]} orbitals (${SOURCE_KIND[list.source]}), the core left out` : list.source === 'gfn2'
     ? `GFN2-xTB orbitals (semiempirical, self-consistent)${list.spin ? `, the ${list.spin === 'alpha' ? 'α' : 'β'} spin channel: one electron per orbital` : ''}`
     : 'extended-Hückel orbitals (semiempirical): GFN2-xTB had none to give for this structure';
   return {
@@ -78,7 +84,7 @@ function pipekMezeyNotes(list: LocalizedList): ViewNotes {
     computed: [
       `Pipek–Mezey localization of the ${source}: the delocalized orbitals rearranged into bonds and lone pairs, `
         + 'filled and empty alike.',
-      ...(list.source === 'hf' ? [NATURAL_ORBITALS] : []),
+      ...(fromDef2(list) ? [NATURAL_ORBITALS] : []),
       'The empty ones are the σ*, π* and empty p a Lewis structure has room for, built from intrinsic atomic '
         + 'orbitals as avo_ibo builds them, without the polarization d a heavier atom’s basis adds.',
     ],
@@ -94,7 +100,7 @@ const NBO_LINK = {
 /** The Lewis-structure list's fine print: how to read the anchor and E(2),
  *  including what E(2) cannot be trusted for, and how the orbitals were made. */
 function lewisNotes(list: LocalizedList): ViewNotes {
-  const hf = list.source === 'hf';
+  const def2 = fromDef2(list);
   const share = ((list.lewisShare ?? 0) * 100).toFixed(1);
   return {
     reading: [
@@ -108,22 +114,24 @@ function lewisNotes(list: LocalizedList): ViewNotes {
         + 'the acceptor or both — down to 0.05 kcal/mol, the weak ones faint, so two conformers compare row for '
         + 'row; shift-click a second atom for the donations involving both. Copy gives the rows shown, with the gap '
         + 'E(j) − E(i), the coupling F(i,j) and the donor’s occupancy q, so each E(2) = q·F²/ΔE can be checked.',
-      (hf
-        ? 'Compare E(2) values within one method: Hartree–Fock’s are on the scale NBO reports, and run higher than '
-          + 'GFN2-xTB’s, about double for hyperconjugation. The estimate overstates strong resonance.'
+      (def2
+        ? 'Compare E(2) values within one method: Hartree–Fock’s and ωB97X-D’s are on the scale NBO reports, and run '
+          + 'higher than GFN2-xTB’s, about double for hyperconjugation. The two come out close: ωB97X-D’s smaller gaps '
+          + 'come with smaller couplings, and what grows is the charge that moves, in the occupancies. The estimate '
+          + 'overstates strong resonance.'
         : 'Compare E(2) values with each other, not with NBO’s: the estimate overstates strong resonance, and '
-          + `GFN2-xTB’s hyperconjugation runs at about half of Hartree–Fock’s. For NBO’s scale, choose ${HF_METHOD}.`)
+          + 'GFN2-xTB’s hyperconjugation runs at about half of Hartree–Fock’s. For NBO’s scale, choose HF or ωB97X-D.')
         + ' To see another resonance structure, draw it.',
     ],
     computed: [
       'The Lewis structure you drew, made into orbitals the NBO way from the '
-        + `${hf ? `${HF_METHOD} density (ab initio)` : 'GFN2-xTB density (semiempirical)'}: each `
+        + `${SOURCE_NAME[list.source]} density (${SOURCE_KIND[list.source]}): each `
         + 'lone pair from its own atom, each bond from its two, each antibond its bond’s out-of-phase partner.',
-      ...(hf ? [NATURAL_ORBITALS] : []),
+      ...(def2 ? [NATURAL_ORBITALS] : []),
       `Without their tails they hold ${share}% of the electrons. The rest is delocalization, which E(2) accounts `
         + 'for: the second-order stabilization q·F²/Δε of each donation.'
         + (list.rydbergs > 0
-          ? ` ${list.rydbergs} Rydberg-like orbitals, beyond the atoms’ valence shells (${hf ? 'a second 2p, d' : 'd, and an alkali metal’s p'}), `
+          ? ` ${list.rydbergs} Rydberg-like orbitals, beyond the atoms’ valence shells (${def2 ? 'a second 2p, d' : 'd, and an alkali metal’s p'}), `
             + 'complete the set but are not listed.'
           : ''),
     ],
@@ -523,17 +531,17 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       panelApi.selectHomo();
     });
   }
-  // Whose orbitals the Localized view shows. The reader's pick is kept by
-  // name, so the same orbital is drawn from the other method when it is there:
-  // the two are for comparing. Hartree–Fock's run is hf-panel.ts's, which
-  // listens to the same buttons.
+  // Whose orbitals the Localized view shows: the one method the Charge Model
+  // view reads too. The reader's pick is kept by name, so the same orbital is
+  // drawn from the other method when it is there: they are for comparing. The
+  // run a method needs is def2-panel.ts's, which listens to the same buttons.
   const sourceRow = document.getElementById('mo-source-row');
-  const sourceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#mo-source-row [data-localized-from]'));
+  const sourceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#mo-source-row [data-method]'));
   for (const button of sourceButtons) {
     button.addEventListener('click', () => {
-      const from = button.dataset.localizedFrom === 'hf' ? 'hf' : 'gfn2';
-      if (ctx.display.localizedFrom === from) return;
-      ctx.display.localizedFrom = from;
+      const method = button.dataset.method as Method;
+      if (ctx.display.method === method) return;
+      ctx.display.method = method;
       tablePair = null;
       panelApi.selectRemembered();
     });
@@ -555,9 +563,9 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     methodRow?.classList.toggle('hidden', view !== 'delocalized');
     localizeRow?.classList.toggle('hidden', view !== 'localized');
     sourceRow?.classList.toggle('hidden', view !== 'localized');
-    // the calculation ON SCREEN: GFN2-xTB's list stands in where Hartree–Fock has none
-    const shownFrom = ctx.display.localizedFrom === 'hf' && hfOrbitalsRefusal(ctx) === null ? 'hf' : 'gfn2';
-    for (const b of sourceButtons) b.classList.toggle('active', b.dataset.localizedFrom === shownFrom);
+    // the calculation ON SCREEN: GFN2-xTB's list stands in where the chosen method has none
+    const shownFrom = orbitalsRefusal(ctx) === null ? ctx.display.method : 'gfn2';
+    for (const b of sourceButtons) b.classList.toggle('active', b.dataset.method === shownFrom);
     // the method ON SCREEN: Pipek–Mezey's list stands in when the drawing has no Lewis orbitals
     const shownMethod = ctx.localized?.method ?? ctx.display.localizeMethod;
     for (const b of localizeButtons) b.classList.toggle('active', b.dataset.localize === shownMethod);
@@ -604,10 +612,10 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
   function drawLocalized(): void {
     const shown = localizedOnScreen(ctx);
     const molecule = ctx.currentMolecule;
-    const refusedHf = ctx.display.localizedFrom === 'hf' ? hfOrbitalsRefusal(ctx) : null;
+    const refused = orbitalsRefusal(ctx);
     if (shown === 'pending') {
-      // Hartree–Fock's run says how it is going above, under its switch
-      note.textContent = ctx.display.localizedFrom === 'hf' && !refusedHf ? '' : 'Computing the GFN2-xTB orbitals to localize…';
+      // a def2-SVP run says how it is going above, under its switch
+      note.textContent = ctx.display.method !== 'gfn2' && !refused ? '' : 'Computing the GFN2-xTB orbitals to localize…';
       return;
     }
     const orbitals = shown?.orbitals;
@@ -774,7 +782,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       readout.textContent = `${orbitals.length} localized orbitals · click one to draw it, another to compare`;
     }
     // a refusal is particular to this drawing, so it stays in sight
-    const standIn = refusedHf ? `These are ${SOURCE_NAME[shown.source]}’s orbitals: ${refusedHf}. ` : '';
+    const standIn = refused ? `These are ${SOURCE_NAME[shown.source]}’s orbitals: ${refused}. ` : '';
     if (standIn) note.textContent = standIn;
     if (shown.refusal) {
       writeNote(note, { text: `${standIn}No Lewis-structure orbitals: ${shown.refusal}. These are Pipek–Mezey’s localized `
@@ -865,12 +873,12 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     const copy = e2Panel.querySelector<HTMLButtonElement>('button.e2-copy')!;
     copy.addEventListener('click', async () => {
       const energy = shown.source === 'gfn2' ? gfn2PropertiesOnScreen(ctx)?.energy
-        : shown.source === 'hf' ? ctx.hf?.result.energy : undefined;
+        : shown.source === 'eh' ? undefined : def2OnScreen(ctx, shown.source)?.result.energy;
       const text = donationsText(rows, orbitals, shown.couplings!, orbitalNames(molecule, orbitals), [
         `Valence · second-order donations, E(2) = q(i)·F(i,j)² / (E(j) − E(i)), between the Lewis-structure orbitals `
           + `of ${SOURCE_NAME[shown.source]}`,
         `${computeFormula(molecule.atoms.map((a) => a.element)).formula}`
-          + (energy === undefined ? '' : ` · ${SOURCE_NAME[shown.source]} energy ${energy.toFixed(6)} Eh`),
+          + (energy === undefined ? '' : ` · ${SOURCE_NAME[shown.source]} energy ${energy.toFixed(6)} Eh${shown.source === 'wb97xd' ? ', without its dispersion term' : ''}`),
         atoms.length > 0
           ? `Donations involving ${atoms.map(atomName).join(' and ')}, down to 0.05 kcal/mol`
           : 'Every donation of 0.5 kcal/mol or more (NBO’s print threshold)',
@@ -942,9 +950,9 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       ? ctx.display.localizedSelection.length > 0
       : ctx.display.moIndex !== null;
     for (const control of [smooth, opacity, isovalue]) if (control) control.disabled = !hasSelection;
-    // GFN2's and Hartree–Fock's orbitals are drawn as surfaces only: the
-    // atomic-orbital picture draws extended Hückel's Slater lobes, which
-    // neither basis is. The localized list is one of theirs unless GFN2 failed; until it is known, so is
+    // every method's but extended Hückel's are drawn as surfaces only: the
+    // atomic-orbital picture draws that model's Slater lobes, which no other
+    // basis here is. The localized list is one of theirs unless GFN2 failed; until it is known, so is
     // the switch.
     if (smooth && (gfn2 || (view === 'localized' && ctx.localized?.source !== 'eh'))) {
       smooth.disabled = true;
@@ -1251,7 +1259,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     else draw();
   };
   ctx.onGfn2Orbitals = () => orbitalsLanded(ctx.display.orbitalView === 'localized' || ctx.display.moMethod === 'gfn2');
-  ctx.onHfOrbitals = () => orbitalsLanded(ctx.display.orbitalView === 'localized');
+  ctx.onDef2Orbitals = () => orbitalsLanded(ctx.display.orbitalView === 'localized');
 
   return panelApi;
 }

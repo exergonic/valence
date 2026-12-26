@@ -1,8 +1,9 @@
 /**
- * The Lewis structure and its E(2) read from Hartree–Fock/def2-SVP, through
- * natural atomic orbitals (natural-atomic-orbitals.ts, lewis-orbitals.ts),
- * against NBO 3.1 in Gaussian 09 at the same method, basis and geometry
- * (tests/references/nbo-hf.json).
+ * The Lewis structure and its E(2) read from Hartree–Fock and from ωB97X-D,
+ * both at def2-SVP, through natural atomic orbitals
+ * (natural-atomic-orbitals.ts, lewis-orbitals.ts), against NBO 3.1 in
+ * Gaussian 09 at the same method, basis and geometry
+ * (tests/references/nbo-hf.json, nbo-wb97xd.json).
  *
  * What is pinned is what E(2) is made of: the electrons on each atom, every
  * Lewis orbital's occupancy and energy, and each donation's gap and coupling.
@@ -16,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Molecule } from '../src/mol-parser';
+import type { Def2Method } from '../src/geometry/def2-single-point';
 import { lewisOrbitals, type LewisOrbitals } from '../src/chem/localized-orbitals/lewis-orbitals';
 import { localizeOrbitals } from '../src/chem/localized-orbitals/localize-pm';
 import { orderLocalizedOrbitals } from '../src/chem/localized-orbitals/order-localized';
@@ -36,7 +38,8 @@ interface Reference {
   donations: [number, number, number, number, number][];
 }
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
-const references = (JSON.parse(readFileSync(here('./references/nbo-hf.json'), 'utf-8')) as { molecules: Record<string, Reference> }).molecules;
+const read = (file: string) => (JSON.parse(readFileSync(here(`./references/${file}`), 'utf-8')) as { molecules: Record<string, Reference> }).molecules;
+const references: Record<Def2Method, Record<string, Reference>> = { hf: read('nbo-hf.json'), wb97xd: read('nbo-wb97xd.json') };
 const vendorFile = (name: string) => here(`../vendor/occ-wasm/${name}`);
 
 const EV_PER_HARTREE = 27.211386245988;
@@ -49,23 +52,24 @@ function moleculeOf(name: string): Molecule {
       const [element, x, y, z] = line.trim().split(/\s+/);
       return { element, x: Number(x), y: Number(y), z: Number(z) };
     }),
-    bonds: references[name].bonds.map(([atom1Index, atom2Index, order]) => ({ atom1Index, atom2Index, order })),
+    bonds: references.hf[name].bonds.map(([atom1Index, atom2Index, order]) => ({ atom1Index, atom2Index, order })),
   };
 }
 
 const runs = new Map<string, Promise<{ energy: number; space: NaturalSpace; lewis: LewisOrbitals }>>();
-function run(name: string) {
-  if (!runs.has(name)) {
-    runs.set(name, (async () => {
-      const { hfSinglePoint } = await import('../src/geometry/hf-single-point.worker');
+function run(name: string, method: Def2Method = 'hf') {
+  const key = `${method}:${name}`;
+  if (!runs.has(key)) {
+    runs.set(key, (async () => {
+      const { def2SinglePoint } = await import('../src/geometry/def2-single-point.worker');
       const molecule = moleculeOf(name);
-      const { energy, orbitals: space } = (await hfSinglePoint(molecule, vendorFile))!;
+      const { energy, orbitals: space } = (await def2SinglePoint(method, molecule, vendorFile))!;
       const result = lewisOrbitals(molecule, space!);
       if ('refusal' in result) throw new Error(result.refusal);
       return { energy, space: space!, lewis: result.lewis };
     })());
   }
-  return runs.get(name)!;
+  return runs.get(key)!;
 }
 
 const NBO_KIND: Partial<Record<LocalizedOrbital['character'], Kind>> = {
@@ -84,11 +88,14 @@ function matched(lewis: LewisOrbitals, reference: Reference): number[] {
   });
 }
 
-describe('HF/def2-SVP Lewis orbitals against NBO 3.1', () => {
-  for (const [name, reference] of Object.entries(references)) {
-    it(`${name}: the electrons on each atom, in orthonormal natural atomic orbitals`, async () => {
-      const { energy, space } = await run(name);
-      expect(Math.abs(energy - reference.energy)).toBeLessThan(1e-7);
+describe('the def2-SVP Lewis orbitals against NBO 3.1', () => {
+  // ωB97X-D's energies carry the two programs' different integration grids
+  const cases = (['hf', 'wb97xd'] as const).flatMap((method) =>
+    Object.entries(references[method]).map(([name, reference]) => ({ method, name, reference, grids: method === 'hf' ? 0 : 5e-5 })));
+  for (const { method, name, reference, grids } of cases) {
+    it(`${method} ${name}: the electrons on each atom, in orthonormal natural atomic orbitals`, async () => {
+      const { energy, space } = await run(name, method);
+      expect(Math.abs(energy - reference.energy)).toBeLessThan(1e-7 + grids);
       const electrons = reference.electronsOnAtom.map(() => 0);
       space.basis.forEach((o, i) => { electrons[o.atomIndex] += space.occupancies[i]; });
       electrons.forEach((q, a) => expect(Math.abs(q - reference.electronsOnAtom[a])).toBeLessThan(1e-4));
@@ -100,8 +107,8 @@ describe('HF/def2-SVP Lewis orbitals against NBO 3.1', () => {
       }));
     }, 120_000);
 
-    it(`${name}: every orbital's occupancy and energy, every donation's gap and coupling`, async () => {
-      const { lewis } = await run(name);
+    it(`${method} ${name}: every orbital's occupancy and energy, every donation's gap and coupling`, async () => {
+      const { lewis } = await run(name, method);
       const at = matched(lewis, reference);
       expect(new Set(at).size).toBe(lewis.orbitals.length); // the same Lewis structure, one to one
       reference.orbitals.forEach(([, , occupancy, energy], k) => {
@@ -143,8 +150,8 @@ describe('Hartree–Fock’s orbitals in the Localized view', () => {
       return { element, x: Number(x), y: Number(y), z: Number(z) };
     });
     const water: Molecule = { atoms, bonds: [{ atom1Index: 0, atom2Index: 1, order: 1 }, { atom1Index: 0, atom2Index: 2, order: 1 }] };
-    const { hfSinglePoint } = await import('../src/geometry/hf-single-point.worker');
-    const space = (await hfSinglePoint(water, vendorFile))!.orbitals!;
+    const { def2SinglePoint } = await import('../src/geometry/def2-single-point.worker');
+    const space = (await def2SinglePoint('hf', water, vendorFile))!.orbitals!;
 
     const { default: createOccModule } = await import('../vendor/occ-wasm/occjs.js');
     const M = await createOccModule({ locateFile: vendorFile, print: () => {} });
@@ -200,10 +207,10 @@ describe('Hartree–Fock’s orbitals in the Localized view', () => {
   }, 120_000);
 
   it('draws an orbital where it is: formamide’s C=O π, two lobes across the molecular plane', async () => {
-    const { hfSinglePoint, orbitalSurface } = await import('../src/geometry/hf-single-point.worker');
+    const { def2SinglePoint, orbitalSurface } = await import('../src/geometry/def2-single-point.worker');
     const { lewis } = await run('formamide');
     // a run of its own: the engine draws from its latest alone
-    const { key, orbitals } = (await hfSinglePoint(moleculeOf('formamide'), vendorFile))!;
+    const { key, orbitals } = (await def2SinglePoint('hf', moleculeOf('formamide'), vendorFile))!;
     const space = orbitals!;
     const pi = lewis.orbitals.find((o) => o.character === 'pi')!;
     const surface = (await orbitalSurface({
@@ -228,15 +235,17 @@ describe('Hartree–Fock’s orbitals in the Localized view', () => {
   }, 120_000);
 
   it('takes closed-shell main-group molecules alone, and says why of the rest', async () => {
-    const { hfOrbitalsRefusal } = await import('../src/render/rebuild');
-    const refusal = (elements: string[], multiplicity?: number) => {
+    const { orbitalsRefusal } = await import('../src/render/rebuild');
+    const refusal = (elements: string[], multiplicity?: number, method: 'gfn2' | Def2Method = 'hf') => {
       const currentMolecule: Molecule = { atoms: elements.map((element) => ({ element, x: 0, y: 0, z: 0 })), bonds: [], multiplicity };
-      return hfOrbitalsRefusal({ currentMolecule, hf: null, hfFailed: null } as unknown as Parameters<typeof hfOrbitalsRefusal>[0]);
+      return orbitalsRefusal({ currentMolecule, display: { method }, def2: {}, def2Failed: {} } as unknown as Parameters<typeof orbitalsRefusal>[0]);
     };
     expect(refusal(['O', 'H', 'H'])).toBeNull();
     expect(refusal(['C', 'H', 'H', 'H'])).toMatch(/open shell/); // a doublet by its electron count
     expect(refusal(['O', 'O'], 3)).toMatch(/open shell/);
     expect(refusal(['Zn', 'Cl', 'Cl'])).toMatch(/main-group/);
+    expect(refusal(['O', 'O'], 3, 'wb97xd')).toMatch(/ωB97X-D’s orbitals/);
+    expect(refusal(['O', 'O'], 3, 'gfn2')).toBeNull(); // GFN2 localizes each spin
   });
 
   it('names the natural p orbitals along the molecule’s principal axes', async () => {

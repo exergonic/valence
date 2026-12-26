@@ -1,33 +1,56 @@
 /**
- * ωB97X-D/def2-SVP (Chai and Head-Gordon, 2008) in the vendored engine against
- * Gaussian 09's on the same geometries (tests/references/g09-wb97xd.json).
- * The engine gives the Kohn–Sham energy alone, so Gaussian's empirical
- * dispersion is taken out of its total first. What is left between them is the
- * two programs' integration grids: tens of microhartrees at most.
+ * The on-demand ωB97X-D/def2-SVP single point (Chai and Head-Gordon, 2008;
+ * def2-single-point.worker.ts) against Gaussian 09's on the same geometries:
+ * energies (tests/references/g09-wb97xd.json), the methyl radical's doublet
+ * included, and charges (g09-charges.json). The engine gives the Kohn–Sham
+ * energy alone, so Gaussian's empirical dispersion is taken out of its total
+ * first. What is left between them is the two programs' integration grids:
+ * tens of microhartrees at most. Its Lewis orbitals and E(2) are checked with
+ * Hartree–Fock's (natural-lewis-orbitals.test.ts).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { atomicNumber } from '../src/chem/elements';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { Molecule } from '../src/mol-parser';
+
+beforeAll(() => {
+  // The worker module registers `self.onmessage` at import time.
+  const globals = globalThis as unknown as Record<string, unknown>;
+  if (typeof globals.self === 'undefined') globals.self = globalThis;
+});
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
-const references = (JSON.parse(readFileSync(here('./references/g09-wb97xd.json'), 'utf-8')) as {
-  molecules: Record<string, { atoms: { element: string; x: number; y: number; z: number }[]; energy: number; dispersion: number }>;
-}).molecules;
+const vendorFile = (file: string) => here(`../vendor/occ-wasm/${file}`);
+const { molecules } = JSON.parse(readFileSync(here('./references/g09-wb97xd.json'), 'utf-8')) as {
+  molecules: Record<string, { atoms: Molecule['atoms']; multiplicity?: number; energy: number; dispersion: number }>;
+};
+const gaussian = JSON.parse(readFileSync(here('./references/g09-charges.json'), 'utf-8')) as {
+  molecules: Record<string, { geometry: string; 'wB97X-D'?: { chelpg?: number[]; hirshfeld: number[] } }>;
+};
 
 describe('ωB97X-D/def2-SVP against Gaussian 09', () => {
-  for (const [name, { atoms, energy, dispersion }] of Object.entries(references)) {
+  for (const [name, { atoms, multiplicity = 1, energy, dispersion }] of Object.entries(molecules)) {
     it(`${name}: the energy without its dispersion`, async () => {
-      const { loadOcc } = await import('../src/geometry/load-occ');
-      const M = await loadOcc((file) => here(`../vendor/occ-wasm/${file}`));
-      const positions = M.Mat3N.create(atoms.length);
-      atoms.forEach((a, i) => { positions.set(0, i, a.x); positions.set(1, i, a.y); positions.set(2, i, a.z); });
-      const molecule = new M.Molecule(M.IVec.fromArray(atoms.map((a) => atomicNumber(a.element))), positions);
-      const basis = M.AOBasis.load(molecule.atoms(), 'def2-svp');
-      basis.setPure(true); // def2's d shells are five functions, not six
-      const scf = new M.KohnShamSCF(new M.DFT('wb97x-d', basis), M.SpinorbitalKind.Restricted);
-      scf.setChargeMultiplicity(0, 1);
-      expect(Math.abs(scf.run() - (energy - dispersion))).toBeLessThan(5e-5);
+      const { def2SinglePoint } = await import('../src/geometry/def2-single-point.worker');
+      const result = (await def2SinglePoint('wb97xd', { atoms, bonds: [], multiplicity }, vendorFile))!;
+      expect(result.restricted).toBe(multiplicity === 1);
+      expect(Math.abs(result.energy - (energy - dispersion))).toBeLessThan(5e-5);
+    }, 180_000);
+  }
+
+  for (const [name, { geometry, 'wB97X-D': reference }] of Object.entries(gaussian.molecules)) {
+    if (!reference) continue;
+    it(`${name}: the charges`, async () => {
+      const { def2SinglePoint } = await import('../src/geometry/def2-single-point.worker');
+      const atoms = readFileSync(here(`./references/dft/${geometry}`), 'utf-8').trim().split('\n').slice(2).map((line) => {
+        const [element, x, y, z] = line.trim().split(/\s+/);
+        return { element, x: Number(x), y: Number(y), z: Number(z) };
+      });
+      const { chelpg, hirshfeld } = (await def2SinglePoint('wb97xd', { atoms, bonds: [] }, vendorFile))!;
+      // as Hartree–Fock's (hartree-fock.test.ts): the same grid turned to the
+      // principal axes, and free atoms of our own
+      reference.chelpg?.forEach((q, a) => expect(Math.abs(chelpg[a] - q)).toBeLessThan(0.01));
+      reference.hirshfeld.forEach((q, a) => expect(Math.abs(hirshfeld![a] - q)).toBeLessThan(0.06));
     }, 180_000);
   }
 });

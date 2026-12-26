@@ -16,13 +16,13 @@
  */
 import type { Molecule } from '../mol-parser';
 import type { SceneContext } from '../render';
-import { gfn2LadderOnScreen, gfn2PropertiesOnScreen } from '../render';
+import { def2OnScreen, gfn2LadderOnScreen, gfn2PropertiesOnScreen } from '../render';
 import type { Gfn2ChargeSets, Gfn2Properties } from '../geometry/gfn2-refine';
 import { gfn2ChargeSets } from '../geometry/gfn2-refine';
 import type { Gfn2Ladder } from '../chem/gfn2-xtb/orbital-ladder';
 import type { AtomOrbitals } from '../chem/vsepr/assign-orbitals';
 import type { NormalMode } from '../chem/gfn2-xtb/normal-modes';
-import type { HfSinglePoint } from '../geometry/hf-single-point';
+import type { Def2SinglePoint } from '../geometry/def2-single-point';
 import { thermochemistryOf } from '../render/vibration';
 
 export interface SdfField {
@@ -41,8 +41,8 @@ export interface SdfDataInput {
   chargeSets: Gfn2ChargeSets | null;
   atomOrbitals: AtomOrbitals[] | null;
   vibrations: NormalMode[] | null;
-  /** The Hartree–Fock single point, when one was run for this structure. */
-  hf?: HfSinglePoint | null;
+  /** The Hartree–Fock and ωB97X-D single points run for this structure. */
+  def2?: Def2SinglePoint[];
 }
 
 const HARTREE_PER_EV = 1 / 27.211386245988;
@@ -76,12 +76,17 @@ export function sdfDataFields(input: SdfDataInput): SdfField[] {
       add('GFN2_DIPOLE_DEBYE', `${[x, y, z].map(fixed(4)).join(' ')}  |μ| ${fixed(4)(Math.hypot(x, y, z))}`);
     }
   }
-  if (input.hf) {
-    const hf = input.hf;
-    add('HF_METHOD', `Hartree-Fock/def2-SVP single point at this geometry (${hf.restricted ? 'RHF' : 'UHF'}; OCC, in the browser)`);
-    add('HF_TOTAL_ENERGY_HARTREE', fixed(8)(hf.energy));
-    const [x, y, z] = hf.dipole;
-    add('HF_DIPOLE_DEBYE', `${[x, y, z].map(fixed(4)).join(' ')}  |μ| ${fixed(4)(Math.hypot(x, y, z))}`);
+  for (const run of input.def2 ?? []) {
+    const [x, y, z] = run.dipole;
+    // ωB97X-D's own dispersion is not in the engine: the field's name says so
+    if (run.method === 'hf') {
+      add('HF_METHOD', `Hartree-Fock/def2-SVP single point at this geometry (${run.restricted ? 'RHF' : 'UHF'}; OCC, in the browser)`);
+      add('HF_TOTAL_ENERGY_HARTREE', fixed(8)(run.energy));
+    } else {
+      add('WB97XD_METHOD', `wB97X-D/def2-SVP single point at this geometry (${run.restricted ? 'RKS' : 'UKS'}; OCC, in the browser)`);
+      add('WB97XD_ENERGY_WITHOUT_DISPERSION_HARTREE', fixed(8)(run.energy));
+    }
+    add(`${run.method.toUpperCase()}_DIPOLE_DEBYE`, `${[x, y, z].map(fixed(4)).join(' ')}  |μ| ${fixed(4)(Math.hypot(x, y, z))}`);
   }
   if (ladders) {
     // the frontier per channel: a closed shell has one ladder, an open shell two
@@ -117,9 +122,9 @@ export function sdfDataFields(input: SdfDataInput): SdfField[] {
     add('atom.dprop.GFN2_CHELPG_CHARGE', perAtom(chargeSets.chelpg, charge));
     add('atom.dprop.GFN2_CM5_CHARGE', perAtom(chargeSets.cm5, charge));
   }
-  if (input.hf) {
-    add('atom.dprop.HF_CHELPG_CHARGE', perAtom(input.hf.chelpg, charge));
-    add('atom.dprop.HF_CM5_CHARGE', perAtom(input.hf.cm5, charge));
+  for (const run of input.def2 ?? []) {
+    add(`atom.dprop.${run.method.toUpperCase()}_CHELPG_CHARGE`, perAtom(run.chelpg, charge));
+    add(`atom.dprop.${run.method.toUpperCase()}_CM5_CHARGE`, perAtom(run.cm5, charge));
   }
   if (properties?.spin) add('atom.dprop.GFN2_SPIN_POPULATION', perAtom(properties.spin, charge));
   if (input.atomOrbitals) {
@@ -172,6 +177,6 @@ export async function collectSdfData(ctx: SceneContext): Promise<SdfDataInput | 
     chargeSets,
     atomOrbitals: ctx.atomOrbitals,
     vibrations: ctx.vibrations?.molecule === molecule ? ctx.vibrations.modes : null,
-    hf: ctx.hf?.molecule === molecule ? ctx.hf.result : null,
+    def2: (['hf', 'wb97xd'] as const).flatMap((method) => def2OnScreen(ctx, method)?.result ?? []),
   };
 }

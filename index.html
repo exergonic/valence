@@ -223,11 +223,12 @@
             <span class="ctrl-label">Density from</span>
             <div id="charge-method-row" class="preset-row" role="group" aria-label="Which calculation the density comes from">
               <button class="view-preset-btn active" data-method="gfn2" title="GFN2-xTB: semiempirical, there at once, for any structure.">GFN2-xTB</button>
-              <button class="view-preset-btn" data-method="hf" title="Hartree–Fock/def2-SVP: an ab initio single point at this geometry, run when you choose it.">HF/def2-SVP</button>
+              <button class="view-preset-btn" data-method="hf" title="Hartree–Fock/def2-SVP: an ab initio single point at this geometry, run when you choose it.">HF</button>
+              <button class="view-preset-btn" data-method="wb97xd" title="ωB97X-D/def2-SVP: a density functional’s single point at this geometry, run when you choose it. The best charges and dipoles of the three; two to three times Hartree–Fock’s time.">ωB97X-D</button>
             </div>
-            <p id="hf-status" class="measure-hint hidden"></p>
-            <button id="hf-compute" class="refine-btn hidden"></button>
-            <p id="hf-note" class="measure-hint hidden"></p>
+            <p id="def2-status" class="measure-hint hidden"></p>
+            <button id="def2-compute" class="refine-btn hidden"></button>
+            <p id="def2-note" class="measure-hint hidden"></p>
             <span class="ctrl-label">Charges</span>
             <div id="charge-set-row" class="preset-row" role="group" aria-label="How the density is divided into charges">
               <button class="view-preset-btn active" data-charge-set="chelpg" title="CHELPG: the point charges that best reproduce the potential around the molecule, so the closest to the ESP surface and the dipole. A buried atom’s is poorly determined.">CHELPG</button>
@@ -253,7 +254,7 @@
               <div class="view-notes-body">
                 <p>The labels print point charges: one way of dividing the electron density among the atoms, and there are several. CHELPG asks which charges best make the potential outside; CM5, how much of the density each atom holds.</p>
                 <p>The ESP surface and the dipole come from the method’s full density, which no set of point charges can hold. They stay the same whichever charges the labels print, and need not add up from them.</p>
-                <p>Hartree–Fock/def2-SVP is an ab initio single point at the geometry on screen, run when you choose it here, or its orbitals in the Localized view. Where GFN2-xTB’s semiempirical density misleads — Br₂’s σ-holes are missing from it — Hartree–Fock’s shows them.</p>
+                <p>HF and ωB97X-D, both in the def2-SVP basis, are single points at the geometry on screen, run when you choose them. Where GFN2-xTB’s semiempirical density misleads — Br₂’s σ-holes are missing from it — theirs show them. The choice is the Localized view’s too, so its orbitals and these charges are one calculation’s.</p>
               </div>
             </details>
             <details class="view-notes" id="charge-computed">
@@ -270,15 +271,16 @@
                 <button class="view-preset-btn" data-mo-method="eh" title="Extended Hückel: the textbook orbital picture — fixed atomic parameters, no self-consistency. The Localized view uses it only when GFN2-xTB has no orbitals to give.">Extended Hückel</button>
               </div>
               <div id="mo-source-row" class="preset-row hidden" role="group" aria-label="Which calculation the localized orbitals come from">
-                <button class="view-preset-btn active" data-localized-from="gfn2" title="GFN2-xTB: semiempirical, there at once, for any structure. Its donations come in the right order, but small: hyperconjugation at about half of Hartree–Fock’s.">GFN2-xTB</button>
-                <button class="view-preset-btn" data-localized-from="hf" title="Hartree–Fock/def2-SVP: an ab initio single point at this geometry, run when you choose it. Its E(2) is on the scale NBO reports. Closed-shell main-group molecules.">HF/def2-SVP</button>
+                <button class="view-preset-btn active" data-method="gfn2" title="GFN2-xTB: semiempirical, there at once, for any structure. Its donations come in the right order, but small: hyperconjugation at about half of Hartree–Fock’s.">GFN2-xTB</button>
+                <button class="view-preset-btn" data-method="hf" title="Hartree–Fock/def2-SVP: an ab initio single point at this geometry, run when you choose it. Its E(2) is on the scale NBO reports. Closed-shell main-group molecules.">HF</button>
+                <button class="view-preset-btn" data-method="wb97xd" title="ωB97X-D/def2-SVP: a density functional’s single point at this geometry, run when you choose it. Its E(2) comes close to Hartree–Fock’s; its lone pairs give away a little more. Closed-shell main-group molecules.">ωB97X-D</button>
               </div>
               <div id="mo-localize-row" class="preset-row hidden" role="group" aria-label="How the orbitals are localized">
                 <button class="view-preset-btn active" data-localize="lewis" title="The Lewis structure you drew, as NBO-style orbitals: each lone pair and bond on its own atoms, its antibond beside it — and E(2), what each donation from a filled orbital into an empty one is worth.">Lewis structure</button>
                 <button class="view-preset-btn" data-localize="pipek-mezey" title="Pipek–Mezey: the orbitals find their own bonds and lone pairs, each with the small tails that turn it back into the delocalized orbitals. A tick marks the ones a drawn orbital mixes with.">Pipek–Mezey</button>
               </div>
-              <p id="mo-hf-status" class="measure-hint hidden"></p>
-              <button id="mo-hf-compute" class="refine-btn hidden"></button>
+              <p id="mo-def2-status" class="measure-hint hidden"></p>
+              <button id="mo-def2-compute" class="refine-btn hidden"></button>
               <div id="mo-spin-row" class="preset-row hidden" role="group" aria-label="Spin channel">
                 <button class="view-preset-btn active" data-mo-spin="alpha" title="The α (spin-up) orbitals of this open shell">α spin</button>
                 <button class="view-preset-btn" data-mo-spin="beta" title="The β (spin-down) orbitals: one electron fewer for each unpaired one">β spin</button>
