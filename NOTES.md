@@ -7442,3 +7442,35 @@ one method, so a picture never carries another method's number.
   link takes about five minutes on one core.
   The gradient is asked for only at the surface's vertices: with ψ alone on the
   grid, formamide's first surface takes 0.3 s in Node, not 1.2.
+
+## ωB97X-D, and which dispersion (2026-12-25)
+
+The user wants the DFT engine built around ωB97X-D, and asked whether D3 or D4
+suits it. Measured before answering (runs in `~/orca_calcs/wb97xd-check/`), all
+def2-SVP:
+
+- **OCC can run the 2008 functional itself.** libxc has it
+  (`hyb_gga_xc_wb97x_d`, ω 0.2, 22.2 % short-range exchange) and OCC's list of
+  methods is a data file: one line adds it. Against Gaussian 09's `wB97XD`
+  less its dispersion term, 3e-6 Eh off for water and 2e-5 for formamide,
+  as plain ωB97X is (the grids differ).
+- **Its own dispersion is a dozen lines**: Grimme's D2 C6 and radii, damped
+  by 1/(1 + 6 (R/R₀)⁻¹²). By hand it gives Gaussian's term to 1e-9 Eh for
+  water, formamide and butadiene.
+- **Dispersion never reaches the orbitals.** It is a sum over atom pairs added
+  to the energy, so E(2), the ESP, charges and dipole do not feel it; D3 or D4
+  would change a relative energy only. Each is fitted with its functional,
+  though: ωB97X-D3 is another functional (ω 0.25, 19.6 %), and a D3 or D4 term
+  is not to be put on ωB97X-D.
+- **Only the original has an oracle for E(2)**: Gaussian 09 runs it with NBO
+  3.1.
+- **E(2) hardly moves from HF's**, by NBO 3.1's print, kcal/mol:
+
+| donation | HF | ωB97X-D | gap, HF | gap, ωB97X-D |
+|---|---|---|---|---|
+| formamide n(N) → π* | 87.1 | 87.0 | 0.61 | 0.42 |
+| formamide n(O) → σ*(C–N) | 30.3 | 29.6 | 1.19 | 0.89 |
+| butadiene π → π* | 18.9 | 18.7 | 0.61 | 0.48 |
+
+  The gap (Eh) falls by a quarter or so and the coupling falls with it. The
+  spec draft's hope that DFT's lower virtuals raise E(2) does not hold here.
