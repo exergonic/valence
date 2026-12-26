@@ -16,9 +16,10 @@
  */
 import { def2OnScreen, orbitalsRefusal, type SceneContext } from '../render';
 import type { Molecule } from '../mol-parser';
-import { cancelDef2, def2Seconds, def2SinglePoint, Def2Cancelled, DEF2_METHOD, type Def2Method } from '../geometry/def2-single-point';
+import { cancelDef2, def2Seconds, def2SinglePoint, Def2Cancelled, DEF2_METHOD, WB97XD_LINK, type Def2Method } from '../geometry/def2-single-point';
 import { espVmax } from '../chem/charge-model/esp';
 import { isDBlock } from '../chem/elements';
+import { writeNote } from './info-note';
 import { ASK_ABOVE_SECONDS } from './long-runs';
 
 const METAL_NOTE = 'A note: Hartree–Fock leaves out electron correlation, which matters more in a transition-metal '
@@ -94,9 +95,10 @@ export function setupDef2Panel(ctx: SceneContext): void {
       dt.textContent = DEF2_METHOD[method].short;
       const dd = document.createElement('dd');
       const shell = method === 'hf' ? (result.restricted ? 'RHF' : 'UHF') : (result.restricted ? 'RKS' : 'UKS');
-      dd.textContent = `${DEF2_METHOD[method].name} single point (${shell}, ${result.basisFunctions} basis functions): `
+      const text = `${DEF2_METHOD[method].name} single point (${shell}, ${result.basisFunctions} basis functions): `
         + `${result.energy.toFixed(6).replace('-', '−')} Eh, `
         + `in ${Math.round(result.seconds)} s`;
+      writeNote(dd, method === 'wb97xd' ? { text: `${text}.`, link: WB97XD_LINK } : text);
       row.append(dt, dd);
       facts.append(row);
     }

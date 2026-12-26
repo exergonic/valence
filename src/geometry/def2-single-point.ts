@@ -23,6 +23,13 @@ export const DEF2_METHOD: Record<Def2Method, { name: string; short: string }> = 
   wb97xd: { name: 'ωB97X-D/def2-SVP', short: 'ωB97X-D' },
 };
 
+/** ωB97X-D's paper, linked wherever the app says how it computed something with
+ *  the functional, as GFN2-xTB's is. */
+export const WB97XD_LINK = {
+  label: 'Chai & Head-Gordon, PCCP 2008',
+  href: 'https://doi.org/10.1039/b810189b',
+};
+
 /** Thrown into a run's promise when the user cancels it. */
 export class Def2Cancelled extends Error {
   constructor() {

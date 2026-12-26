@@ -250,6 +250,7 @@ The rules the code keeps are in [AGENTS.md](./AGENTS.md); the reasons and measur
 ## Standing on the shoulders of
 
 - **GFN2-xTB:** C. Bannwarth, S. Ehlert, S. Grimme, *J. Chem. Theory Comput.* **2019**, 15, 1652. [Article](https://doi.org/10.1021/acs.jctc.8b01176).
+- **ωB97X-D:** J.-D. Chai, M. Head-Gordon, *Phys. Chem. Chem. Phys.* **2008**, 10, 6615. [Article](https://doi.org/10.1039/b810189b).
 - **[OCC](https://github.com/peterspackman/occ)**, Peter Spackman's quantum chemistry library, whose GFN2-xTB, geometry optimiser, Hartree–Fock and ωB97X-D run here as WebAssembly (LGPL-3, vendored in `vendor/occ-wasm/`).
 - **Pipek–Mezey localization:** J. Pipek, P. G. Mezey, *J. Chem. Phys.* **1989**, 90, 4916. [Article](https://doi.org/10.1063/1.456588).
 - **Quasi-RRHO entropies:** S. Grimme, *Chem. Eur. J.* **2012**, 18, 9955. [Article](https://doi.org/10.1002/chem.201200497).

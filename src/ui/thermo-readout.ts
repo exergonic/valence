@@ -32,7 +32,7 @@
  * exact (tests/thermochemistry.test.ts, "the ledger … adds up").
  */
 import type { EnergySource, Method } from '../render';
-import { DEF2_METHOD } from '../geometry/def2-single-point';
+import { DEF2_METHOD, WB97XD_LINK } from '../geometry/def2-single-point';
 import { GAS_CONSTANT_HARTREE_PER_K, type ModeShare, type Thermochemistry } from '../chem/gfn2-xtb/thermochemistry';
 
 const KCAL_PER_HARTREE = 627.5094740631;
@@ -225,7 +225,8 @@ function foldedHtml(t: Thermochemistry, method: Method): string {
     + 'C<sub>p</sub> counts translation’s 3/2 R with the R of pV, as xtb and MolCalc book it. '
     + 'On GFN2-xTB’s frequencies: semiempirical, typically within 5–10 % of experiment.</p>'
     + (method === 'gfn2' ? '' : `<p>E is ${DEF2_METHOD[method].name}’s, at GFN2-xTB’s minimum; the geometry, the vibrations and every step `
-      + 'above E are GFN2-xTB’s. A better energy on a cheaper method’s geometry is the usual recipe.</p>')
+      + 'above E are GFN2-xTB’s. A better energy on a cheaper method’s geometry is the usual recipe.'
+      + (method === 'wb97xd' ? ` <a href="${WB97XD_LINK.href}" target="_blank" rel="noopener noreferrer">${WB97XD_LINK.label}</a>` : '') + '</p>')
     + `${notes}</details>`;
 }
 

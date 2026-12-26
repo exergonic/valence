@@ -32,7 +32,7 @@ import { fockCouplings } from '../chem/localized-orbitals/fock-couplings';
 import { isDBlock, lowestMultiplicity } from '../chem/elements';
 import { lewisOrbitals } from '../chem/localized-orbitals/lewis-orbitals';
 import { inEngineBasis, type NaturalSpace } from '../chem/localized-orbitals/natural-atomic-orbitals';
-import { DEF2_METHOD, def2OrbitalSurface, type Def2Method } from '../geometry/def2-single-point';
+import { DEF2_METHOD, WB97XD_LINK, def2OrbitalSurface, type Def2Method } from '../geometry/def2-single-point';
 import type { OrbitalSurface, OrbitalSurfaceRequest } from '../geometry/orbital-surface';
 import { firstView, framingDistance } from './view-orientation';
 import type { Molecule } from '../mol-parser';
@@ -201,9 +201,14 @@ export function syncChargeControls(ctx: SceneContext) {
     note.classList.toggle('hidden', note.textContent === '');
   }
   const about = document.querySelector('#charge-computed .view-notes-body');
-  if (about) about.replaceChildren(...[...CHARGE_SET_ABOUT[set], METHOD_ABOUT[method]].map((text) => {
+  if (about) about.replaceChildren(...[...CHARGE_SET_ABOUT[set], METHOD_ABOUT[method]].map((text, i, all) => {
     const p = document.createElement('p');
     p.textContent = text;
+    if (method === 'wb97xd' && i === all.length - 1) {
+      const link = document.createElement('a');
+      Object.assign(link, { href: WB97XD_LINK.href, target: '_blank', rel: 'noopener noreferrer', textContent: WB97XD_LINK.label });
+      p.append(' ', link);
+    }
     return p;
   }));
 }
