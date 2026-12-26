@@ -4,8 +4,8 @@
  * HF charge set or Hartree–Fock's localized orbitals — never a geometry, never
  * unasked.
  *
- * Not preloaded, unlike GFN2: the engine (~1.5 MB compressed) is fetched the
- * first time it is asked for, and the browser's cache keeps it after.
+ * The engine is the one GFN2 loads at startup (load-occ.ts); this worker, with
+ * its own copy of it, starts the first time it is asked for.
  */
 import type { Molecule } from '../mol-parser';
 import { workerClient } from './worker-client';

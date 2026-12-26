@@ -1,5 +1,4 @@
 /// <reference lib="webworker" />
-/// <reference types="vite/client" />
 /**
  * GFN2-xTB geometry optimisation, off the main thread.
  *
@@ -7,7 +6,7 @@
  * (extended tight binding) rather than a force field, structurally right where
  * a force field is not (hypervalent centres, untabled elements). When it cannot
  * deliver a minimum the pipeline shows the unrefined start and says so — there
- * is no second engine behind it. Costs ~3 MB of wasm, loaded at startup.
+ * is no second geometry engine behind it. Loaded at startup (load-occ.ts).
  *
  * Everything below the API boundary is OCC's, and OCC is not consistent about
  * units or conventions. The traps, all verified against the Fortran xTB
@@ -20,8 +19,7 @@
  *   - the engine is single-threaded by construction: the vendored build links
  *     without -pthread (occ-valence.patch), because a threaded build needs
  *     SharedArrayBuffer, which needs COOP/COEP headers, which GitHub Pages
- *     cannot set. setNumThreads(1) below is a harmless leftover — TBB is
- *     linked but never spawns a thread — not what keeps this deployable.
+ *     cannot set.
  *   - the preloaded share/ tree is mounted at '/'.
  */
 import { fillMissingHydrogens } from '../chem/fill-hydrogens';
@@ -43,9 +41,7 @@ import {
   type OptimizationResult,
 } from 'mmff94-ts';
 import { toMMFFMol } from './mmff94-molecule';
-import createOccModule from '../../vendor/occ-wasm/occjs.js';
-import wasmUrl from '../../vendor/occ-wasm/occjs.wasm?url';
-import dataUrl from '../../vendor/occ-wasm/occjs.data?url';
+import { loadOcc } from './load-occ';
 import type { Molecule } from '../mol-parser';
 
 // The library is only the stepper here — the energy and gradient are GFN2's —
@@ -219,44 +215,6 @@ export interface Gfn2Held {
   bondOrders: number[] | null;
 }
 
-let modulePromise: Promise<any> | null = null;
-
-/**
- * Load the wasm once per worker. Vite emits the wasm and its preloaded data as
- * hashed assets (`?url`), so both paths are known at build time. There is no
- * public/ copy: exactly one of each ships, and nothing needs locating at
- * runtime.
- *
- * `locateFile` is injectable so a test can point the engine at the vendored
- * files on disk (under Node the glue reads them from the filesystem).
- */
-function loadGfn2(
-  locateFile: (path: string) => string = (path: string) =>
-    path.endsWith('.wasm') ? wasmUrl : path.endsWith('.data') ? dataUrl : path,
-): Promise<any> {
-  if (!modulePromise) {
-    modulePromise = (async () => {
-      // The SCF prints its table for every energy evaluation straight to
-      // stdout — outside OCC's logger, so no log level silences it — and an
-      // optimisation makes thousands of evaluations: 409 851 console lines for
-      // one cyclopropenyl-anion run (measured 2026-10-05), slower to print than
-      // to compute. Emscripten routes stdout through `print`; drop it. stderr
-      // (`printErr`) is left alone, so a real error still reaches the console.
-      const module = await createOccModule({ locateFile, print: () => {} });
-      module.setNumThreads?.(1);
-      module.setDataDirectory?.('/');
-      // OCC's own logger, by name: the LogLevel enum binding does not map onto
-      // spdlog's levels — passing LogLevel.WARN made it four times noisier.
-      module.setLogLevelString?.('warn');
-      return module;
-    })().catch((err) => {
-      modulePromise = null;
-      throw err;
-    });
-  }
-  return modulePromise;
-}
-
 function elementToZ(element: string): number {
   const z = atomicNumber(element);
   if (!z) throw new Error(`GFN2: no atomic number for element ${element}`);
@@ -350,7 +308,7 @@ export async function optimizeWithGfn2(
   // anything that does.
   if (count === 1) throw new Error('a single atom has no geometry to optimise');
 
-  const M = await (locateFile ? loadGfn2(locateFile) : loadGfn2());
+  const M = await loadOcc(locateFile);
   const totalCharge = molecule.atoms.reduce((sum, a) => sum + (a.charge ?? 0), 0);
   // A sketch carries no spin: unless one was chosen (or an example sets it),
   // run at the lowest the electron count allows — an odd count cannot be a
@@ -841,7 +799,7 @@ export async function hessianSeconds(
   const molecule = fillMissingHydrogens(input);
   const count = molecule.atoms.length;
   if (count < 2) return null;
-  const M = await (locateFile ? loadGfn2(locateFile) : loadGfn2());
+  const M = await loadOcc(locateFile);
   const flat = molecule.atoms.flatMap((a) => [a.x, a.y, a.z]);
   const calc = M.XtbCalculator.fromMolecule(occMolecule(M, molecule.atoms, flat));
   try {
@@ -875,7 +833,7 @@ export async function hessianSeconds(
  */
 export async function energyAt(molecule: Molecule, locateFile?: (path: string) => string): Promise<number | null> {
   if (molecule.atoms.length === 0) return null;
-  const M = await (locateFile ? loadGfn2(locateFile) : loadGfn2());
+  const M = await loadOcc(locateFile);
   const calc = M.XtbCalculator.fromMolecule(occMolecule(M, molecule.atoms, molecule.atoms.flatMap((a) => [a.x, a.y, a.z])));
   try {
     const multiplicity = molecule.multiplicity ?? lowestMultiplicity(molecule.atoms);
@@ -1072,7 +1030,7 @@ export async function propertiesAt(
 ): Promise<Gfn2Properties | null> {
   const count = molecule.atoms.length;
   if (count === 0) return null;
-  const M = await (locateFile ? loadGfn2(locateFile) : loadGfn2());
+  const M = await loadOcc(locateFile);
   // In the principal-axis frame — the one extended Hückel solves in — so a p
   // orbital here is the same px/py/pz as there, and the irrep labels and the
   // degenerate-set canonicalization can be shared. Energies, charges and bond
@@ -1189,7 +1147,7 @@ export async function propertiesAt(
 /** One GFN2 orbital's surface, traced in the frame the calculation ran in and
  *  brought back to the molecule's coordinates. */
 async function orbitalSurface(request: OrbitalSurfaceRequest): Promise<OrbitalSurface | null> {
-  const M = await loadGfn2();
+  const M = await loadOcc();
   if (!kept || kept.key !== request.key) return null;
   const { calc, signs, frame } = kept;
   const coefficients = request.coefficients.map((c, mu) => c * signs[mu]);
@@ -1275,7 +1233,7 @@ function coreDensityAt(atoms: FramedAtom[], x: number, y: number, z: number): nu
  * once.
  */
 export async function espSurface(key: number): Promise<Gfn2EspSurface | null> {
-  const M = await loadGfn2();
+  const M = await loadOcc();
   if (!kept || kept.key !== key || typeof kept.calc.densityValues !== 'function') return null;
   const { calc, frame } = kept;
   const atoms = frame.atoms;
@@ -1335,7 +1293,7 @@ export interface Gfn2ChargeSets {
  * (Hirshfeld, then CM5). Built only when asked for.
  */
 export async function chargeSets(key: number): Promise<Gfn2ChargeSets | null> {
-  const M = await loadGfn2();
+  const M = await loadOcc();
   if (!kept || kept.key !== key) return null;
   const { calc, frame, netCharge } = kept;
   const atoms = frame.atoms;
@@ -1441,7 +1399,7 @@ async function run(task: Task, id: number, molecule?: Molecule, surface?: Orbita
   switch (task) {
     // instantiate the engine and nothing else — the page asks at startup, so
     // the first optimisation does not wait on the download
-    case 'load': await loadGfn2(); return true;
+    case 'load': await loadOcc(); return true;
     case 'properties': return propertiesAt(molecule!);
     case 'energy': return energyAt(molecule!);
     case 'surface': return orbitalSurface(surface!);

@@ -1,8 +1,15 @@
-# occjs — vendored GFN2-xTB engine
+# occjs — the vendored quantum-chemistry engine
 
-The JavaScript/WebAssembly bindings (`occjs` target) of OCC's **in-tree**
-GFN2-xTB implementation, used as the default geometry engine of Valence's local
-pipeline.
+The JavaScript/WebAssembly bindings (`occjs` target) of OCC, holding the three
+methods Valence uses in one file (since 2026-12-26; before, Hartree–Fock was a
+second engine, `vendor/occ-hf-wasm/`):
+
+- **GFN2-xTB**, OCC's in-tree implementation: the geometry engine of the local
+  pipeline, and the single point behind every view;
+- **Hartree–Fock/def2-SVP**, the single point run on request
+  (`src/geometry/hf-single-point.worker.ts`);
+- **ωB97X-D/def2-SVP** (Chai and Head-Gordon, 2008), its Kohn–Sham energy
+  without the empirical dispersion, checked but not yet used by a view.
 
 - **Upstream:** <https://github.com/peterspackman/occ>
 - **Commit:** `daa085a9aded68d11d127a608179cb9984869a05`, tag **`v0.10.1`**.
@@ -38,15 +45,14 @@ git checkout v0.10.1
 
 **2. Prune the bindings in `src/occjs.cpp`.** Register only what the app calls:
 a registered binding is *reachable code*, so the linker cannot discard what it
-pulls in. The solvent registration alone anchors ~12 MB — its driver runs
-HF/SCF/DFT for surface charges, pulling libxc, the integral engines and
-libcint — so it stays off (the app's only geometry path is gas-phase xTB, and
+pulls in. The solvent registration alone anchors ~12 MB, so it stays off (the app's only geometry path is gas-phase xTB, and
 upstream `XtbCalculator::set_solvent` is a stub that returns false).
 
 ```cpp
 EMSCRIPTEN_BINDINGS(occ) {
     register_core_bindings();      // Molecule, Mat3N, IVec, logging, threading
     register_xtb_bindings();       // GFN2-xTB — the geometry engine
+    register_valence_qm_bindings(); // Hartree–Fock and ωB97X-D (step 3e)
     register_opt_bindings();       // geometry optimiser, TS search, NEB (trimmed — step 3b)
     // register_solvent_bindings(); // COSMO-RS solvents
     // register_qm_bindings();      // register_correlation_bindings();
@@ -60,9 +66,9 @@ EMSCRIPTEN_BINDINGS(occ) {
 }
 ```
 
-Only the `core`, `xtb` and `opt` binding sources are compiled — `src/CMakeLists.txt`'s
-`JS_BINDING_SOURCES` lists `js/core_bindings.cpp`, `js/xtb_bindings.cpp` and
-`js/opt_bindings.cpp` (the rest still link ~0.5 MB of dead glue); the `fromXyzFile`/`fromXyzString` Molecule bindings are
+Only the `core`, `xtb`, `opt` and Valence's own binding sources are compiled — `src/CMakeLists.txt`'s
+`JS_BINDING_SOURCES` lists `js/core_bindings.cpp`, `js/xtb_bindings.cpp`,
+`js/opt_bindings.cpp` and `js/valence_qm_bindings.cpp` (the rest still link ~0.5 MB of dead glue); the `fromXyzFile`/`fromXyzString` Molecule bindings are
 removed (the app builds molecules from atoms); the allocator is emscripten's
 default (no `MALLOC=mimalloc`, which costs size for no single-threaded gain).
 
@@ -73,7 +79,7 @@ Thread support is removed at the link. TBB is linked by archive path
 `fmt::fmt` — any `-pthread` on the link forces shared wasm memory, which needs
 COOP/COEP headers no static host serves, so without this the module cannot
 even instantiate in production browsers. The engine is single-threaded
-throughout (the GFN2 path never calls into TBB), so nothing is lost.
+throughout.
 
 **3. Prune `src/js/xtb_bindings.cpp`.** Drop the nine bindings that name types
 from the stubbed modules: `fromDimer`, `fromCrystal`, `toCrystal`,
@@ -83,8 +89,7 @@ from the stubbed modules: `fromDimer`, `fromCrystal`, `toCrystal`,
 
 **3b. Trim `src/js/opt_bindings.cpp` to the optimiser.** Upstream also registers
 `HessianEvaluator<HartreeFock>` and `HessianEvaluator<DFT>` and the XYZ writer,
-which anchor the HF/DFT/integral code: measured, they take the wasm from 2.3 to
-14 MB (gzip 0.76 → 4.7 MB). Delete the `occ/qm/hessians.h`, `occ/qm/hf.h`,
+which the app never calls and which anchor much code. Delete the `occ/qm/hessians.h`, `occ/qm/hf.h`,
 `occ/dft/dft.h` and `occ/io/xyz.h` includes and the `occ::qm`/`occ::dft` using
 lines, the two `HessianEvaluator` classes and the `moleculeToXYZ*` functions.
 What remains is `GeometryOptimizer` (minima and first-order saddle points),
@@ -127,15 +132,37 @@ coordinates when a bend nears 0° or a bent fragment (HCN) goes straight.
 From 2026-12-17 to 2026-12-25 Valence carried its own patch for the first of
 these. Drop this step at the first release after v0.10.1 that has the fix.
 
-The complete set of source modifications — steps 2–3d — is
+**3e. Hartree–Fock and ωB97X-D (2026-12-26).** A new file,
+`src/js/valence_qm_bindings.cpp`, registers what the app calls of them and
+nothing else, under upstream's names where upstream has the function;
+upstream's own `qm_bindings.cpp` and `dft_bindings.cpp` also register
+gradients, Hessians, external potentials and file formats. Four functions are
+Valence's: `AOBasis.orbitalValues(points, coefficients, derivatives)` (ψ, and
+with derivatives = 1 its gradient), `AOBasis.aoAtoms` / `aoAngularMomenta` (as
+the GFN2 calculator has them), `Wavefunction.electricPotential(points)` (the
+exact potential: nuclei less any ECP core, plus electrons) and
+`Wavefunction.dipoleMoment()` (each nucleus at Z less its ECP core electrons;
+OCC's own `compute_multipoles<1>` counts the full Z, wrong for iodine and
+beyond).
+
+**3f. libxc cut to one functional (2026-12-26).** libxc finds its functionals
+through six tables, and whatever a table names the linker must keep: with all
+of them the engine is 5.15 MB gzip, with ωB97X-D alone 2.1. The patch to
+`3rdparty/CMakeLists.txt` rewrites the tables after libxc is fetched and turns
+off its second derivatives (`DISABLE_FXC`), which the SCF does not use.
+`share/methods/dft_methods.json` then defines `wb97x-d` and nothing else;
+another functional needs a line there and one in the tables.
+
+The complete set of source modifications — steps 2–3f — is
 `occ-valence.patch` in this directory (`git diff` of the build tree against
-the pinned commit, `share/` excluded): `git apply occ-valence.patch` on a
+the pinned commit, `share/` excluded but for `share/methods`; `git add -N` the
+new files first): `git apply occ-valence.patch` on a
 fresh clone reproduces the tree, then steps 4–5.
 
 **4. Move aside the unread `share/` data** (the `--preload-file share@/` link
-packs the whole tree, so absent files simply don't ship): `share/basis`
-(HF/DFT basis sets, 7.4 MB), `share/dftd3` (read only by the D3 loader — GFN2
-uses D4) and `share/sgdata.json` (crystal space-group data).
+packs the whole tree, so absent files simply don't ship): `share/basis` but
+for `share/basis/def2-svp.json`, `share/dftd3` (read only by the D3 loader —
+GFN2 uses D4) and `share/sgdata.json` (crystal space-group data).
 
 **5. Configure and build.**
 
@@ -183,21 +210,23 @@ which needs COOP/COEP headers, which GitHub Pages cannot serve — single-thread
 is what makes this deployable as a static site at all.
 
 Registered bindings: `core` (Molecule, Mat3N, IVec, logging, threading),
-`xtb` (the GFN2 engine) and a trimmed `opt` (the optimiser the app
-optimises with — step 3b). Everything else upstream registers — QM, DFT,
-solvent/COSMO-RS, crystals and the rest — stays commented out; uncomment a
+`xtb` (the GFN2 engine), a trimmed `opt` (the optimiser the app
+optimises with — step 3b) and Valence's own for Hartree–Fock and ωB97X-D
+(step 3e). Everything else upstream registers — solvent/COSMO-RS, crystals
+and the rest — stays commented out; uncomment a
 line to restore that capability (rebuild required). The preloaded data is the
-GFN2 parameters (`share/xtb`), the D4 tables (`share/dftd4`), COSMO/SMD data
+GFN2 parameters (`share/xtb`), the D4 tables (`share/dftd4`), def2-SVP
+(`share/basis`), the functional's definition (`share/methods`), COSMO/SMD data
 (`share/solvent`, kept for a future solvation path) and small tables.
 
-| file | raw | gzip |
-|---|---|---|
-| `occjs.wasm` | 4,492 KiB | 1,253 KiB |
-| `occjs.data` | 330 KiB | 71 KiB |
-| `occjs.js` | 131 KiB | 32 KiB |
+| file | raw | gzip | md5 |
+|---|---|---|---|
+| `occjs.wasm` | 8.20 MB | 1.96 MB | `940e2b79f02ce07d32cfb8d74051705a` |
+| `occjs.data` | 0.57 MB | 0.11 MB | `8327cc219e875c83236cc0061abe2193` |
+| `occjs.js` | 0.14 MB | 0.03 MB | `6149030fef98f5f27075944c63342b4b` |
 
-About **1.3 MiB gzip** in total, lazily loaded,
-single-threaded, on a static host.
+About **2.1 MB gzip** in total, loaded at startup, single-threaded, on a
+static host. The two engines before it came to 2.8 MB, 1.3 of them at startup.
 
 ## Verification
 
@@ -312,6 +341,26 @@ The wasm is 1.5 MB larger (+310 KB gzip). Upstream now compiles everything
 with `-fexceptions`, so an error inside the library is caught instead of
 aborting the module; that is the likely cause, not measured.
 
+### The one engine (2026-12-26)
+
+GFN2-xTB, Hartree–Fock and ωB97X-D in one file. HF moved from OCC 5644eaf to
+v0.10.1 with it. Against the two engines it replaces, on water, formamide and
+butadiene: GFN2's energies and gradients are the same to the last digit, HF's
+energies to 10⁻⁹ Eh, its CHELPG charges to 2 × 10⁻⁶ e; HF takes the same time,
+and GFN2 the same within a few per cent (butadiene's gradient 3.4–3.7 ms before,
+3.5–3.9 after). A clean checkout built by this recipe gives the same bytes.
+
+Hartree–Fock/def2-SVP against ORCA 6.1.1 (`NoRIJCOSX TightSCF`), on identical
+geometries — `tests/hartree-fock.test.ts` holds every energy to 10⁻⁶ Eh and
+every dipole to 10⁻³ e·bohr: water, formaldehyde, HI (the def2 ECP on I), Br₂
+and triplet O₂ among them. CHELPG charges differ from ORCA's by up to 0.05 e:
+CHELPG is defined by its grid and radii, which the two programs choose
+differently.
+
+ωB97X-D/def2-SVP against Gaussian 09's, its dispersion taken out
+(`tests/wb97xd.test.ts`): 3 × 10⁻⁶ Eh off for water, 2 × 10⁻⁵ for formamide,
+the grids' difference.
+
 ## API notes for callers
 
 The bindings are raw embind, and the units are **not** uniform:
@@ -330,4 +379,12 @@ The bindings are raw embind, and the units are **not** uniform:
   instantiates without COOP/COEP headers. `setNumThreads(1)` is still called,
   but TBB stays linked yet idle — the engine never spawns a thread.
 
-`src/geometry/gfn2-refine.worker.ts` encodes all of this; read it first.
+- **def2 is spherical.** `AOBasis.load` gives Cartesian d and f shells unless
+  `setPure(true)` is called — another basis, millihartrees from every other
+  program's def2-SVP.
+- An open shell's `electronDensity` comes back as every point's α density,
+  then every point's β density (2 × points rows).
+- The SCF prints its table to stdout: `load-occ.ts` drops `print`.
+
+`src/geometry/gfn2-refine.worker.ts` and `hf-single-point.worker.ts` encode all
+of this; read them first.

@@ -37,7 +37,7 @@ interface Reference {
 }
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const references = (JSON.parse(readFileSync(here('./references/nbo-hf.json'), 'utf-8')) as { molecules: Record<string, Reference> }).molecules;
-const vendorFile = (name: string) => here(`../vendor/occ-hf-wasm/${name}`);
+const vendorFile = (name: string) => here(`../vendor/occ-wasm/${name}`);
 
 const EV_PER_HARTREE = 27.211386245988;
 const KCAL_PER_EV = 23.060549;
@@ -146,7 +146,7 @@ describe('Hartree–Fock’s orbitals in the Localized view', () => {
     const { hfSinglePoint } = await import('../src/geometry/hf-single-point.worker');
     const space = (await hfSinglePoint(water, vendorFile))!.orbitals!;
 
-    const { default: createOccModule } = await import('../vendor/occ-hf-wasm/occjs.js');
+    const { default: createOccModule } = await import('../vendor/occ-wasm/occjs.js');
     const M = await createOccModule({ locateFile: vendorFile, print: () => {} });
     M.setNumThreads?.(1);
     M.setDataDirectory('/');

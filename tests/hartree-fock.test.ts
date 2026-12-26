@@ -18,7 +18,7 @@ beforeAll(() => {
   if (typeof globals.self === 'undefined') globals.self = globalThis;
 });
 
-const vendorFile = (name: string) => fileURLToPath(new URL(`../vendor/occ-hf-wasm/${name}`, import.meta.url));
+const vendorFile = (name: string) => fileURLToPath(new URL(`../vendor/occ-wasm/${name}`, import.meta.url));
 const oracle = JSON.parse(readFileSync(fileURLToPath(new URL('./references/orca-hf.json', import.meta.url)), 'utf-8')) as {
   molecules: Record<string, { geometry: string | null; charge: number; multiplicity: number; energy: number; dipole: number[] }>;
 };

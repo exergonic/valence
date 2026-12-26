@@ -2,8 +2,8 @@
  * GFN2-xTB geometry optimisation behind a Web Worker — the app's local
  * geometry engine (see local-geometry.ts for what happens when it cannot run).
  *
- * Loaded at startup, in the background (`preloadGfn2`): the ~3 MB of wasm and
- * data (~1.2 MB compressed) streams in while the user is still drawing, so the
+ * Loaded at startup, in the background (`preloadGfn2`): the engine (its
+ * size: vendor/occ-wasm/README.md) streams in while the user is still drawing, so the
  * first optimisation starts at once. A run that arrives before the load is
  * done simply waits on it.
  *

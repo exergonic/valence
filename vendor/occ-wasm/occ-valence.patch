@@ -1,3 +1,33 @@
+diff --git a/3rdparty/CMakeLists.txt b/3rdparty/CMakeLists.txt
+index 8117dd3d1..ef91f9185 100644
+--- a/3rdparty/CMakeLists.txt
++++ b/3rdparty/CMakeLists.txt
+@@ -226,7 +226,25 @@ if(NOT "${USE_SYSTEM_LIBXC}")
+             "ENABLE_XHOST ${ENABLE_HOST_OPT}"
+             "BUILD_FPIC ${OCC_ENABLE_PIC}"
+             "CMAKE_POLICY_VERSION_MINIMUM 3.5"
++            # Valence: the SCF needs energies and first derivatives only
++            "DISABLE_FXC ON"
+     )
++    # Valence: wB97X-D is the one functional the app runs. libxc finds a
++    # functional through these tables, so the linker must keep every one they
++    # name; with the others struck out, it drops their code. (configure_file's
++    # rule: a table already so is not touched, and nothing recompiles.)
++    foreach(family lda hyb_lda gga hyb_gga mgga hyb_mgga)
++        set(declared "")
++        set(listed "")
++        if(family STREQUAL "hyb_gga")
++            set(declared "extern xc_func_info_type xc_func_info_hyb_gga_xc_wb97x_d;\n")
++            set(listed "&xc_func_info_hyb_gga_xc_wb97x_d, ")
++        endif()
++        file(CONFIGURE
++            OUTPUT "${Libxc_SOURCE_DIR}/src/funcs_${family}.c"
++            CONTENT "#include \"util.h\"\n${declared}const xc_func_info_type *xc_${family}_known_funct[] = {${listed}NULL};\n"
++            @ONLY)
++    endforeach()
+     add_library(Libxc::xc INTERFACE IMPORTED GLOBAL)
+     target_link_libraries(Libxc::xc INTERFACE xc)
+     target_include_directories(
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 6edb00936..707921184 100644
 --- a/CMakeLists.txt
@@ -65,10 +95,10 @@ index 1d112b048..9dee3d03b 100644
  
  # Disable Unity Build for ONLY this target
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 55327bd10..f0ae7698c 100644
+index 55327bd10..933365dd8 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -88,21 +88,9 @@ endif()
+@@ -88,21 +88,10 @@ endif()
  if(ENABLE_JS_BINDINGS)
  
  set(JS_BINDING_SOURCES
@@ -88,10 +118,11 @@ index 55327bd10..f0ae7698c 100644
 -    "${CMAKE_CURRENT_SOURCE_DIR}/js/mults_bindings.cpp"
      "${CMAKE_CURRENT_SOURCE_DIR}/js/xtb_bindings.cpp"
 +    "${CMAKE_CURRENT_SOURCE_DIR}/js/opt_bindings.cpp"
++    "${CMAKE_CURRENT_SOURCE_DIR}/js/valence_qm_bindings.cpp"
      "${CMAKE_CURRENT_SOURCE_DIR}/occjs.cpp"
  )
  
-@@ -114,7 +102,7 @@ target_include_directories(occjs PRIVATE
+@@ -114,7 +103,7 @@ target_include_directories(occjs PRIVATE
  
  target_compile_definitions(occjs PRIVATE VERSION_INFO=${PROJECT_VERSION})
  target_compile_features(occjs PUBLIC cxx_std_20)
@@ -100,7 +131,7 @@ index 55327bd10..f0ae7698c 100644
  
  # Link against the core OCC libraries
  target_link_libraries(occjs PUBLIC
-@@ -139,7 +127,7 @@ target_link_libraries(occjs PUBLIC
+@@ -139,7 +128,7 @@ target_link_libraries(occjs PUBLIC
  # serialises the threaded grid code -- urea B3LYP/6-31G(d,p) went 4.1 s -> 1.8 s
  # at 4 threads (1 thread unchanged, energy to 6e-10 Ha, +0.5% wasm size).
  set_target_properties(occjs PROPERTIES
@@ -109,7 +140,7 @@ index 55327bd10..f0ae7698c 100644
  )
  
  # Set output file extension
-@@ -168,7 +156,7 @@ target_link_libraries(occ.wasm PUBLIC
+@@ -168,7 +157,7 @@ target_link_libraries(occ.wasm PUBLIC
  # (works identically in node, browser and workers — no global `Module` injection).
  # -lnodefs.js lets the node CLI wrapper mount the real filesystem.
  set_target_properties(occ.wasm PROPERTIES
@@ -275,6 +306,188 @@ index 42c0f64ef..feb1600cd 100644
 -}
 \ No newline at end of file
 +}
+diff --git a/src/js/valence_qm_bindings.cpp b/src/js/valence_qm_bindings.cpp
+new file mode 100644
+index 000000000..fe1c37b2f
+--- /dev/null
++++ b/src/js/valence_qm_bindings.cpp
+@@ -0,0 +1,167 @@
++// VALENCE: what the app calls of OCC's Hartree-Fock and Kohn-Sham DFT, and
++// nothing else. Upstream's qm_bindings.cpp and dft_bindings.cpp also register
++// gradients, Hessians, external potentials and file formats; a registered
++// binding is reachable code, so each would ship in the wasm. Names follow
++// upstream's where upstream has the function.
++#include "valence_qm_bindings.h"
++#include <emscripten/bind.h>
++#include <occ/dft/dft.h>
++#include <occ/gto/density.h>
++#include <occ/gto/gto.h>
++#include <occ/gto/shell.h>
++#include <occ/qm/chelpg.h>
++#include <occ/qm/hf.h>
++#include <occ/qm/scf.h>
++#include <occ/qm/spinorbital.h>
++#include <occ/qm/wavefunction.h>
++
++using namespace emscripten;
++using occ::IVec;
++using occ::Mat;
++using occ::Mat3N;
++using occ::Vec;
++using occ::dft::DFT;
++using occ::gto::AOBasis;
++using namespace occ::qm;
++
++namespace {
++
++// Points per block: a block's basis values are points x functions doubles.
++constexpr Eigen::Index POINT_BLOCK = 1024;
++
++// An orbital, given by its coefficients in this basis, at points (bohr): the
++// first row is psi and, with derivatives = 1, the next three d/dx, d/dy, d/dz.
++Mat orbital_values(const AOBasis &basis, const Mat3N &points,
++                   const Vec &coefficients, int derivatives) {
++  if (coefficients.size() != static_cast<Eigen::Index>(basis.nbf()))
++    throw std::runtime_error("orbitalValues: coefficient count");
++  const Eigen::Index n = points.cols();
++  const bool gradient = derivatives > 0;
++  Mat out(gradient ? 4 : 1, n);
++  for (Eigen::Index start = 0; start < n; start += POINT_BLOCK) {
++    const Eigen::Index count = std::min(POINT_BLOCK, n - start);
++    const auto values = occ::gto::evaluate_basis(
++        basis, points.middleCols(start, count), gradient ? 1 : 0);
++    out.block(0, start, 1, count) = (values.phi * coefficients).transpose();
++    if (!gradient)
++      continue;
++    out.block(1, start, 1, count) = (values.phi_x * coefficients).transpose();
++    out.block(2, start, 1, count) = (values.phi_y * coefficients).transpose();
++    out.block(3, start, 1, count) = (values.phi_z * coefficients).transpose();
++  }
++  return out;
++}
++
++// Each basis function's atom, and its l, as the GFN2 calculator gives them.
++IVec ao_atoms(const AOBasis &basis) {
++  const auto &map = basis.bf_to_atom();
++  IVec out(map.size());
++  for (size_t i = 0; i < map.size(); i++)
++    out(i) = map[i];
++  return out;
++}
++
++IVec ao_angular_momenta(const AOBasis &basis) {
++  IVec out(basis.nbf());
++  int bf = 0;
++  for (const auto &shell : basis.shells())
++    for (size_t k = 0; k < shell.size(); k++)
++      out(bf++) = shell.l;
++  return out;
++}
++
++// The dipole of the density about the origin (e bohr). Each nucleus counts at
++// Z less its ECP core electrons, which the density lacks; OCC's own
++// compute_multipoles<1> would count the full Z.
++Vec dipole_moment(const Wavefunction &wfn) {
++  HartreeFock hf(wfn.basis);
++  const auto electrons = hf.compute_electronic_multipoles<1>(wfn.mo);
++  Vec dipole(3);
++  for (int c = 0; c < 3; c++)
++    dipole(c) = electrons.components[1 + c];
++  const auto &ecp = wfn.basis.ecp_electrons();
++  for (size_t i = 0; i < wfn.atoms.size(); i++) {
++    const auto &a = wfn.atoms[i];
++    const double z = a.atomic_number - ecp[i];
++    dipole(0) += z * a.x;
++    dipole(1) += z * a.y;
++    dipole(2) += z * a.z;
++  }
++  return dipole;
++}
++
++template <class Method> void register_scf(const char *name) {
++  class_<SCF<Method>>(name)
++      .template constructor<Method &, SpinorbitalKind>()
++      .function("setChargeMultiplicity", &SCF<Method>::set_charge_multiplicity)
++      .function("run", optional_override([](SCF<Method> &scf) {
++                  return scf.compute_scf_energy();
++                }))
++      .function("wavefunction", &SCF<Method>::wavefunction);
++}
++
++} // namespace
++
++void register_valence_qm_bindings() {
++  enum_<SpinorbitalKind>("SpinorbitalKind")
++      .value("Restricted", SpinorbitalKind::Restricted)
++      .value("Unrestricted", SpinorbitalKind::Unrestricted);
++
++  class_<AOBasis>("AOBasis")
++      .class_function("load", &AOBasis::load)
++      .function("setPure", &AOBasis::set_pure)
++      .function("nbf", &AOBasis::nbf)
++      .function("aoAtoms", &ao_atoms)
++      .function("aoAngularMomenta", &ao_angular_momenta)
++      .function("orbitalValues", &orbital_values);
++
++  class_<MolecularOrbitals>("MolecularOrbitals")
++      .constructor<>()
++      .property("kind", &MolecularOrbitals::kind)
++      .property("numAlpha", &MolecularOrbitals::n_alpha)
++      .property("densityMatrix", &MolecularOrbitals::D);
++
++  class_<Wavefunction>("Wavefunction")
++      .property("molecularOrbitals", &Wavefunction::mo)
++      .function("coefficients", optional_override([](const Wavefunction &wfn) {
++                  return wfn.mo.C;
++                }))
++      .function("orbitalEnergies",
++                optional_override(
++                    [](const Wavefunction &wfn) { return wfn.mo.energies; }))
++      .function("electronDensity",
++                optional_override([](const Wavefunction &wfn,
++                                     const Mat3N &points, int derivatives) {
++                  return occ::density::evaluate_density_on_grid(wfn, points,
++                                                                derivatives);
++                }))
++      // the exact potential (e/bohr) at points (bohr): each nucleus less any
++      // ECP core, plus the electrons
++      .function("electricPotential",
++                optional_override([](const Wavefunction &wfn,
++                                     const Mat3N &points) {
++                  return wfn.electric_potential(points);
++                }))
++      .function("dipoleMoment", &dipole_moment)
++      .function("chelpgCharges", optional_override([](const Wavefunction &wfn) {
++                  return chelpg_charges(wfn);
++                }));
++
++  class_<JKPair>("JKPair");
++
++  class_<HartreeFock>("HartreeFock")
++      .constructor<const AOBasis &>()
++      .function("overlapMatrix", &HartreeFock::compute_overlap_matrix)
++      .function("coulombAndExchangeMatrices",
++                optional_override(
++                    [](const HartreeFock &hf, const MolecularOrbitals &mo) {
++                      return hf.compute_JK(mo);
++                    }));
++
++  class_<DFT>("DFT")
++      .constructor<const std::string &, const AOBasis &>()
++      .function("overlapMatrix", &DFT::compute_overlap_matrix);
++
++  register_scf<HartreeFock>("HartreeFockSCF");
++  register_scf<DFT>("KohnShamSCF");
++}
+diff --git a/src/js/valence_qm_bindings.h b/src/js/valence_qm_bindings.h
+new file mode 100644
+index 000000000..c86142f91
+--- /dev/null
++++ b/src/js/valence_qm_bindings.h
+@@ -0,0 +1,3 @@
++#pragma once
++
++void register_valence_qm_bindings();
 diff --git a/src/js/xtb_bindings.cpp b/src/js/xtb_bindings.cpp
 index c424f93fc..c304a88fd 100644
 --- a/src/js/xtb_bindings.cpp
@@ -418,19 +631,27 @@ index c424f93fc..c304a88fd 100644
                  }));
  }
 diff --git a/src/occjs.cpp b/src/occjs.cpp
-index 01029686a..a1e77768c 100644
+index 01029686a..0eace60a3 100644
 --- a/src/occjs.cpp
 +++ b/src/occjs.cpp
 @@ -1,3 +1,8 @@
 +// PATCHED FOR VALENCE (see vendor/occ-wasm/README.md in the Valence repo).
-+// The only change from upstream is the EMSCRIPTEN_BINDINGS block below: thirteen
-+// module registrations are commented out, because a registered binding is
-+// reachable code and the linker cannot drop what it pulls in. Nothing else in
-+// this file, or in the library, is modified.
++// The only change from upstream in this file is the EMSCRIPTEN_BINDINGS block
++// below: the modules the app never calls are commented out, because a
++// registered binding is reachable code and the linker cannot drop what it
++// pulls in, and Valence's own small one for Hartree-Fock and DFT is added.
  #include "js/cg_bindings.h"
  #include "js/core_bindings.h"
  #include "js/correlation_bindings.h"
-@@ -22,22 +27,27 @@
+@@ -13,6 +18,7 @@
+ #include "js/mults_bindings.h"
+ #include "js/volume_bindings.h"
+ #include "js/xtb_bindings.h"
++#include "js/valence_qm_bindings.h"
+ #include <emscripten/bind.h>
+ #include <emscripten/val.h>
+ #include <occ/core/data_directory.h>
+@@ -22,22 +28,24 @@
  using namespace emscripten;
  
  EMSCRIPTEN_BINDINGS(occ) {
@@ -450,19 +671,16 @@ index 01029686a..a1e77768c 100644
 -    register_solvent_bindings();
 -    register_xtb_bindings();
 -    register_cg_bindings();
-+    // Valence: only the modules the browser app actually uses are registered.
-+    // A registered binding is *reachable code*, so the linker cannot drop what
-+    // it pulls in — registering the rest cost roughly 9 MB of the 21 MB wasm
-+    // (libxc alone is 9 MB, libocc_qm 17 MB, coupled cluster 4.3 MB, the driver
-+    // 4.5 MB) for code this app never calls. Uncomment a line to bring that
-+    // capability back; nothing else needs to change.
++    // Valence: only what the browser app uses is registered. Uncomment a line
++    // to bring that capability back; nothing else needs to change.
 +    register_core_bindings();      // Molecule, Mat3N, IVec, logging, threading
 +    register_xtb_bindings();       // GFN2-xTB — the geometry engine
-+    // register_solvent_bindings(); // R2 DROPPED - COSMO-RS driver anchors ~12MB, see README
++    register_valence_qm_bindings(); // Hartree-Fock and wB97X-D, what the app calls of them
++    // register_solvent_bindings(); // the COSMO-RS driver anchors ~12 MB
 +    // register_qm_bindings();
 +    // register_correlation_bindings();
 +    // register_dft_bindings();
-+    register_opt_bindings();       // Berny internal-coordinate optimiser (measured for Valence)
++    register_opt_bindings();       // geometry optimiser (trimmed)
 +    // register_isosurface_bindings();
 +    // register_cube_bindings();
 +    // register_crystal_bindings();
@@ -758,3 +976,10 @@ index a2491381f..3d4e0bfa5 100644
  void XtbCalculator::set_charge(double c) { m_charge = c; }
  void XtbCalculator::set_max_iterations(int n) {
    m_opts.max_iterations = n;
+diff --git a/share/methods/dft_methods.json b/share/methods/dft_methods.json
+index f89882b88..044499950 100644
+--- a/share/methods/dft_methods.json
++++ b/share/methods/dft_methods.json
+@@ -1 +1 @@
+-{"methods":{"b3lyp":{"components":[{"id":"hyb_gga_xc_b3lyp"}]},"b3lyp5":{"components":[{"id":"hyb_gga_xc_b3lyp5"}]},"b3p86":{"components":[{"id":"hyb_gga_xc_b3p86"}]},"b3pw91":{"components":[{"id":"hyb_gga_xc_b3pw91"}]},"b86bpbe":{"components":[{"id":"gga_x_b86_mgc"},{"id":"gga_c_pbe"}]},"b86bpbeh":{"components":[{"factor":0.75,"hfx":0.25,"id":"gga_x_b86_mgc"},{"id":"gga_c_pbe"}]},"b97":{"components":[{"id":"hyb_gga_xc_b97"}]},"b971":{"components":[{"id":"hyb_gga_xc_b97_1"}]},"b972":{"components":[{"id":"hyb_gga_xc_b97_2"}]},"b973":{"components":[{"id":"hyb_gga_xc_b97_3"}]},"b97k":{"components":[{"id":"hyb_gga_xc_b97_k"}]},"bhandh":{"components":[{"id":"hyb_gga_xc_bhandh"}]},"bhandhlyp":{"components":[{"id":"hyb_gga_xc_bhandhlyp"}]},"blyp":{"components":[{"id":"gga_x_b88"},{"id":"gga_c_lyp"}]},"bp86":{"components":[{"id":"gga_x_b88"},{"id":"gga_c_p86"}]},"bpbe":{"components":[{"id":"gga_x_b88"},{"id":"gga_c_pbe"}]},"cam-b3lyp":{"components":[{"id":"hyb_gga_xc_cam_b3lyp"}]},"camb3lyp":{"components":[{"id":"hyb_gga_xc_cam_b3lyp"}]},"lda":{"components":[{"id":"lda_x"},{"id":"lda_c_vwn_3"}]},"lsda":{"components":[{"id":"lda_x"},{"id":"lda_c_vwn_3"}]},"m062x":{"components":[{"id":"hyb_mgga_x_m06_2x"},{"id":"mgga_c_m06_2x"}]},"mpw3lyp":{"components":[{"id":"hyb_gga_xc_mpw3lyp"}]},"mpw3pw":{"components":[{"id":"hyb_gga_xc_mpw3pw"}]},"o3lyp":{"components":[{"id":"hyb_gga_xc_o3lyp"}]},"pbe":{"components":[{"id":"gga_x_pbe"},{"id":"gga_c_pbe"}]},"pbe0":{"components":[{"factor":0.75,"hfx":0.25,"id":"gga_x_pbe"},{"id":"gga_c_pbe"}]},"pbe1pbe":{"components":[{"factor":0.75,"hfx":0.25,"id":"gga_x_pbe"},{"id":"gga_c_pbe"}]},"pbeh":{"components":[{"id":"hyb_gga_xc_pbeh"}]},"pbepbe":{"components":[{"id":"gga_x_pbe"},{"id":"gga_c_pbe"}]},"r2scan":{"components":[{"id":"mgga_x_r2scan"},{"id":"mgga_c_r2scan"}]},"r2scan-3c":{"basis_set":"def2-mSVP","components":[{"id":"mgga_x_r2scan"},{"id":"mgga_c_r2scan"}],"gcp":"gcp3c"},"svwn":{"components":[{"id":"lda_x"},{"id":"lda_c_vwn_3"}]},"svwn5":{"components":[{"id":"lda_x"},{"id":"lda_c_vwn"}]},"tpss":{"components":[{"id":"mgga_x_tpss"},{"id":"mgga_c_tpss"}]},"vwn5":{"components":[{"id":"lda_c_vwn"}]},"wb97m":{"components":[{"id":"hyb_mgga_xc_wb97m_v"}],"dispersion":"vv10"},"wb97m-v":{"components":[{"id":"hyb_mgga_xc_wb97m_v"}],"dispersion":"vv10"},"wb97x":{"components":[{"id":"hyb_gga_xc_wb97x"}]},"wb97x-v":{"components":[{"id":"hyb_gga_xc_wb97x_v"}],"dispersion":"vv10"},"x3lyp":{"components":[{"id":"hyb_gga_xc_x3lyp"}]}}}
++{"methods":{"wb97x-d":{"components":[{"id":"hyb_gga_xc_wb97x_d"}]}}}

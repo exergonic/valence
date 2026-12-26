@@ -13,19 +13,16 @@
  * a hybrid functional at the same basis bought little for an ESP at three
  * times the download.
  *
- * The engine is OCC's HF and nothing else (vendor/occ-hf-wasm), in its own
- * worker, loaded the first time it is asked for. def2-SVP is its only data;
- * iodine and beyond carry the def2 effective core potential, which OCC
- * handles (the potential's nuclei and the dipole count each such atom at Z
- * less its core electrons).
+ * The engine is GFN2's own (load-occ.ts), in a second worker started the first
+ * time it is asked for. Iodine and beyond carry the def2 effective core
+ * potential, which OCC handles (the potential's nuclei and the dipole count
+ * each such atom at Z less its core electrons).
  */
-import createOccModule from '../../vendor/occ-hf-wasm/occjs.js';
-import wasmUrl from '../../vendor/occ-hf-wasm/occjs.wasm?url';
-import dataUrl from '../../vendor/occ-hf-wasm/occjs.data?url';
 import type { Molecule } from '../mol-parser';
 import { atomicNumber, isDBlock, lowestMultiplicity } from '../chem/elements';
 import { fitChargesToPotential, mkFitPoints } from '../chem/charge-model/esp-fit';
 import { naturalSpace, type GaussianSpace, type NaturalSpace, type ShellFunction } from '../chem/localized-orbitals/natural-atomic-orbitals';
+import { loadOcc } from './load-occ';
 import { densitySurface, occPoints, type DensityGrid } from './esp-surface';
 import { traceOrbital, type OrbitalGrid, type OrbitalSurface, type OrbitalSurfaceRequest } from './orbital-surface';
 
@@ -73,31 +70,6 @@ export interface HfSinglePoint {
   seconds: number;
 }
 
-let modulePromise: Promise<any> | null = null;
-
-/** The engine, instantiated once. `locateFile` is injectable so a test can
- *  point it at the vendored files on disk. */
-function loadHf(
-  locateFile: (path: string) => string = (path: string) =>
-    path.endsWith('.wasm') ? wasmUrl : path.endsWith('.data') ? dataUrl : path,
-): Promise<any> {
-  if (!modulePromise) {
-    modulePromise = (async () => {
-      // the SCF prints its table to stdout; drop it (stderr stays)
-      const module = await createOccModule({ locateFile, print: () => {} });
-      module.setNumThreads?.(1);
-      // the basis, and the starting guess's atomic densities, are read from /basis
-      module.setDataDirectory?.('/');
-      module.setLogLevelString?.('warn');
-      return module;
-    })().catch((err) => {
-      modulePromise = null;
-      throw err;
-    });
-  }
-  return modulePromise;
-}
-
 /** The structure as the engine's Molecule and its def2-SVP basis. */
 function basisFor(M: any, molecule: Molecule) {
   const positions = M.Mat3N.create(molecule.atoms.length);
@@ -111,32 +83,30 @@ function basisFor(M: any, molecule: Molecule) {
   return basis;
 }
 
-/** Which atom, l and direction each basis function is. The engine's build
- *  gives a shell's l and its centre (bohr) only in its printed form. */
-function shellFunctions(basis: any, molecule: Molecule): ShellFunction[] {
+/** Which atom, l and direction each basis function is; a shell's directions
+ *  follow one another, 2l + 1 of them. */
+function shellFunctions(basis: any): ShellFunction[] {
+  const atoms = basis.aoAtoms();
+  const l = basis.aoAngularMomenta();
   const functions: ShellFunction[] = [];
-  const shells = basis.shells();
-  for (let k = 0; k < shells.size(); k++) {
-    const shell = shells.get(k);
-    const [, l, x, y, z] = /l=(\d+) \[(.*), (.*), (.*)\]/.exec(shell.toString())!.map(Number);
-    shell.delete?.();
-    const atomIndex = molecule.atoms.findIndex((a) =>
-      Math.hypot(a.x / ANGSTROM_PER_BOHR - x, a.y / ANGSTROM_PER_BOHR - y, a.z / ANGSTROM_PER_BOHR - z) < 1e-3);
-    for (let m = 0; m < 2 * l + 1; m++) functions.push({ atomIndex, l, m });
+  while (functions.length < basis.nbf()) {
+    const first = functions.length;
+    for (let m = 0; m < 2 * l.get(first) + 1; m++) functions.push({ atomIndex: atoms.get(first), l: l.get(first), m });
   }
-  shells.delete?.();
+  atoms.delete?.();
+  l.delete?.();
   return functions;
 }
 
 /** A closed shell's orbitals in plain arrays. */
-function closedShellOrbitals(basis: any, hf: any, wfn: any, molecule: Molecule): GaussianSpace {
+function closedShellOrbitals(basis: any, hf: any, wfn: any): GaussianSpace {
   const n = basis.nbf();
   const S = hf.overlapMatrix();
   const C = wfn.coefficients();
   const energies = wfn.orbitalEnergies();
   const orbitals = wfn.molecularOrbitals;
   const space: GaussianSpace = {
-    basis: shellFunctions(basis, molecule),
+    basis: shellFunctions(basis),
     overlap: Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => S.get(i, j))),
     coefficients: Array.from({ length: C.cols() }, (_, k) => Array.from({ length: n }, (_, mu) => C.get(mu, k))),
     energies: Array.from({ length: C.cols() }, (_, k) => energies.get(k) * EV_PER_HARTREE),
@@ -165,7 +135,7 @@ const RUN_OVERHEAD_SECONDS = 0.5;
  * shell builds both spins'. Null when the engine cannot set the molecule up.
  */
 export async function hfSeconds(molecule: Molecule, locateFile?: (path: string) => string): Promise<number | null> {
-  const M = await (locateFile ? loadHf(locateFile) : loadHf());
+  const M = await loadOcc(locateFile);
   try {
     const hf = new M.HartreeFock(basisFor(M, molecule));
     const probe = new M.MolecularOrbitals();
@@ -270,7 +240,7 @@ function potentialAt(M: any, wfn: any, pointsBohr: number[]): number[] {
  * lowest the electron count allows). Null when the SCF gives no energy.
  */
 export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: string) => string): Promise<HfSinglePoint | null> {
-  const M = await (locateFile ? loadHf(locateFile) : loadHf());
+  const M = await loadOcc(locateFile);
   const started = performance.now();
   const atoms = molecule.atoms;
   const netCharge = atoms.reduce((sum, a) => sum + (a.charge ?? 0), 0);
@@ -321,7 +291,7 @@ export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: stri
     espFitted,
     chelpg,
     surface,
-    orbitals: restricted ? naturalSpace(molecule, closedShellOrbitals(basis, hf, wfn, molecule)) : null,
+    orbitals: restricted ? naturalSpace(molecule, closedShellOrbitals(basis, hf, wfn)) : null,
     key: kept.key,
     seconds: (performance.now() - started) / 1000,
   };
@@ -335,7 +305,7 @@ let nextKey = 1;
 /** One orbital's surface, its coefficients in the run's def2-SVP functions;
  *  null when that run is no longer the latest. */
 export async function orbitalSurface(request: OrbitalSurfaceRequest): Promise<OrbitalSurface | null> {
-  const M = await loadHf();
+  const M = await loadOcc();
   if (!kept || kept.key !== request.key) return null;
   const { basis, atoms, fields } = kept;
   return traceOrbital(M, (points, c, gradient) => basis.orbitalValues(points, c, gradient ? 1 : 0), atoms, request, fields);
@@ -344,7 +314,7 @@ export async function orbitalSurface(request: OrbitalSurfaceRequest): Promise<Or
 /** For a test: the density integrated over a box around the molecule
  *  (electrons) — every electron the SCF placed, less any ECP's core. */
 export async function electronsOnGrid(molecule: Molecule, locateFile: (path: string) => string, step = 0.1, reach = 6): Promise<number> {
-  const M = await loadHf(locateFile);
+  const M = await loadOcc(locateFile);
   const multiplicity = molecule.multiplicity ?? lowestMultiplicity(molecule.atoms);
   const basis = basisFor(M, molecule);
   const scf = new M.HartreeFockSCF(new M.HartreeFock(basis), multiplicity === 1 ? M.SpinorbitalKind.Restricted : M.SpinorbitalKind.Unrestricted);
@@ -364,7 +334,7 @@ type Task = 'load' | 'single-point' | 'seconds' | 'surface';
 self.onmessage = async (e: MessageEvent<{ id: number; task: Task; molecule?: Molecule; surface?: OrbitalSurfaceRequest }>) => {
   const { id, task, molecule, surface } = e.data;
   try {
-    const result = task === 'load' ? (await loadHf(), true)
+    const result = task === 'load' ? (await loadOcc(), true)
       : task === 'seconds' ? await hfSeconds(molecule!)
       : task === 'surface' ? await orbitalSurface(surface!)
       : await hfSinglePoint(molecule!);
