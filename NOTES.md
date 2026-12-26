@@ -7646,6 +7646,39 @@ from the click: on 16 threads hexane 1.1 s, methylcyclohexane 1.2, naphthalene
 three in 1.7 to 2.5 s, and decane (0.7) and ibuprofen (2.4) skipped, the card
 saying so. The estimate costs four gradients.
 
-**Sucrose, sketched without stereochemistry and built locally, gives nothing**:
-the run spends its 30 s and the embedder's start is shown. Found while timing
-the above; the site as deployed before it does the same. Not looked into.
+## Two rings joined through one atom (2026-12-26)
+
+**Sucrose, sketched and built locally, gave nothing**: the run spent its 30 s and
+the embedder's start was shown. Found while timing the minimum check. Maltose
+and lactose failed too. It was the start, in four ways, all in `place3d.ts` and
+`embed.ts`:
+
+- Every ring was laid down where it was drawn before the walk began, so when the
+  walk grew an oxygen from one ring in 3D, its bond to the next was whatever
+  distance was left: 3.16 Å in sucrose, 2.28 in maltose, 1.93 in dicyclopentyl
+  ether. GFN2 bonded what lay close and the guard set the result aside. Now the
+  walk starts from one ring system, and each other is set in place, rigid, when
+  it is reached, on the side of the bond it was drawn on: anti to the neighbour
+  drawn across from it. Turned anti to just any neighbour, lactose lay on the
+  screen with 8 of its 24 bonds as drawn; now 22. The same choice for a plain
+  branch took the older sketches from 85 % of their bonds as drawn to 89.
+- An atom's ideal shape was aligned with its first bond and its spin about that
+  bond left to chance, so a ring atom's groups could point the wrong way (a CH₂OH
+  1.44 Å from the next carbon's OH). The second bond now settles the spin.
+- A ring flipped to its better chair carried its groups along, and nothing
+  turned them out of each other's way after it.
+- The optimiser's limit of 100 steps cut maltose off at 102. It is 200.
+
+41 molecules, JSME's sketches, in Node: all converge to the molecule drawn, with
+every wedge and cis/trans bond kept. Steps before → after: glucose 68 → 19,
+bicyclohexyl 34 → 11, menthol 22 → 16, sucrose fails → 28, maltose fails → 27,
+lactose (wedged) → 18, sucrose (wedged) → 82. Cholesterol, 74 atoms, takes 17 s
+alone.
+
+**Open: the chair of a ring that carries another ring.** The rule weighs an
+axial group by all its heavy atoms, so sucrose's fructose (12) outweighs a CH₂OH
+and three OHs, and its glucose starts, and stays, in the chair with those four
+axial. Counting only the atom on the ring and those bonded to it (tert-butyl 4,
+isopropyl 3, OR 2, OH 1) takes the other chair, 8 kcal/mol lower and the
+one sucrose has in its crystal, in 48 steps for 82, and passes every ring-flip test. It changes a rule in AGENTS.md, so it
+waits for the user.

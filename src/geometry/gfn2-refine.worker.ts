@@ -103,9 +103,11 @@ const FALLBACK_STEP_ANGSTROM = 0.1;
  * above still bound each rung inside it.
  */
 const TIME_BUDGET_MS = 30_000;
-/** The optimiser's steps before it hands over to the ladder — it converges the
- *  app's molecules in 5–50, so a run past this is not going to. */
-const OPTIMISER_MAX_STEPS = 100;
+/** The optimiser's steps before it hands over to the ladder. Most of the app's
+ *  molecules converge in 5–50; a disaccharide, all its OHs free to turn, can
+ *  take 100 from a poor start (maltose took 102, and a limit of 100 threw the
+ *  run away). The time budget is what stops a large one. */
+const OPTIMISER_MAX_STEPS = 200;
 /** An unconverged step in which no coordinate moves this far is no step: the
  *  optimiser's own least trust radius is 1e-4 Å. */
 const STALLED_STEP_ANGSTROM = 1e-6;

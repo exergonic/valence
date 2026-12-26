@@ -1,6 +1,6 @@
 import type { Molecule } from '../mol-parser';
 import { applyWedgeStereo } from './stereo-wedge';
-import { vecSub, vecNormalize, rotateRodrigues, rotateToward, dihedralAngle, type Vec3 } from '../utils/vec3';
+import { vecSub, vecDot, vecNormalize, crossProduct, rotateRodrigues, rotateToward, dihedralAngle, type Vec3 } from '../utils/vec3';
 import { vseprBondVectors, SQUARE_PLANAR_VECTORS } from '../chem/vsepr/ideal-vsepr-vectors';
 import { electronDomainCounts } from '../chem/vsepr/assign-orbitals';
 import { dElectronCount } from '../chem/d-electron-count';
@@ -35,9 +35,18 @@ function sideOf(p: { x: number; y: number }, q: { x: number; y: number }, x: { x
   return (q.x - p.x) * (x.y - p.y) - (q.y - p.y) * (x.x - p.x);
 }
 
+/** Whether the sketch has x and y on opposite sides of the bond p–q. An added
+ *  hydrogen is drawn on its own atom, so it is on neither. */
+function drawnOpposite(molecule: Molecule, p: number, q: number, x: number, y: number): boolean {
+  const [P, Q, X, Y] = [p, q, x, y].map((i) => molecule.atoms[i]);
+  return sideOf(P, Q, X) * sideOf(P, Q, Y) < -1e-6;
+}
+
 /**
  * The torsion about the bond parent–atom, chosen rather than left to chance.
- * The reference is a neighbour of the parent (heavy if it has one), and the
+ * The reference is a neighbour of the parent (heavy if it has one, and about a
+ * single bond the one drawn across from the child, so that the structure lies
+ * as it was drawn), and the
  * atom's first heavy child is turned to sit, about a single bond, ANTI to it
  * (180°: a straight chain becomes the all-anti zigzag, the alkane minimum,
  * with every other substituent staggered); about a double bond, CIS or TRANS
@@ -53,7 +62,7 @@ function sideOf(p: { x: number; y: number }, q: { x: number; y: number }, x: { x
  * carbodiimide) and lie in one plane over three, cis or trans as drawn. An
  * allene used to start flat, its torsion read off three atoms in a line.
  */
-function setTorsion(
+function torsionTurn(
   molecule: Molecule,
   pos: Vec3[],
   adj: number[][],
@@ -62,12 +71,12 @@ function setTorsion(
   lead: number,
   directions: Vec3[],
   domains: number[],
-): Vec3[] {
+): { angle: number; nearest: Vec3 } | null {
   const heavy = (i: number) => molecule.atoms[i].element !== 'H';
   const orderOf = (i: number, j: number) => molecule.bonds.find((b) =>
     (b.atom1Index === i && b.atom2Index === j) || (b.atom1Index === j && b.atom2Index === i))?.order ?? 1;
   const order = orderOf(parent, atom);
-  if (order === 3) return directions; // linear: no torsion to set
+  if (order === 3) return null; // linear: no torsion to set
 
   // `far`, the atom at the other end of the double bond, or of the cumulene's
   // whole chain of them. The domain count tells a linear C from the bent S of
@@ -83,8 +92,9 @@ function setTorsion(
   }
 
   const others = adj[far].filter((nb) => nb !== before && pos[nb]);
-  const reference = others.find(heavy) ?? others[0];
-  if (reference === undefined || lead === undefined) return directions;
+  const reference = (order === 1 ? others.find((nb) => heavy(nb) && drawnOpposite(molecule, far, atom, nb, lead)) : undefined)
+    ?? others.find(heavy) ?? others[0];
+  if (reference === undefined || lead === undefined) return null;
 
   let target = Math.PI;
   if (doubleBonds > 0 && doubleBonds % 2 === 0) {
@@ -102,14 +112,74 @@ function setTorsion(
   const torsionOf = (v: Vec3) => dihedralAngle(pos[reference], pos[far], at, [at[0] + v[0], at[1] + v[1], at[2] + v[2]]);
   const gap = (angle: number) => Math.atan2(Math.sin(target - angle), Math.cos(target - angle));
   const nearest = directions.reduce((best, v) => (Math.abs(gap(torsionOf(v))) < Math.abs(gap(torsionOf(best))) ? v : best));
-  const turn = gap(torsionOf(nearest));
-  const axis = vecNormalize(vecSub(at, pos[parent]));
-  const cosT = Math.cos(turn);
-  const sinT = Math.sin(turn);
+  return { angle: gap(torsionOf(nearest)), nearest };
+}
+
+/** An atom's free directions turned to that torsion, the lead's first. */
+function setTorsion(
+  molecule: Molecule,
+  pos: Vec3[],
+  adj: number[][],
+  atom: number,
+  parent: number,
+  lead: number,
+  directions: Vec3[],
+  domains: number[],
+): Vec3[] {
+  const turn = torsionTurn(molecule, pos, adj, atom, parent, lead, directions, domains);
+  if (!turn) return directions;
+  const { angle, nearest } = turn;
+  const axis = vecNormalize(vecSub(pos[atom], pos[parent]));
+  const cosT = Math.cos(angle);
+  const sinT = Math.sin(angle);
   const turned = directions.map((v) => rotateRodrigues(v, axis, cosT, sinT));
   // the lead's slot first, so the caller hands it to the lead
   const leadSlot = directions.indexOf(nearest);
   return [turned[leadSlot], ...turned.filter((_, i) => i !== leadSlot)];
+}
+
+/** `v` turned rigidly by the least rotation that lays `from` on `to`. Unlike
+ *  rotateToward, which inverts when the two are opposed: a mirror image is
+ *  another ring. */
+function turnOnto(v: Vec3, from: Vec3, to: Vec3): Vec3 {
+  if (vecDot(from, to) > -1 + 1e-6) return rotateToward(v, from, to);
+  const across = vecNormalize(crossProduct(from, Math.abs(from[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+  return rotateRodrigues(v, across, -1, 0);
+}
+
+/**
+ * The directions of an atom's ideal shape that its bonds leave open: the shape
+ * is turned so its first direction lies along the first bond, then spun about
+ * it to bring its nearest direction round to the second; each bond takes the
+ * direction nearest it, and the rest are where its other neighbours go.
+ * Without the spin a ring atom's groups pointed wherever the first turn left
+ * them: a CH₂OH and the OH on the next carbon began 1.44 Å apart (sucrose,
+ * 2026-12-26).
+ */
+function openSlots(shape: Vec3[], bonds: Vec3[]): Vec3[] {
+  const along = bonds.filter((v) => Math.hypot(...v) > 1e-6).map(vecNormalize);
+  if (along.length === 0) return shape;
+  let turned = shape.map((v) => rotateToward(v, shape[0], along[0]));
+  const nearestTo = (bond: Vec3, free: number[]) =>
+    free.reduce((best, i) => (vecDot(bond, turned[i]) > vecDot(bond, turned[best]) ? i : best), free[0]);
+  if (along.length > 1 && shape.length > 1) {
+    const axis = along[0];
+    const near = turned[nearestTo(along[1], shape.map((_, i) => i).slice(1))];
+    // both seen down the first bond; one in line with it has no side to show
+    const across = (v: Vec3): Vec3 => vecSub(v, [0, 1, 2].map((c) => axis[c] * vecDot(v, axis)) as Vec3);
+    const [from, to] = [across(near), across(along[1])];
+    if (Math.hypot(...from) > 1e-3 && Math.hypot(...to) > 1e-3) {
+      const angle = Math.atan2(vecDot(crossProduct(from, to), axis), vecDot(from, to));
+      turned = turned.map((v) => rotateRodrigues(v, axis, Math.cos(angle), Math.sin(angle)));
+    }
+  }
+  let free = turned.map((_, i) => i);
+  for (const bond of along) {
+    if (free.length === 0) break;
+    const taken = nearestTo(bond, free);
+    free = free.filter((i) => i !== taken);
+  }
+  return free.map((i) => turned[i]);
 }
 
 /**
@@ -254,6 +324,21 @@ function turnClashingRings(molecule: Molecule, pos: Vec3[], adj: number[][], rin
   }
 }
 
+/** A placed molecule with its clashing groups turned apart, as the embedder's
+ *  own are: for a start whose ring was flipped to its other chair, which
+ *  carries each group to a new place. */
+export function turnClashesApart(molecule: Molecule): Molecule {
+  const pos = molecule.atoms.map((a): Vec3 => [a.x, a.y, a.z]);
+  const adj: number[][] = molecule.atoms.map(() => []);
+  for (const { atom1Index: i, atom2Index: j } of molecule.bonds) {
+    adj[i].push(j);
+    adj[j].push(i);
+  }
+  const rings = ringBonds(molecule);
+  turnClashingRings(molecule, pos, adj, rings, new Set([...rings].flatMap((key) => key.split('-').map(Number))));
+  return { ...molecule, atoms: molecule.atoms.map((a, i) => ({ ...a, x: pos[i][0], y: pos[i][1], z: pos[i][2] })) };
+}
+
 // The 3D embedder: graph-walk placement along ideal hybrid vectors at
 // covalent bond lengths, each torsion chosen as the atom is placed (anti about
 // single bonds, the sketch's cis/trans about double bonds — setTorsion). Its
@@ -385,6 +470,7 @@ export function place3D(molecule: Molecule): [number, number, number][] {
   // that centroid lies between the rings, so the inner atoms' H's pointed
   // into their own ring — 0.35 Å from a ring carbon, which the overlap pass
   // then tore to 1.85 Å from its neighbour (2026-10-23).
+  const carriedBy = new Map<number, number>(); // what is placed on a ring atom ahead of the walk, and on which
   if (ringAtoms.size > 0) {
     for (const i of ringAtoms) {
       if (fromBondGraph.has(i)) continue;
@@ -427,6 +513,7 @@ export function place3D(molecule: Molecule): [number, number, number][] {
           pos[i][2] + length * slots[k][2],
         ];
         placed.add(h);
+        carriedBy.set(h, i);
       }
     }
   }
@@ -437,7 +524,6 @@ export function place3D(molecule: Molecule): [number, number, number][] {
   // rule above (one axial, one outward) assumes a ring plane, and a cage
   // atom has none. An atom with more to carry than open slots is left to the
   // walk.
-  const grownFromBondGraph: number[] = [];
   for (const i of fromBondGraph) {
     const unplaced = adj[i].filter((nb) => !placed.has(nb));
     if (unplaced.length === 0) continue;
@@ -449,8 +535,8 @@ export function place3D(molecule: Molecule): [number, number, number][] {
       const length = bondLength(i, nb);
       pos[nb] = [pos[i][0] + length * open[k][0], pos[i][1] + length * open[k][1], pos[i][2] + length * open[k][2]];
       placed.add(nb);
+      carriedBy.set(nb, i);
     });
-    grownFromBondGraph.push(...heavy);
   }
 
   // Root the walk on a ring atom when the molecule has a ring: the ring was
@@ -478,71 +564,87 @@ export function place3D(molecule: Molecule): [number, number, number][] {
 
   placed.add(root);
 
-  const queue = [root, ...ringAtoms, ...grownFromBondGraph];
+  // Lone pairs are electron domains too: the bonds go where the AXₘEₙ
+  // shape puts them, not where the neighbour count alone would. Counted by
+  // neighbours only, water started linear, ClF₃ trigonal planar (GFN2 found
+  // a flat stationary point there, 15 kcal/mol above the T-shape, and
+  // stayed) and ICl₄⁻ tetrahedral (it ended distorted, 17 kcal/mol above
+  // square planar). A metal is not counted (domains 0): its neighbours set
+  // its shape.
+  //
+  // Seven domains (IF₇ AX₇, XeF₆ AX₆E) are left undone on purpose, for now:
+  // they start octahedral (the count tops out at six), not as a pentagonal
+  // bipyramid. Decided with the user 2026-10-13 — they are rare in a
+  // general-chemistry lesson, and GFN2 is left to find their shape.
+  const vectorsOf = (atom: number) => (squarePlanarD8(molecule, atom, adj[atom].length)
+    ? SQUARE_PLANAR_VECTORS
+    : vseprBondVectors(domains[atom], adj[atom].length));
+
+  // The walk starts from one ring system. Every other is a piece, with the
+  // hydrogens and branches its atoms already carry, that keeps its shape and is
+  // set in place when the walk reaches it. Left where they were drawn, two
+  // rings joined through an atom had whatever distance was left for the last
+  // bond: sucrose's C–O began at 3.16 Å with groups 0.5 Å apart, and GFN2 made
+  // new bonds of the wreck (2026-12-26).
+  const pieces = new Map<number, Map<number, Vec3>>(); // each atom's piece: its atoms, where they were drawn
+  const rootSystem: number[] = [];
+  for (const system of ringSystems(n, ringBondList)) {
+    const atoms = [...system];
+    for (const [atom, carrier] of carriedBy) if (system.includes(carrier)) atoms.push(atom);
+    if (atoms.includes(root)) {
+      rootSystem.push(...atoms);
+      continue;
+    }
+    const piece = new Map(atoms.map((atom) => [atom, pos[atom]]));
+    for (const atom of atoms) {
+      pieces.set(atom, piece);
+      placed.delete(atom);
+      delete pos[atom];
+    }
+  }
+
+  /** Set the piece holding `atom` in place: `atom` at `at`, its bond to
+   *  `parent` in a slot its own bonds leave open, turned about that bond as the
+   *  walk turns any branch. */
+  const placePiece = (atom: number, parent: number, at: Vec3): number[] => {
+    const piece = pieces.get(atom)!;
+    const drawn = piece.get(atom)!;
+    const within = adj[atom].filter((nb) => piece.has(nb));
+    const slot = openSlots(vectorsOf(atom), within.map((nb) => vecSub(piece.get(nb)!, drawn)))[0];
+    const toParent = vecNormalize(vecSub(pos[parent], at));
+    for (const [i, p] of piece) {
+      const v = slot ? turnOnto(vecSub(p, drawn), slot, toParent) : vecSub(p, drawn);
+      pos[i] = [at[0] + v[0], at[1] + v[1], at[2] + v[2]];
+      placed.add(i);
+    }
+    // of the ring's own two bonds, the one drawn across from what the parent
+    // already carries: anti to that, the ring lies on the side it was drawn
+    const heavy = (i: number) => molecule.atoms[i].element !== 'H';
+    const behind = adj[parent].filter((nb) => nb !== atom && placed.has(nb) && heavy(nb));
+    const lead = within.find((nb) => heavy(nb) && behind.some((b) => drawnOpposite(molecule, parent, atom, b, nb)))
+      ?? within.find(heavy);
+    if (lead !== undefined) {
+      const turn = torsionTurn(molecule, pos, adj, atom, parent, lead, [vecSub(pos[lead], at)], domains);
+      if (turn) {
+        const axis = vecNormalize(vecSub(at, pos[parent]));
+        for (const i of piece.keys()) {
+          if (i === atom) continue;
+          const v = rotateRodrigues(vecSub(pos[i], at), axis, Math.cos(turn.angle), Math.sin(turn.angle));
+          pos[i] = [at[0] + v[0], at[1] + v[1], at[2] + v[2]];
+        }
+      }
+    }
+    return [...piece.keys()];
+  };
+
+  const queue = [root, ...rootSystem];
   while (queue.length > 0) {
     const curr = queue.shift()!;
-    const coordinationNumber = adj[curr].length;
-    // Lone pairs are electron domains too: the bonds go where the AXₘEₙ
-    // shape puts them, not where the neighbour count alone would. Counted by
-    // neighbours only, water started linear, ClF₃ trigonal planar (GFN2 found
-    // a flat stationary point there, 15 kcal/mol above the T-shape, and
-    // stayed) and ICl₄⁻ tetrahedral (it ended distorted, 17 kcal/mol above
-    // square planar). A metal is not counted (domains 0): its neighbours set
-    // its shape.
-    //
-    // Seven domains (IF₇ AX₇, XeF₆ AX₆E) are left undone on purpose, for now:
-    // they start octahedral (the count tops out at six), not as a pentagonal
-    // bipyramid. Decided with the user 2026-10-13 — they are rare in a
-    // general-chemistry lesson, and GFN2 is left to find their shape.
-    const vectors = squarePlanarD8(molecule, curr, coordinationNumber)
-      ? SQUARE_PLANAR_VECTORS
-      : vseprBondVectors(domains[curr], coordinationNumber);
-
     const unplaced = adj[curr].filter((ni) => !placed.has(ni));
     if (unplaced.length === 0) continue;
 
     const placedNeighbors = adj[curr].filter((ni) => placed.has(ni));
-    let rotate = (v: [number, number, number]) => v;
-
-    if (placedNeighbors.length > 0) {
-      const anchor = placedNeighbors[0];
-      const dx = pos[anchor][0] - pos[curr][0];
-      const dy = pos[anchor][1] - pos[curr][1];
-      const dz = pos[anchor][2] - pos[curr][2];
-      const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (len > 1e-6) {
-        const toward: Vec3 = [dx / len, dy / len, dz / len];
-        rotate = (v) => rotateToward(v, vectors[0], toward);
-      }
-    }
-
-    const rotated = vectors.map((v) => rotate(v));
-    // Match each placed neighbor to the closest ideal hybrid vector so
-    // the remaining vectors point into unoccupied positions (where the
-    // unplaced neighbors will go).
-    const used = new Set<number>();
-
-    for (const pn of placedNeighbors) {
-      const dx = pos[pn][0] - pos[curr][0];
-      const dy = pos[pn][1] - pos[curr][1];
-      const dz = pos[pn][2] - pos[curr][2];
-      const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (len < 1e-6) continue;
-      const ndir: [number, number, number] = [dx / len, dy / len, dz / len];
-      let bestDot = -Infinity;
-      let bestIdx = -1;
-      for (let i = 0; i < rotated.length; i++) {
-        if (used.has(i)) continue;
-        const dot = ndir[0] * rotated[i][0] + ndir[1] * rotated[i][1] + ndir[2] * rotated[i][2];
-        if (dot > bestDot) {
-          bestDot = dot;
-          bestIdx = i;
-        }
-      }
-      if (bestIdx >= 0) used.add(bestIdx);
-    }
-
-    let available = rotated.filter((_, i) => !used.has(i));
+    let available = openSlots(vectorsOf(curr), placedNeighbors.map((pn) => vecSub(pos[pn], pos[curr])));
     if (available.length === 0) continue;
 
     // Heavy atoms before hydrogens: the first heavy child takes the slot
@@ -563,11 +665,16 @@ export function place3D(molecule: Molecule): [number, number, number][] {
       const vec = available[k % available.length];
       const nb = ordered[k];
       const length = bondLength(curr, nb);
-      pos[nb] = [
+      const at: Vec3 = [
         pos[curr][0] + length * vec[0],
         pos[curr][1] + length * vec[1],
         pos[curr][2] + length * vec[2],
       ];
+      if (pieces.has(nb)) {
+        queue.push(...placePiece(nb, curr, at));
+        continue;
+      }
+      pos[nb] = at;
       placed.add(nb);
       queue.push(nb);
     }
