@@ -13,3 +13,6 @@ playground/vendor/
 
 src-tauri/target/
 src-tauri/gen/
+
+# Cloudflare's local server keeps its state here
+.wrangler/

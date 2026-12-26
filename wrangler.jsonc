@@ -1,0 +1,8 @@
+// Cloudflare's copy of the site: the built files alone, no server code.
+// It is served from the root of its domain, where GitHub Pages serves from
+// /valence/, so its build command is `bun run build --base=/`.
+{
+  "name": "valence",
+  "compatibility_date": "2026-12-25",
+  "assets": { "directory": "./dist" }
+}
