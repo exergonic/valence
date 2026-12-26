@@ -1,7 +1,8 @@
 /**
  * The MO panel, in two views of the same calculation. **Delocalized** lists the
- * canonical orbitals — GFN2-xTB's by default, extended Hückel's beside them —
- * one row per level, ascending, lowest at the bottom, and clicking a row draws
+ * canonical orbitals of the method the views share — GFN2-xTB's by default,
+ * Hartree–Fock's or ωB97X-D's — or extended Hückel's, which only it has: one
+ * row per level, ascending, lowest at the bottom, and clicking a row draws
  * that MO over the molecule. **Localized** lists the Pipek–Mezey orbitals —
  * GFN2-xTB's, Hartree–Fock's or ωB97X-D's when the reader chooses that method
  * (def2-panel.ts runs it), or extended Hückel's when GFN2 has none to give — also ascending
@@ -23,9 +24,10 @@
  * are real; the filling would be a lie.
  */
 import type { Method, SceneContext } from '../render';
-import { activeIsoValue, setActiveIsoValue, gfn2LadderOnScreen, gfn2PropertiesOnScreen, def2OnScreen, orbitalsRefusal, localizedOnScreen, singlePointPending, type LocalizedList } from '../render';
-import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
+import { activeIsoValue, setActiveIsoValue, ladderOnScreen, methodOnScreen, gfn2PropertiesOnScreen, def2OnScreen, orbitalsRefusal, localizedOnScreen, singlePointPending, type LocalizedList } from '../render';
+import { CORE_BELOW_EV, valenceEmpties } from '../chem/canonical-orbitals';
 import { MO_SURFACE_ISOVALUES, MO_SURFACE_PERCENTILES } from '../chem/extended-huckel/mo-surface';
+import { shellPopulations } from '../chem/localized-orbitals/mulliken-populations';
 import type { Molecule } from '../mol-parser';
 import { closedShellOccupations } from '../chem/extended-huckel/solve';
 import { CANONICAL_TOLERANCE_EV, DEGENERATE_TOLERANCE_EV } from '../chem/extended-huckel/canonicalize-degenerate';
@@ -157,6 +159,42 @@ const GFN2_ORBITAL_NOTES: ViewNotes = {
   link: GFN2_NOTE.link,
 };
 
+/** What the two def2-SVP ladders share. */
+const DEF2_LADDER = 'def2-SVP has more functions than the atoms have valence orbitals, so most of the empty levels are '
+  + 'not the σ* and π* of the textbook; “more above” holds those past the valence shells’ room. The core is folded below. '
+  + 'The numbers count every orbital, as other programs do.';
+
+const LADDER_NOTES: Record<Method, ViewNotes> = {
+  gfn2: GFN2_ORBITAL_NOTES,
+  hf: {
+    reading: [
+      PHASES,
+      'Take a filled orbital’s energy with its sign changed and you have an estimate of what it costs to remove an '
+        + 'electron from it (Koopmans’ theorem). The empty ones are another matter: an electron put there would feel '
+        + 'all the others, so they sit high, most of them above zero, and the HOMO–LUMO gap is far too wide to be '
+        + 'read as an excitation.',
+      DEF2_LADDER,
+    ],
+    computed: [
+      'Hartree–Fock/def2-SVP (ab initio): one self-consistent single point at this geometry. Each electron feels the '
+        + 'average of the others, exactly for exchange and with no correlation.',
+    ],
+  },
+  wb97xd: {
+    reading: [
+      PHASES,
+      'These are the orbitals of a density functional: they give the electron density, and the HOMO’s energy with its '
+        + 'sign changed estimates the ionization energy. Exact exchange at long range keeps the empty ones high, '
+        + 'though lower than Hartree–Fock’s, so the HOMO–LUMO gap is still much wider than an excitation.',
+      DEF2_LADDER,
+    ],
+    computed: [
+      'ωB97X-D/def2-SVP (density functional theory): one self-consistent single point at this geometry. Its exchange '
+        + 'is part Hartree–Fock’s, all of it at long range, and it has the electron correlation Hartree–Fock leaves out.',
+    ],
+  },
+};
+
 const EH_ORBITAL_NOTES: ViewNotes = {
   reading: [
     PHASES,
@@ -177,8 +215,10 @@ interface Ladder {
   energies: number[];
   occupations: number[] | null;
   labels: (string | null)[];
-  basis: BasisFunction[];
-  coefficients: number[][];
+  /** What an orbital is made of, in a line. */
+  composition: (index: number) => string;
+  /** How many of the empty levels to list before the reader asks for more. */
+  emptiesShown: number;
   /** Says in the note what is particular to this ladder (an open shell, a
    *  metal without d), when nothing more pressing is said. */
   notes: () => void;
@@ -330,13 +370,33 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
   // structure of the same drawing (a bond turned, a chair flipped, a run
   // optimised further) builds a new list, in which a localized orbital's
   // place can change but its name, "C1-Br2 σ*", does not. A ladder level
-  // keeps its number. A new drawing starts again from the HOMO.
+  // keeps its distance from the HOMO, which means the same in every method's
+  // ladder where its number does not (Hartree–Fock's counts the core). A new
+  // drawing starts again from the HOMO.
   let rememberedLocalized: {
     drawing: string; method: LocalizedList['method']; spin: LocalizedList['spin']; names: string[];
   } | null = null;
   let rememberedLevel: {
-    drawing: string; method: 'gfn2' | 'eh'; spin: 'alpha' | 'beta'; index: number;
+    drawing: string; spin: 'alpha' | 'beta'; fromHomo: number;
   } | null = null;
+
+  /** The levels of the ladder the view shows, and how they are filled (null
+   *  where the filling is not settled); null without a ladder. */
+  function levelsOnScreen(): { energies: number[]; occupations: number[] | null } | null {
+    if (ctx.display.ladderFrom === 'method') return ladderOnScreen(ctx);
+    return ctx.ehResult && { energies: ctx.ehResult.energies, occupations: ehOccupations() };
+  }
+  /** The highest filled level of that ladder, or null. */
+  function homoIndex(): number | null {
+    const filled = levelsOnScreen()?.occupations?.filter((o) => o > 0).length ?? 0;
+    return filled > 0 ? filled - 1 : null;
+  }
+  /** Whether the ladder waits on its calculation: running, or on the button. */
+  function ladderPending(): boolean {
+    if (ctx.display.ladderFrom === 'eh') return false;
+    const method = methodOnScreen(ctx);
+    return method === 'gfn2' ? singlePointPending(ctx) : def2OnScreen(ctx, method) === null;
+  }
 
   /** Note what the reader has drawn in the view on stage; called wherever
    *  they change it, and only there. */
@@ -353,8 +413,9 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       };
     } else {
       const index = ctx.display.moIndex;
-      rememberedLevel = index === null ? null
-        : { drawing: drawingOf(molecule), method: ctx.display.moMethod, spin: ctx.display.moSpin, index };
+      const homo = homoIndex();
+      rememberedLevel = index === null || homo === null ? null
+        : { drawing: drawingOf(molecule), spin: ctx.display.moSpin, fromHomo: index - homo };
     }
   };
 
@@ -378,11 +439,11 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     }
     const memory = rememberedLevel;
     if (!memory || memory.drawing !== drawing) return false;
-    if (memory.method !== ctx.display.moMethod || memory.spin !== ctx.display.moSpin) return false;
-    if (memory.method === 'gfn2' && singlePointPending(ctx)) return true;
-    const levels = memory.method === 'gfn2' ? gfn2LadderOnScreen(ctx)?.energies : ctx.ehResult?.energies;
-    if (!levels || memory.index >= levels.length) return false;
-    ctx.display.moIndex = memory.index;
+    if (memory.spin !== ctx.display.moSpin) return false;
+    if (ladderPending()) return true;
+    const homo = homoIndex();
+    if (homo === null || !levelsOnScreen()?.energies[homo + memory.fromHomo]) return false;
+    ctx.display.moIndex = homo + memory.fromHomo;
     return true;
   };
 
@@ -501,23 +562,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       ctx.rerender();
     });
   }
-  // Which calculation the ladder shows, and (open shell, GFN2) which spin.
-  // A new list is new orbitals: the old index would name another one.
-  const methodButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#mo-method-row [data-mo-method]'));
   const spinRow = document.getElementById('mo-spin-row');
   const spinButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#mo-spin-row [data-mo-spin]'));
-  const methodRow = document.getElementById('mo-method-row');
-  for (const button of methodButtons) {
-    button.addEventListener('click', () => {
-      const method = button.dataset.moMethod === 'gfn2' ? 'gfn2' : 'eh';
-      if (ctx.display.moMethod === method) return;
-      ctx.display.moMethod = method;
-      ctx.display.moIndex = null;
-      rememberPick();
-      draw();
-      ctx.rerender();
-    });
-  }
   // How the Localized view localizes. A new list is new orbitals, so the
   // selection goes; its top filled orbital is drawn, which in the Lewis list
   // shows at once what it donates into.
@@ -531,21 +577,29 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       panelApi.selectHomo();
     });
   }
-  // Whose orbitals the Localized view shows: the one method the Charge Model
-  // view reads too. The reader's pick is kept by name, so the same orbital is
-  // drawn from the other method when it is there: they are for comparing. The
-  // run a method needs is def2-panel.ts's, which listens to the same buttons.
-  const sourceRow = document.getElementById('mo-source-row');
+  // Whose orbitals the lists show: the one method the Charge Model view reads
+  // too, and for the ladder extended Hückel's besides. The reader's pick is
+  // kept, a localized orbital by its name and a level by its distance from the
+  // HOMO: the methods are for comparing. The run a method needs is
+  // def2-panel.ts's, which listens to the same buttons.
   const sourceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#mo-source-row [data-method]'));
+  const huckelButton = document.querySelector<HTMLButtonElement>('#mo-source-row [data-ladder="eh"]')!;
+  const inLadder = () => ctx.display.orbitalView === 'delocalized';
   for (const button of sourceButtons) {
     button.addEventListener('click', () => {
       const method = button.dataset.method as Method;
-      if (ctx.display.method === method) return;
+      if (ctx.display.method === method && !(inLadder() && ctx.display.ladderFrom === 'eh')) return;
       ctx.display.method = method;
+      if (inLadder()) ctx.display.ladderFrom = 'method';
       tablePair = null;
       panelApi.selectRemembered();
     });
   }
+  huckelButton.addEventListener('click', () => {
+    if (ctx.display.ladderFrom === 'eh') return;
+    ctx.display.ladderFrom = 'eh';
+    panelApi.selectRemembered();
+  });
   for (const button of spinButtons) {
     button.addEventListener('click', () => {
       const spin = button.dataset.moSpin === 'beta' ? 'beta' : 'alpha';
@@ -559,21 +613,20 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     });
   }
   function syncMethodRows(view: 'delocalized' | 'localized'): void {
-    const gfn2 = ctx.display.moMethod === 'gfn2';
-    methodRow?.classList.toggle('hidden', view !== 'delocalized');
+    const huckel = view === 'delocalized' && ctx.display.ladderFrom === 'eh';
     localizeRow?.classList.toggle('hidden', view !== 'localized');
-    sourceRow?.classList.toggle('hidden', view !== 'localized');
+    huckelButton.classList.toggle('hidden', view !== 'delocalized');
+    huckelButton.classList.toggle('active', huckel);
     // the calculation ON SCREEN: GFN2-xTB's list stands in where the chosen method has none
-    const shownFrom = orbitalsRefusal(ctx) === null ? ctx.display.method : 'gfn2';
-    for (const b of sourceButtons) b.classList.toggle('active', b.dataset.method === shownFrom);
+    const shownFrom = view === 'delocalized' ? methodOnScreen(ctx) : orbitalsRefusal(ctx) === null ? ctx.display.method : 'gfn2';
+    for (const b of sourceButtons) b.classList.toggle('active', !huckel && b.dataset.method === shownFrom);
     // the method ON SCREEN: Pipek–Mezey's list stands in when the drawing has no Lewis orbitals
     const shownMethod = ctx.localized?.method ?? ctx.display.localizeMethod;
     for (const b of localizeButtons) b.classList.toggle('active', b.dataset.localize === shownMethod);
-    for (const b of methodButtons) b.classList.toggle('active', b.dataset.moMethod === ctx.display.moMethod);
-    // the spin row serves whichever list reads GFN2's orbitals: the ladder
-    // with GFN2 picked, the localized list whenever it is GFN2's
-    const readsGfn2 = view === 'delocalized' ? gfn2 : ctx.localized?.source === 'gfn2';
-    const openShell = readsGfn2 && !!ctx.gfn2Ladders?.ladders?.beta;
+    // the spin row serves whichever list has two spins: a method's ladder of an
+    // open shell, and the localized list when it is GFN2's
+    const openShell = view === 'delocalized' ? !huckel && !!ladderOnScreen(ctx)?.spin
+      : ctx.localized?.source === 'gfn2' && !!ctx.gfn2Ladders?.ladders?.beta;
     spinRow?.classList.toggle('hidden', !openShell);
     for (const b of spinButtons) b.classList.toggle('active', b.dataset.moSpin === ctx.display.moSpin);
   }
@@ -916,6 +969,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     return true;
   };
 
+  /** The folds of the ladder the reader has opened. */
+  const unfolded = new Set<string>();
   // The ladder the list was last framed on. Every click redraws the list, and
   // centring the selected row each time scrolled the levels under the pointer
   // (reported 2026-10-06: "I thought the MOs were rearranging on me"). So the
@@ -927,7 +982,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
 
   function draw(): void {
     const view = ctx.display.orbitalView;
-    const gfn2 = view === 'delocalized' && ctx.display.moMethod === 'gfn2';
+    const engines = view === 'delocalized' && ctx.display.ladderFrom === 'method';
     // Both scrolls are read before anything is emptied: reading one forces a
     // layout, and an emptied list laid out loses its own (reported
     // 2026-12-02: the Lewis list jumped to the top on every click).
@@ -954,7 +1009,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     // atomic-orbital picture draws that model's Slater lobes, which no other
     // basis here is. The localized list is one of theirs unless GFN2 failed; until it is known, so is
     // the switch.
-    if (smooth && (gfn2 || (view === 'localized' && ctx.localized?.source !== 'eh'))) {
+    if (smooth && (engines || (view === 'localized' && ctx.localized?.source !== 'eh'))) {
       smooth.disabled = true;
       smooth.checked = true;
     } else if (smooth) {
@@ -978,8 +1033,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     }
 
     const selected = ctx.display.moIndex;
-    const ladder = ctx.display.moMethod === 'gfn2' ? gfn2Ladder() : ehLadder();
-    syncMethodRows(view); // again: the spin row needs the GFN2 ladder, just built
+    const ladder = ctx.display.ladderFrom === 'method' ? methodLadder() : ehLadder();
     if (!ladder) return; // the builder has said why in the note
     showFolds(ladder.folds);
     const { occupations } = ladder;
@@ -1013,6 +1067,19 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     const rows: string[] = [];
     const emptyCount = occupations ? levels.filter((l) => !l.occupied).length : 0;
     let section: boolean | null = null;
+    // Most levels of a large basis are not the ones a chemist looks for: the
+    // cores below, and the empty ones above what the valence shells have room
+    // for, each fold into one line until asked for, or drawn.
+    const filled = levels.length - emptyCount;
+    const highFrom = groups.find((group) => group[0].index >= filled + ladder.emptiesShown)?.[0].index ?? levels.length;
+    const coreTo = levels.filter((l) => l.energy < CORE_BELOW_EV).length;
+    const isHigh = (index: number) => occupations !== null && index >= highFrom;
+    const isCore = (index: number) => occupations !== null && index < coreTo;
+    const drawnIn = (fold: (index: number) => boolean) => ctx.display.moIndex !== null && fold(ctx.display.moIndex);
+    const highOpen = unfolded.has('high') || drawnIn(isHigh);
+    const coreOpen = unfolded.has('core') || drawnIn(isCore);
+    const foldRow = (which: 'high' | 'core', text: string, open: boolean) =>
+      `<button class="orb-fold" data-fold="${which}" aria-expanded="${open}">${open ? '▾' : '▸'} ${text}</button>`;
     // without a known filling there are no sections, but the unit still needs a header
     if (!occupations) rows.push(sectionHeader('Levels', `· ${levels.length}`));
     for (const group of [...groups].reverse()) {
@@ -1023,9 +1090,14 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
         const occupied = group[0].occupied;
         if (occupied !== section) {
           section = occupied;
-          rows.push(occupied ? sectionHeader('Filled', `· ${levels.length - emptyCount}`) : sectionHeader('Empty', `· ${emptyCount}`));
+          rows.push(occupied ? sectionHeader('Filled', `· ${filled}`) : sectionHeader('Empty', `· ${emptyCount}`));
+          if (!occupied && highFrom < levels.length) rows.push(foldRow('high', `${levels.length - highFrom} more above`, highOpen));
         }
       }
+      if (group[0].index === coreTo - 1 || (isCore(group[0].index) && !isCore(group[group.length - 1].index + 1))) {
+        rows.push(foldRow('core', `the core · ${coreTo}`, coreOpen));
+      }
+      if ((isHigh(group[0].index) && !highOpen) || (isCore(group[0].index) && !coreOpen)) continue;
       // the frontier can sit inside a degenerate set, so the tag belongs to the
       // group rather than to whichever member happens to be listed first.
       // Degenerate partners simply share an energy; a ×n marker beside the
@@ -1055,6 +1127,16 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     list.querySelectorAll<HTMLButtonElement>('button.orb-item').forEach((node) => {
       node.addEventListener('click', () => select(Number(node.dataset.index)));
     });
+    list.querySelectorAll<HTMLButtonElement>('button.orb-fold').forEach((node) => {
+      node.addEventListener('click', () => {
+        const which = node.dataset.fold!;
+        if (!unfolded.delete(which)) unfolded.add(which);
+        // what opens above the reader pushes the levels down: keep them in place
+        const below = list.scrollHeight - list.scrollTop;
+        draw();
+        if (which === 'high') list.scrollTop = list.scrollHeight - below;
+      });
+    });
     // A new ladder opens on the frontier — the level a chemist starts at, or
     // the one already drawn; a redraw of the same ladder stays where it was.
     if (framed?.result === ladder.identity && framed?.view === view) {
@@ -1080,7 +1162,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
         + (occupancy === null ? '' : occupancy > 0 ? ' · occupied' : ' · empty')
         + (partners.length > 0 ? ` · degenerate with MO ${partners.join(', ')}` : '')
         + ' — click it again to hide';
-      composition.textContent = compositionText(ladder.basis, ladder.coefficients[selected])
+      composition.textContent = ladder.composition(selected)
         // A linear molecule's two non-zero moments of inertia are equal, so
         // the axes perpendicular to the molecular axis are degenerate and the
         // frame's choice between them is arbitrary. That makes the px/py/pz
@@ -1127,8 +1209,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       energies: result.energies,
       occupations,
       labels: irreps(),
-      basis: result.basis,
-      coefficients: result.coefficients,
+      composition: (index) => compositionText(result.basis, result.coefficients[index]),
+      emptiesShown: result.energies.length,
       notes: () => {
         const spOnly = spOnlyMetals(ctx.currentMolecule);
         if (spOnly.length > 0) {
@@ -1142,9 +1224,9 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
           note.textContent = multiplicity > 1
             ? `Open shell (a ${spinName(multiplicity)}): extended `
               + 'Hückel as built here is closed-shell and has no spin, so no occupancy arrows. '
-              + 'GFN2-xTB above treats the spin, and the Localized view localizes its orbitals.'
+              + 'The other methods treat the spin, and the Localized view localizes GFN2-xTB’s orbitals.'
             : `Open shell (${result.electronCount} electrons): extended Hückel as built here has no spin, so occupancies `
-              + 'are not shown. GFN2-xTB above treats the spin.';
+              + 'are not shown. The other methods treat the spin.';
         }
       },
       folds: EH_ORBITAL_NOTES,
@@ -1160,11 +1242,15 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     );
   }
 
-  /** GFN2-xTB's ladder in the channel the spin row picks, or null (with the
-   *  reason in the note) while the single point runs or when it failed. */
-  function gfn2Ladder(): Ladder | null {
-    const ladder = gfn2LadderOnScreen(ctx);
+  /** The shared method's ladder in the channel the spin row picks, or null
+   *  while its calculation runs or when it failed. GFN2-xTB's says so in the
+   *  note; Hartree–Fock's and ωB97X-D's in the line above, with the button
+   *  (def2-panel.ts). */
+  function methodLadder(): Ladder | null {
+    const method = methodOnScreen(ctx);
+    const ladder = ladderOnScreen(ctx);
     if (!ladder) {
+      if (method !== 'gfn2' && ctx.currentMolecule) return null;
       const request = ctx.gfn2PropertiesRequest;
       note.textContent = !ctx.currentMolecule
         ? 'Load a molecule to see its orbitals.'
@@ -1178,8 +1264,16 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       energies: ladder.energies,
       occupations: ladder.occupations,
       labels: ladder.labels,
-      basis: ladder.basis,
-      coefficients: ladder.coefficients,
+      composition: (index) => {
+        const { basis, overlap, coefficients } = ladder.described(index);
+        // def2-SVP's own functions, where there are no natural orbitals to
+        // describe it by: several to a shell, their signs the basis's choice
+        return method !== 'gfn2' && overlap
+          ? shareText(shellPopulations(coefficients, overlap, basis, ctx.currentMolecule!.atoms.length), ctx.currentMolecule!)
+          : compositionText(basis, coefficients);
+      },
+      emptiesShown: method === 'gfn2' ? ladder.energies.length
+        : valenceEmpties(ctx.currentMolecule!, ladder.energies, ladder.occupations.filter((o) => o > 0).length),
       notes: () => {
         if (ladder.spin) {
           note.textContent = `Open shell: the ${ladder.spin === 'alpha' ? 'α (spin-up)' : 'β (spin-down)'} orbitals, `
@@ -1187,7 +1281,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
             + 'row above.';
         }
       },
-      folds: GFN2_ORBITAL_NOTES,
+      folds: LADDER_NOTES[method],
     };
   }
   draw();
@@ -1221,10 +1315,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
         for (let i = 0; i < orbitals.length; i++) if (orbitals[i].occupied) homo = i;
         if (homo >= 0) ctx.display.localizedSelection = [homo];
       } else {
-        const gfn2 = ctx.display.moMethod === 'gfn2' ? gfn2LadderOnScreen(ctx) : null;
-        const energies = gfn2 ? gfn2.energies : ctx.ehResult?.energies ?? [];
-        const occupations = gfn2 ? gfn2.occupations : ehOccupations();
-        const homo = occupations ? occupations.filter((o) => o > 0).length - 1 : -1;
+        const energies = levelsOnScreen()?.energies ?? [];
+        const homo = homoIndex() ?? -1;
         // the first member of the HOMO's group, grouped as the ladder groups
         // its rows: a level joins a group within tolerance of its first member
         let first = 0;
@@ -1258,8 +1350,9 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     if (onStage && nothingDrawn && waited) panelApi.selectRemembered();
     else draw();
   };
-  ctx.onGfn2Orbitals = () => orbitalsLanded(ctx.display.orbitalView === 'localized' || ctx.display.moMethod === 'gfn2');
-  ctx.onDef2Orbitals = () => orbitalsLanded(ctx.display.orbitalView === 'localized');
+  const waiting = () => ctx.display.orbitalView === 'localized' || ctx.display.ladderFrom === 'method';
+  ctx.onGfn2Orbitals = () => orbitalsLanded(waiting());
+  ctx.onDef2Orbitals = () => orbitalsLanded(waiting());
 
   return panelApi;
 }
@@ -1319,6 +1412,16 @@ function compositionText(basis: Array<{ label: string }>, coefficients: number[]
     return `${short} ${e.c >= 0 ? '+' : '−'}${Math.abs(e.c).toFixed(2)}`;
   });
   return shown.join('  ·  ') + (ranked.length > shown.length ? `  ·  +${ranked.length - shown.length} more` : '');
+}
+
+/** "Ni1 d 62% · Cl2 p 9% · …": the same, as each shell's Mulliken share. */
+function shareText(shells: ReturnType<typeof shellPopulations>, molecule: Molecule): string {
+  const parts = shells.flatMap((shares, atom) => (['s', 'p', 'd'] as const)
+    .map((l) => ({ share: shares[l], label: `${molecule.atoms[atom].element}${atom + 1} ${l}` })))
+    .filter(({ share }) => share >= 0.02)
+    .sort((a, b) => b.share - a.share);
+  return parts.slice(0, TOP_CONTRIBUTORS).map(({ share, label }) => `${label} ${Math.round(share * 100)}%`).join('  ·  ')
+    + (parts.length > TOP_CONTRIBUTORS ? `  ·  +${parts.length - TOP_CONTRIBUTORS} more` : '');
 }
 
 /**

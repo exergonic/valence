@@ -6,11 +6,12 @@
  * on extended Hückel and are not re-tuned: these pin that they still land on
  * the Lewis picture. Structures are the app's own examples.
  */
+import type { OrbitalLadder } from '../src/chem/canonical-orbitals';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { parseMolBlock, type Molecule } from '../src/mol-parser';
 import { EXAMPLES } from '../src/ui/examples';
-import { gfn2Ladders, gfn2OrbitalSpace, type Gfn2Ladder } from '../src/chem/gfn2-xtb/orbital-ladder';
+import { gfn2Ladders, gfn2OrbitalSpace } from '../src/chem/gfn2-xtb/orbital-ladder';
 import { localizeOrbitals } from '../src/chem/localized-orbitals/localize-pm';
 import { orderLocalizedOrbitals, type LocalizedOrbital } from '../src/chem/localized-orbitals/order-localized';
 import { fockCouplings } from '../src/chem/localized-orbitals/fock-couplings';
@@ -36,7 +37,7 @@ async function ladders(molecule: Molecule) {
   return gfn2Ladders(molecule, properties!)!;
 }
 
-function localized(molecule: Molecule, ladder: Gfn2Ladder): LocalizedOrbital[] | null {
+function localized(molecule: Molecule, ladder: OrbitalLadder): LocalizedOrbital[] | null {
   const space = gfn2OrbitalSpace(ladder);
   const sets = space && localizeOrbitals(space, molecule.atoms.map((atom) => atom.element));
   return space && sets ? orderLocalizedOrbitals(molecule, space, sets) : null;

@@ -18,26 +18,10 @@ import type { Molecule } from '../../mol-parser';
 import type { BasisFunction } from '../extended-huckel/assign-basis';
 import { canonicalizeDegenerateSets } from '../extended-huckel/canonicalize-degenerate';
 import { labelIrreps } from '../extended-huckel/irrep-labels';
+import type { OrbitalLadder, OrbitalLadders } from '../canonical-orbitals';
 import { period } from '../elements';
 import type { Gfn2Properties } from '../../geometry/gfn2-refine';
 import type { OrbitalSpace } from '../localized-orbitals/localize-pm';
-
-/** One spin channel's orbitals, lowest first. */
-export interface Gfn2Ladder {
-  basis: BasisFunction[];
-  overlap: number[][];
-  /** eV */
-  energies: number[];
-  /** [orbital][AO], canonicalized within each degenerate set. */
-  coefficients: number[][];
-  /** 0–2 for a closed shell, 0–1 for one spin channel of an open shell. */
-  occupations: number[];
-  /** Mulliken share of each orbital on each atom, [orbital][atom]. */
-  atomShares: number[][];
-  labels: (string | null)[];
-  /** Which channel, for an open shell. */
-  spin: 'alpha' | 'beta' | null;
-}
 
 const P_NAME = ['x', 'y', 'z'];
 
@@ -84,7 +68,7 @@ function shares(basis: BasisFunction[], overlap: number[][], coefficients: numbe
  * where levels are degenerate at the frontier, and the occupied set is then
  * not settled.
  */
-export function gfn2OrbitalSpace(ladder: Gfn2Ladder): OrbitalSpace | null {
+export function gfn2OrbitalSpace(ladder: OrbitalLadder): OrbitalSpace | null {
   const capacity = ladder.spin ? 1 : 2;
   const occupied = ladder.occupations.filter((o) => o === capacity).length;
   if (ladder.occupations.some((o, i) => o !== (i < occupied ? capacity : 0))) return null;
@@ -103,10 +87,10 @@ export function gfn2OrbitalSpace(ladder: Gfn2Ladder): OrbitalSpace | null {
 
 /** The α ladder (the only one for a closed shell) and the β ladder of an open
  *  shell. Null when the engine build cannot describe its basis. */
-export function gfn2Ladders(molecule: Molecule, properties: Gfn2Properties): { alpha: Gfn2Ladder; beta: Gfn2Ladder | null } | null {
+export function gfn2Ladders(molecule: Molecule, properties: Gfn2Properties): OrbitalLadders | null {
   const basis = asBasisFunctions(molecule, properties);
   if (!basis) return null;
-  const build = (channel: 'alpha' | 'beta'): Gfn2Ladder | null => {
+  const build = (channel: 'alpha' | 'beta'): OrbitalLadder | null => {
     const set = channel === 'alpha' ? properties.alpha : properties.beta;
     const raw = channel === 'alpha' ? properties.coefficients.alpha : properties.coefficients.beta;
     if (!set || !raw) return null;
@@ -127,6 +111,8 @@ export function gfn2Ladders(molecule: Molecule, properties: Gfn2Properties): { a
       atomShares: shares(basis, properties.overlap, coefficients, molecule.atoms.length),
       labels: labelIrreps(molecule, basis, coefficients, set.energies, properties.overlap),
       spin: properties.beta ? channel : null,
+      drawn: (index) => coefficients[index],
+      described: (index) => ({ basis, overlap: properties.overlap, coefficients: coefficients[index] }),
     };
   };
   const alpha = build('alpha');

@@ -1,7 +1,8 @@
 /**
  * The MO data as text: the LCAO printout a chemist compares against another
- * program's output — GFN2-xTB's orbitals (`gfn2MoDataText`), or extended
- * Hückel's when GFN2 has none to give (`moDataText`).
+ * program's output — GFN2-xTB's orbitals (`gfn2MoDataText`), Hartree–Fock's or
+ * ωB97X-D's (`def2MoDataText`), or extended Hückel's when GFN2 has none to give
+ * (`moDataText`).
  *
  * Everything needed to reproduce the numbers is in the header — the model,
  * the basis order, and the calculation frame — because the same MO looks
@@ -10,10 +11,12 @@
  * order is the one YAeHMOP prints (per atom: s, px, py, pz), so its vectors
  * line up with an oracle's wavefunction block line for line.
  */
+import type { OrbitalLadder, OrbitalLadders } from '../chem/canonical-orbitals';
 import type { Molecule } from '../mol-parser';
 import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
 import type { ExtendedHuckelResult } from '../chem/extended-huckel/solve';
-import type { Gfn2Ladder } from '../chem/gfn2-xtb/orbital-ladder';
+import { alignToPrincipalAxes } from '../chem/extended-huckel/align-principal-axes';
+import { DEF2_METHOD, type Def2SinglePoint } from '../geometry/def2-single-point';
 import type { Gfn2Properties } from '../geometry/gfn2-refine';
 import { closedShellOccupations } from '../chem/extended-huckel/solve';
 import { MO_SIGNIFICANT } from '../render/mo-lobes';
@@ -55,10 +58,10 @@ export function moDataText(molecule: Molecule, result: ExtendedHuckelResult): st
 export function gfn2MoDataText(
   molecule: Molecule,
   properties: Gfn2Properties,
-  ladders: { alpha: Gfn2Ladder; beta: Gfn2Ladder | null },
+  ladders: OrbitalLadders,
 ): string {
   const { alpha, beta } = ladders;
-  const electrons = (ladder: Gfn2Ladder) => ladder.occupations.reduce((sum, o) => sum + o, 0);
+  const electrons = (ladder: OrbitalLadder) => ladder.occupations.reduce((sum, o) => sum + o, 0);
   const lines: string[] = [];
   lines.push('Valence — GFN2-xTB MO data');
   lines.push('model: semiempirical, self-consistent — GFN2-xTB (Bannwarth, Ehlert & Grimme,');
@@ -73,6 +76,35 @@ export function gfn2MoDataText(
   lines.push('       the app draws them. Occupations are GFN2\'s Fermi filling, a level within');
   lines.push('       5 % of empty or full snapped to it');
   frameAndBasis(lines, properties.frame.axes, alpha.basis);
+  spinBlocks(lines, ladders);
+  return lines.join('\n') + '\n';
+}
+
+/**
+ * Hartree–Fock's or ωB97X-D's orbitals, as the Delocalized ladder shows them:
+ * every one, the core and the high empty ones too, in def2-SVP's own functions
+ * turned to the frame. Named and numbered as Gaussian does, so a carbon's two
+ * p shells are 2p and 3p.
+ */
+export function def2MoDataText(molecule: Molecule, result: Def2SinglePoint, ladders: OrbitalLadders): string {
+  const { alpha, beta } = ladders;
+  const electrons = [alpha, ...(beta ? [beta] : [])].reduce((sum, { occupations }) => sum + occupations.reduce((a, o) => a + o, 0), 0);
+  const { name, short } = DEF2_METHOD[result.method];
+  const lines = [
+    `Valence — ${name} MO data`,
+    `model: ${short}, one single point at this geometry, in OCC (vendored wasm)`,
+    `molecule: ${molecule.atoms.length} atoms, ${alpha.basis.length} basis functions, ${electrons} electrons, `
+      + `charge ${molecule.atoms.reduce((sum, a) => sum + (a.charge ?? 0), 0)}, multiplicity ${result.multiplicity}`,
+    'orbitals: within a degenerate set the partners are symmetry-adapted, as the app',
+    '       draws them; the d functions are the five spherical ones',
+  ];
+  frameAndBasis(lines, alignToPrincipalAxes(molecule).axes, alpha.basis);
+  spinBlocks(lines, ladders);
+  return lines.join('\n') + '\n';
+}
+
+/** Each spin's orbitals, and what the marks mean. */
+function spinBlocks(lines: string[], { alpha, beta }: OrbitalLadders): void {
   for (const ladder of beta ? [alpha, beta] : [alpha]) {
     const channel = ladder.spin === 'alpha' ? 'α (spin-up) ' : ladder.spin === 'beta' ? 'β (spin-down) ' : '';
     lines.push(`${channel}orbitals — energy (${ENERGY_UNIT}, ${KCAL_PER_EV} per eV), occupation, then coefficients with |c| >= ${PRINT_THRESHOLD}:`);
@@ -80,7 +112,6 @@ export function gfn2MoDataText(
     lines.push('');
   }
   lines.push(SIGNIFICANT_LEGEND);
-  return lines.join('\n') + '\n';
 }
 
 /** The calculation frame and the basis order — what a coefficient means. */

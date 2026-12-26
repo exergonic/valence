@@ -794,6 +794,42 @@ async function hartreeFockCharges(b: Browser) {
   check('Hartree–Fock: the structure card lists the run', /HF\/def2-SVP single point/.test(card), card.slice(0, 120));
 }
 
+/** Hartree–Fock's canonical orbitals in the Delocalized view: the method is the
+ *  one the other views share, the level drawn is kept by its distance from the
+ *  HOMO, and the core and the high empty levels are folded. */
+async function hartreeFockLadder(b: Browser) {
+  await b.open(url);
+  await pickExample(b, 'Formaldehyde (H₂CO)');
+  await view(b, 'delocalized');
+  await orbitalsReady(b);
+  const list = () => b.run(`return {
+    drawn: document.querySelector('.orb-item.selected')?.textContent ?? '',
+    active: document.querySelector('#mo-source-row .active')?.textContent,
+    levels: document.querySelectorAll('#mo-list .orb-item').length,
+    folds: [...document.querySelectorAll('.orb-fold')].map((f) => f.textContent.trim()).join(', '),
+  };`);
+  await b.run(`[...document.querySelectorAll('.orb-item')].find((r) => /LUMO/.test(r.textContent)).click();`);
+  await settle(b, 600);
+  await b.run(`document.querySelector('#mo-source-row [data-method="hf"]').click();`);
+  let hf = await list();
+  for (let waited = 0; waited < 60_000 && !/MO 9/.test(hf.drawn); waited += 500) {
+    await sleep(500);
+    hf = await list();
+  }
+  await settle(b, 900);
+  check('Hartree–Fock ladder: the LUMO stays drawn, the π* (b1)', hf.active === 'HF' && /MO 9 · b1.*LUMO/.test(hf.drawn), `${hf.active}: ${hf.drawn}`);
+  check('Hartree–Fock ladder: the core and the high empty levels are folded', hf.levels === 10 && /26 more above/.test(hf.folds) && /core · 2/.test(hf.folds),
+    `${hf.levels} levels, ${hf.folds}`);
+  const coverage = await sceneCoverage(b);
+  check('Hartree–Fock ladder: its orbital is drawn', coverage > 0.1, `${(coverage * 100).toFixed(1)}% of the scene`);
+  await b.run(`document.querySelector('#mo-source-row [data-ladder="eh"]').click();`);
+  await settle(b, 600);
+  const huckel = await list();
+  check('Hückel beside it: the same LUMO, its own number', huckel.active === 'Hückel' && /MO 7.*LUMO/.test(huckel.drawn), `${huckel.active}: ${huckel.drawn}`);
+  await view(b, 'charge');
+  check('Hartree–Fock ladder: the Charge Model has the same method', await b.run(`return document.querySelector('#charge-method-row .active')?.dataset.method;`) === 'hf');
+}
+
 /** The engine's threads: where the page may have them, Settings offers every
  *  one the machine has, and ωB97X-D gives the same energy with one as with all
  *  of them, sooner. Where it may not (GitHub Pages), the slider says so. */
@@ -868,7 +904,7 @@ try {
 // first atom where it is clicked, and the CH4 bug of 2026-10-06 did not show.
 const b = await launchBrowser(1600, 1000, 1.5);
 try {
-  for (const part of [examplesInEveryView, sketchedBuilds, sketcherFirstAtom, sketcherDragAndDrop, sketcherMoveAndClean, sketcherFunctionalGroup, sketcherRefusedCharges, sketcherRadicalKeepsYlide, sketcherCarbene, orbitalListStaysPut, lewisStructureDonation, thermoView, hartreeFockCharges, hartreeFockOrbitals, engineThreads]) {
+  for (const part of [examplesInEveryView, sketchedBuilds, sketcherFirstAtom, sketcherDragAndDrop, sketcherMoveAndClean, sketcherFunctionalGroup, sketcherRefusedCharges, sketcherRadicalKeepsYlide, sketcherCarbene, orbitalListStaysPut, lewisStructureDonation, thermoView, hartreeFockCharges, hartreeFockOrbitals, hartreeFockLadder, engineThreads]) {
     if (only && part.name !== only) continue;
     try {
       await part(b);

@@ -1,3 +1,4 @@
+import type { OrbitalLadders } from '../chem/canonical-orbitals';
 import * as THREE from 'three';
 import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls.js';
 import type { Molecule } from '../mol-parser';
@@ -8,7 +9,6 @@ import type { Def2Method, Def2SinglePoint } from '../geometry/def2-single-point'
 import type { SymmetryElements } from '../geometry/symmetry-elements';
 import type { NmrEnvironments } from '../chem/nmr-environments';
 import type { Stereodescriptors } from '../chem/stereodescriptors';
-import type { Gfn2Ladder } from '../chem/gfn2-xtb/orbital-ladder';
 import type { NormalMode } from '../chem/gfn2-xtb/normal-modes';
 import type { Thermochemistry } from '../chem/gfn2-xtb/thermochemistry';
 import type { EspSurfaceData } from '../chem/charge-model/esp';
@@ -75,17 +75,16 @@ export interface DisplaySettings {
    *  their atoms (rounded joints, no balls), or van der Waals spheres. */
   representation: 'ball-and-stick' | 'stick' | 'space-filling';
   highlightPiSystems: boolean;
-  /** Which MO of the Delocalized ladder on screen (GFN2-xTB's or extended
-   *  Hückel's) is drawn over the molecule (null = none) — what clicking a
+  /** Which MO of the Delocalized ladder on screen is drawn over the molecule (null = none) — what clicking a
    *  level does. */
   moIndex: number | null;
   /** The MO panel's view: the energy ladder, or the localized orbitals
    *  (Pipek–Mezey). Only one of the two selections draws at a time. */
   orbitalView: 'delocalized' | 'localized';
-  /** Which calculation the delocalized ladder shows: GFN2-xTB (the default —
-   *  self-consistent, so its ordering is the trustworthy one) or extended
-   *  Hückel (the textbook picture). */
-  moMethod: 'eh' | 'gfn2';
+  /** Whether the Delocalized view shows the orbitals of `method`, as the other
+   *  views do, or extended Hückel's (the textbook picture), which only it
+   *  has. */
+  ladderFrom: 'method' | 'eh';
   /** How the Localized view localizes: the Lewis structure as drawn, made
    *  into orbitals the NBO way, with the donor–acceptor energies E(2) between
    *  them (lewis-orbitals.ts) — the default, decided with the user 2026-10-19
@@ -93,7 +92,7 @@ export interface DisplaySettings {
    *  tails and all), which also stands in when the drawing has no Lewis
    *  orbitals. */
   localizeMethod: 'pipek-mezey' | 'lewis';
-  /** For an open shell's GFN2 orbitals — the ladder or the localized list —
+  /** For an open shell's orbitals — the ladder or GFN2's localized list —
    *  which spin channel is listed. */
   moSpin: 'alpha' | 'beta';
   /** Which vibration is animated (an index into ctx.vibrations), or null. */
@@ -234,7 +233,7 @@ export type OrbitalTag =
     frontier: 'HOMO' | 'LUMO' | null;
     coefficients: number[];
     basis: BasisFunction[];
-    overlap: number[][];
+    overlap: number[][] | null;
   };
 
 export interface SceneContext {
@@ -287,9 +286,12 @@ export interface SceneContext {
     /** Settles when the run does, either way — for whoever must wait on it (the SDF export). */
     done?: Promise<void>;
   } | null;
+  /** Hartree–Fock's and ωB97X-D's orbital ladders, each built once from its
+   *  run. */
+  def2Ladders: Partial<Record<Def2Method, { result: Def2SinglePoint; ladders: OrbitalLadders }>>;
   /** GFN2's orbital ladders, built once from `gfn2Properties` (irrep labels
    *  cost a symmetry detection). */
-  gfn2Ladders: { properties: Gfn2Properties; ladders: { alpha: Gfn2Ladder; beta: Gfn2Ladder | null } | null } | null;
+  gfn2Ladders: { properties: Gfn2Properties; ladders: OrbitalLadders | null } | null;
   /** Orbital surfaces asked of an engine's worker and not yet back, by mesh key. */
   surfaceRequests: Set<string>;
   /** GFN2's ESP for the single point `key` names: the exact potential on its
@@ -534,7 +536,7 @@ export function initScene(container: HTMLElement): SceneContext {
       highlightPiSystems: false,
       moIndex: null,
       orbitalView: 'delocalized',
-      moMethod: 'gfn2',
+      ladderFrom: 'method',
       moSpin: 'alpha',
       localizeMethod: 'lewis',
       vibrationIndex: null,
@@ -571,6 +573,7 @@ export function initScene(container: HTMLElement): SceneContext {
     gfn2ChargeSets: null,
     def2: {},
     def2Failed: {},
+    def2Ladders: {},
     gfn2ChargeSetsRequest: null,
     moSurfaces: new Map(),
     moFields: new Map(),

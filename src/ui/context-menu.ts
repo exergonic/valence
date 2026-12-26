@@ -1,7 +1,7 @@
 import type { SceneContext } from '../render';
-import { gfn2LadderOnScreen, gfn2PropertiesOnScreen } from '../render';
+import { def2OnScreen, gfn2LadderOnScreen, gfn2PropertiesOnScreen, ladderOnScreen, methodOnScreen } from '../render';
 import { capturePng, moleculeToXYZ, sdfWithData } from './controls';
-import { gfn2MoDataText, moDataText } from './mo-data';
+import { def2MoDataText, gfn2MoDataText, moDataText } from './mo-data';
 
 /**
  * Right-click on the molecular display: put the three things a debugging
@@ -75,8 +75,9 @@ export function setupContextMenu(ctx: SceneContext, container: HTMLElement) {
 
   addItem('XYZ', () => navigator.clipboard.writeText(moleculeToXYZ(ctx.currentMolecule!)));
   // The LCAO printout: what a chemist needs to compare this app's orbitals
-  // against another program's, frame and basis order included. GFN2-xTB's
-  // orbitals, the ones the app leads with; extended Hückel's only when GFN2
+  // against another program's, frame and basis order included. The
+  // orbitals of the method the views show, once its run is in, and GFN2-xTB's
+  // until then; extended Hückel's only when GFN2
   // has none to give.
   const moItem = addItem('MO data', async () => {
     const text = moDataSource();
@@ -87,6 +88,13 @@ export function setupContextMenu(ctx: SceneContext, container: HTMLElement) {
   function moDataSource(): (() => string) | null {
     const molecule = ctx.currentMolecule;
     if (!molecule) return null;
+    const method = methodOnScreen(ctx);
+    const run = method === 'gfn2' ? null : def2OnScreen(ctx, method);
+    if (method !== 'gfn2' && run) {
+      ladderOnScreen(ctx); // builds both spins' ladders
+      const { ladders } = ctx.def2Ladders[method]!;
+      return () => def2MoDataText(molecule, run.result, ladders);
+    }
     const properties = gfn2PropertiesOnScreen(ctx);
     gfn2LadderOnScreen(ctx); // builds both channels' ladders
     const ladders = ctx.gfn2Ladders?.ladders;

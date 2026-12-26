@@ -1,3 +1,4 @@
+import type { OrbitalLadder } from '../chem/canonical-orbitals';
 import * as THREE from 'three';
 import { activeIsoValue, type ChargeSet, type LabelMode, type LocalizedList, type Method, type OrbitalTag, type SceneContext } from './setup';
 import { renderAtoms } from './atoms';
@@ -21,7 +22,8 @@ import {
   gfn2PropertiesAt, gfn2OrbitalSurface, gfn2EspSurface, gfn2ChargeSets,
   type Gfn2EspSurface, type Gfn2ChargeSets, type Gfn2Properties,
 } from '../geometry/gfn2-refine';
-import { gfn2Ladders, gfn2OrbitalSpace, type Gfn2Ladder } from '../chem/gfn2-xtb/orbital-ladder';
+import { def2Ladders } from '../chem/canonical-orbitals';
+import { gfn2Ladders, gfn2OrbitalSpace } from '../chem/gfn2-xtb/orbital-ladder';
 import { syncVibration } from './vibration';
 import { solveExtendedHuckel } from '../chem/extended-huckel/solve';
 import { extendedHuckelSpace, localizeOrbitals } from '../chem/localized-orbitals/localize-pm';
@@ -116,7 +118,7 @@ export function orbitalsRefusal(ctx: SceneContext): string | null {
 
 /** The calculation the charges, the ESP surface and the dipole on screen come
  *  from: the one chosen, or GFN2-xTB's where that could not be run. */
-function methodOnScreen(ctx: SceneContext): Method {
+export function methodOnScreen(ctx: SceneContext): Method {
   const { method } = ctx.display;
   return method !== 'gfn2' && def2Failure(ctx, method) !== null ? 'gfn2' : method;
 }
@@ -259,7 +261,7 @@ export function gfn2PropertiesOnScreen(ctx: SceneContext): Gfn2Properties | null
 
 /** GFN2's orbital ladder in the spin channel the panel shows, or null while
  *  the single point runs (or when the engine build cannot describe its basis). */
-export function gfn2LadderOnScreen(ctx: SceneContext): Gfn2Ladder | null {
+export function gfn2LadderOnScreen(ctx: SceneContext): OrbitalLadder | null {
   const properties = gfn2PropertiesOnScreen(ctx);
   if (!properties || !ctx.currentMolecule) return null;
   if (ctx.gfn2Ladders?.properties !== properties) {
@@ -267,6 +269,23 @@ export function gfn2LadderOnScreen(ctx: SceneContext): Gfn2Ladder | null {
   }
   const ladders = ctx.gfn2Ladders.ladders;
   if (!ladders) return null;
+  return ctx.display.moSpin === 'beta' && ladders.beta ? ladders.beta : ladders.alpha;
+}
+
+/** The canonical orbitals of the calculation the views show, in the spin
+ *  channel the panel shows: null while its run is on, or waits for the
+ *  reader's go-ahead. GFN2-xTB's stand in where the chosen method could not be
+ *  run (methodOnScreen). Any molecule and any spin has them. */
+export function ladderOnScreen(ctx: SceneContext): OrbitalLadder | null {
+  const method = methodOnScreen(ctx);
+  const molecule = ctx.currentMolecule;
+  if (method === 'gfn2' || !molecule) return gfn2LadderOnScreen(ctx);
+  const run = def2OnScreen(ctx, method);
+  if (!run) return null;
+  if (ctx.def2Ladders[method]?.result !== run.result) {
+    ctx.def2Ladders[method] = { result: run.result, ladders: def2Ladders(molecule, run.result.canonical, run.result.naturalBasis) };
+  }
+  const { ladders } = ctx.def2Ladders[method]!;
   return ctx.display.moSpin === 'beta' && ladders.beta ? ladders.beta : ladders.alpha;
 }
 
@@ -331,7 +350,7 @@ export function localizedOnScreen(ctx: SceneContext): LocalizedList | 'pending' 
 /** The drawn Lewis structure's orbitals and their E(2), or the reason there
  *  are none. They need a self-consistent Fock matrix, GFN2's,
  *  Hartree–Fock's or ωB97X-D's, and a closed shell: a Lewis structure pairs every electron. */
-function lewisList(molecule: Molecule, natural: NaturalSpace | null, ladder: Gfn2Ladder | null) {
+function lewisList(molecule: Molecule, natural: NaturalSpace | null, ladder: OrbitalLadder | null) {
   const none = (refusal: string) => ({
     orbitals: null, couplings: null, donation: null, lewisShare: null, rydbergs: 0, refusal,
   });
@@ -372,7 +391,8 @@ function localizedTag(list: LocalizedList, index: number): OrbitalTag {
 /** The hover tooltip's tag for a canonical MO: its number, energy and irrep,
  *  and HOMO or LUMO for a closed shell, `homo` being the HOMO's index. */
 function canonicalTag(
-  from: { basis: BasisFunction[]; overlap: number[][]; energies: number[]; coefficients: number[][] },
+  energies: number[],
+  orbital: { basis: BasisFunction[]; overlap: number[][] | null; coefficients: number[] },
   index: number,
   label: string | null,
   homo: number | null,
@@ -380,12 +400,12 @@ function canonicalTag(
   return {
     kind: 'canonical',
     number: index + 1,
-    energy: from.energies[index],
+    energy: energies[index],
     label,
     frontier: homo === null ? null : index === homo ? 'HOMO' : index === homo + 1 ? 'LUMO' : null,
-    coefficients: from.coefficients[index],
-    basis: from.basis,
-    overlap: from.overlap,
+    coefficients: orbital.coefficients,
+    basis: orbital.basis,
+    overlap: orbital.overlap,
   };
 }
 
@@ -427,12 +447,13 @@ function drawEngineOrbitals(ctx: SceneContext, engine: OrbitalEngine, picks: Eng
   }
 }
 
-/** The selected orbitals of GFN2, from the ladder or the localized list, or of
- *  the localized list of Hartree–Fock or ωB97X-D. True when one is selected (drawn or on its
+/** The selected orbitals of GFN2, Hartree–Fock or ωB97X-D, from the ladder or
+ *  the localized list. True when one is selected (drawn or on its
  *  way), so the hybrid lobes step aside. */
 function drawSelectedEngineOrbitals(ctx: SceneContext, localized: LocalizedList | null): boolean {
-  const method = localized && localized.source !== 'eh' ? localized.source : 'gfn2';
-  const run = method === 'gfn2' ? null : def2OnScreen(ctx, method)!.result;
+  const method = localized && localized.source !== 'eh' ? localized.source : methodOnScreen(ctx);
+  const run = method === 'gfn2' ? null : def2OnScreen(ctx, method)?.result;
+  if (run === undefined) return false; // its run is not in yet
   const key = run ? run.key : gfn2PropertiesOnScreen(ctx)?.key;
   if (key === undefined) return false;
   const picks: EnginePick[] = [];
@@ -450,17 +471,17 @@ function drawSelectedEngineOrbitals(ctx: SceneContext, localized: LocalizedList 
     });
   } else {
     const index = ctx.display.moIndex;
-    const ladder = gfn2LadderOnScreen(ctx);
+    const ladder = ladderOnScreen(ctx);
     if (index !== null && ladder?.coefficients[index]) {
       // a closed shell's HOMO is its last filled level; an open shell has none settled
       let homo: number | null = null;
       if (!ladder.spin) ladder.occupations.forEach((n, k) => { if (n > 0) homo = k; });
       picks.push({
         orbital: `${ladder.spin ?? 'alpha'}:${index}`,
-        coefficients: ladder.coefficients[index],
+        coefficients: ladder.drawn(index),
         atoms: atomsHolding(ladder.atomShares[index]),
         phase: MO_PHASE_PAIRS[0],
-        tag: canonicalTag(ladder, index, ladder.labels[index], homo),
+        tag: canonicalTag(ladder.energies, ladder.described(index), index, ladder.labels[index], homo),
       });
     }
   }
@@ -748,7 +769,7 @@ function redrawScene(ctx: SceneContext) {
   const localizedShown = ctx.display.orbitalView === 'localized' && ctx.display.localizedSelection.length > 0
     ? localizedOnScreen(ctx) : null;
   const localized = localizedShown === 'pending' ? null : localizedShown;
-  if ((ctx.display.orbitalView === 'delocalized' && ctx.display.moMethod === 'gfn2')
+  if ((ctx.display.orbitalView === 'delocalized' && ctx.display.ladderFrom === 'method')
     || (localized && localized.source !== 'eh')) {
     const selected = drawSelectedEngineOrbitals(ctx, localized);
     ctx.moGroup.visible = selected;
@@ -779,7 +800,7 @@ function redrawScene(ctx: SceneContext) {
         key: `mo:${index}`,
         coefficients: ctx.ehResult.coefficients[index],
         phase: MO_PHASE_PAIRS[0],
-        tag: canonicalTag(ctx.ehResult, index, null, homo),
+        tag: canonicalTag(ctx.ehResult.energies, { ...ctx.ehResult, coefficients: ctx.ehResult.coefficients[index] }, index, null, homo),
       });
     }
   }

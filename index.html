@@ -141,7 +141,7 @@
             <button data-model="vsepr" title="VSEPR: the hybrid orbitals and lone pairs, labelled by element">VSEPR</button>
             <button data-model="charge" title="Charge model: the atoms with their partial charges, the electrostatic potential surface and the dipole">Charge Model</button>
             <button data-model="localized" title="Localized orbitals: the bonds and lone pairs (Pipek–Mezey), the highest occupied one drawn">Localized Orbitals</button>
-            <button data-model="delocalized" title="Delocalized orbitals: the GFN2-xTB molecular orbitals (extended Hückel beside them), the HOMO drawn">Delocalized Orbitals</button>
+            <button data-model="delocalized" title="Delocalized orbitals: the molecular orbitals of the method you choose, the HOMO drawn">Delocalized Orbitals</button>
             <button data-model="thermo" title="Thermo: the molecule vibrating, and its energy, enthalpy, entropy and free energy at 298 K">Thermo</button>
           </div>
         </div>
@@ -266,14 +266,11 @@
           <!-- the orbital list: the delocalized ladder or the localized bonds and lone pairs -->
           <section id="mo-panel" class="inspector-section for-localized for-delocalized">
             <div id="mo-body">
-              <div id="mo-method-row" class="preset-row" role="group" aria-label="Which calculation the orbitals come from">
-                <button class="view-preset-btn active" data-mo-method="gfn2" title="GFN2-xTB: self-consistent orbitals — each electron feels the others' charge — so their order is the more trustworthy where the two disagree. Semiempirical; its empty orbitals sit low. Its localized orbitals are the Localized view.">GFN2-xTB</button>
-                <button class="view-preset-btn" data-mo-method="eh" title="Extended Hückel: the textbook orbital picture — fixed atomic parameters, no self-consistency. The Localized view uses it only when GFN2-xTB has no orbitals to give.">Extended Hückel</button>
-              </div>
-              <div id="mo-source-row" class="preset-row hidden" role="group" aria-label="Which calculation the localized orbitals come from">
+              <div id="mo-source-row" class="preset-row" role="group" aria-label="Which calculation the orbitals come from">
                 <button class="view-preset-btn active" data-method="gfn2" title="GFN2-xTB: semiempirical, there at once, for any structure. Its donations come in the right order, but small: hyperconjugation at about half of Hartree–Fock’s.">GFN2-xTB</button>
-                <button class="view-preset-btn" data-method="hf" title="Hartree–Fock/def2-SVP: an ab initio single point at this geometry, run when you choose it. Its E(2) is on the scale NBO reports. Closed-shell main-group molecules.">HF</button>
-                <button class="view-preset-btn" data-method="wb97xd" title="ωB97X-D/def2-SVP: a density functional’s single point at this geometry, run when you choose it. Its E(2) comes close to Hartree–Fock’s; its lone pairs give away a little more. Closed-shell main-group molecules.">ωB97X-D</button>
+                <button class="view-preset-btn" data-method="hf" title="Hartree–Fock/def2-SVP: an ab initio single point at this geometry, run when you choose it. Its E(2) is on the scale NBO reports.">HF</button>
+                <button class="view-preset-btn" data-method="wb97xd" title="ωB97X-D/def2-SVP: a density functional’s single point at this geometry, run when you choose it. Its E(2) comes close to Hartree–Fock’s; its lone pairs give away a little more.">ωB97X-D</button>
+                <button class="view-preset-btn" data-ladder="eh" title="Extended Hückel: the textbook orbital picture, from fixed atomic parameters with no self-consistency. For this view alone.">Hückel</button>
               </div>
               <div id="mo-localize-row" class="preset-row hidden" role="group" aria-label="How the orbitals are localized">
                 <button class="view-preset-btn active" data-localize="lewis" title="The Lewis structure you drew, as NBO-style orbitals: each lone pair and bond on its own atoms, its antibond beside it — and E(2), what each donation from a filled orbital into an empty one is worth.">Lewis structure</button>

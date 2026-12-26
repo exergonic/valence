@@ -1527,11 +1527,11 @@ html.projector #tooltip { font-size: 17px; padding: 6px 12px; }
 }
 
 /* the orbital panel's method row (delocalized view only) and spin row (open shell) */
-#mo-method-row.hidden, #mo-source-row.hidden, #mo-localize-row.hidden, #mo-spin-row.hidden { display: none; }
-#mo-method-row, #mo-source-row, #mo-localize-row, #mo-spin-row { margin: 0 0 6px; }
+#mo-source-row.hidden, #mo-source-row .hidden, #mo-localize-row.hidden, #mo-spin-row.hidden { display: none; }
+#mo-source-row, #mo-localize-row, #mo-spin-row { margin: 0 0 6px; }
 #ctrl-representation { margin: 0 0 8px; }
 #ctrl-representation .view-preset-btn { flex: 1; }
-#mo-method-row .view-preset-btn, #mo-source-row .view-preset-btn, #mo-localize-row .view-preset-btn, #mo-spin-row .view-preset-btn { flex: 1; }
+#mo-source-row .view-preset-btn, #mo-localize-row .view-preset-btn, #mo-spin-row .view-preset-btn { flex: 1; }
 
 /* ── Label Mode Select ── */
 
@@ -2713,6 +2713,22 @@ body .mosaic-WindowPanel button:first-of-type:hover { background: var(--accent-h
    set's rows line up with the singles around them. In the localized list the
    rail is a button that draws the whole set; in the ladder it only marks it. */
 #mo-list { padding-left: 12px; }
+
+/* the core below the ladder and the high empty levels above it, folded */
+.orb-fold {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.orb-fold:hover,
+.orb-fold:focus-visible { color: var(--text-2); }
 
 .orb-set {
   position: relative;

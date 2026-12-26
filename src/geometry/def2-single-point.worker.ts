@@ -26,7 +26,8 @@ import { dispersionEnergy } from '../chem/dispersion';
 import { cm5Corrections, cm5Covers, hirshfeldCharges, sphericalDensity, type RadialDensity } from '../chem/charge-model/cm5';
 import { chelpgPoints, fitChargesToPotential } from '../chem/charge-model/esp-fit';
 import { alignToPrincipalAxes } from '../chem/extended-huckel/align-principal-axes';
-import { naturalSpace, type GaussianSpace, type NaturalSpace, type ShellFunction } from '../chem/localized-orbitals/natural-atomic-orbitals';
+import type { CanonicalOrbitals, SpinOrbitals } from '../chem/canonical-orbitals';
+import { naturalBasis, naturalSpace, type NaturalBasis, type NaturalSpace, type ShellFunction } from '../chem/localized-orbitals/natural-atomic-orbitals';
 import { allowThreads, loadOcc } from './load-occ';
 import { densitySurface, occPoints, type DensityGrid } from './esp-surface';
 import { traceOrbital, type OrbitalGrid, type OrbitalSurface, type OrbitalSurfaceRequest } from './orbital-surface';
@@ -73,7 +74,11 @@ export interface Def2SinglePoint {
   /** Hirshfeld plus the CM5 correction (e). */
   cm5: number[] | null;
   surface: Def2EspSurface | null;
-  /** The orbitals, for the Localized view; null for an open shell or a
+  /** Every canonical orbital, for the Delocalized view. */
+  canonical: CanonicalOrbitals;
+  /** What to describe them in; null for a transition metal. */
+  naturalBasis: NaturalBasis | null;
+  /** The same in natural atomic orbitals, for the Localized view; null for an open shell or a
    *  transition metal, whose orbitals it takes from GFN2 (render/rebuild.ts). */
   orbitals: NaturalSpace | null;
   /** Names the run, for `orbitalSurface`. */
@@ -122,22 +127,36 @@ function shellFunctions(basis: any): ShellFunction[] {
   return functions;
 }
 
-/** A closed shell's orbitals in plain arrays. */
-function closedShellOrbitals(basis: any, theory: any, wfn: any): GaussianSpace {
+/** The run's orbitals in plain arrays. An open shell's come as two blocks of
+ *  rows, the spin with FEWER electrons first: what the engine calls alpha is β
+ *  here, α being the one the unpaired electrons are in. */
+function canonicalOrbitals(basis: any, theory: any, wfn: any, multiplicity: number): CanonicalOrbitals {
   const n = basis.nbf();
   const S = theory.overlapMatrix();
   const C = wfn.coefficients();
   const energies = wfn.orbitalEnergies();
-  const orbitals = wfn.molecularOrbitals;
-  const space: GaussianSpace = {
+  const engineOrbitals = wfn.molecularOrbitals;
+  const count = C.cols();
+  const block = (which: 0 | 1, occupied: number): SpinOrbitals => ({
+    energies: Array.from({ length: count }, (_, k) => energies.get(which * count + k) * EV_PER_HARTREE),
+    coefficients: Array.from({ length: count }, (_, k) => Array.from({ length: n }, (_, mu) => C.get(which * n + mu, k))),
+    occupied,
+  });
+  const fewer = block(0, engineOrbitals.numAlpha);
+  const orbitals: CanonicalOrbitals = {
     basis: shellFunctions(basis),
     overlap: Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => S.get(i, j))),
-    coefficients: Array.from({ length: C.cols() }, (_, k) => Array.from({ length: n }, (_, mu) => C.get(mu, k))),
-    energies: Array.from({ length: C.cols() }, (_, k) => energies.get(k) * EV_PER_HARTREE),
-    occupied: orbitals.numAlpha,
+    ...(multiplicity === 1 ? { alpha: fewer, beta: null }
+      : { alpha: block(1, engineOrbitals.numAlpha + multiplicity - 1), beta: fewer }),
   };
-  for (const matrix of [S, C, energies, orbitals]) matrix.delete?.();
-  return space;
+  for (const matrix of [S, C, energies, engineOrbitals]) matrix.delete?.();
+  return orbitals;
+}
+
+function openShellNaturalBasis(molecule: Molecule, { basis, overlap, alpha, beta }: CanonicalOrbitals): NaturalBasis | null {
+  if (!beta) return null;
+  return naturalBasis(molecule, basis, overlap,
+    [alpha, beta].map(({ coefficients, occupied }) => ({ coefficients: coefficients.slice(0, occupied), electronsEach: 1 })));
 }
 
 /** The whole run, SCF and surface, in Coulomb-and-exchange builds of the
@@ -345,6 +364,8 @@ export async function def2SinglePoint(method: Def2Method, molecule: Molecule, lo
     vertexCount: soup.vertexCount,
   };
 
+  const canonical = canonicalOrbitals(basis, theory, wfn, multiplicity);
+  const orbitals = restricted ? naturalSpace(molecule, { ...canonical, ...canonical.alpha }) : null;
   kept = { key: nextKey++, basis, atoms, fields: new Map() };
   return {
     method,
@@ -358,7 +379,9 @@ export async function def2SinglePoint(method: Def2Method, molecule: Molecule, lo
     hirshfeld,
     cm5: hirshfeld && hirshfeld.map((q, a) => q + correction[a]),
     surface,
-    orbitals: restricted ? naturalSpace(molecule, closedShellOrbitals(basis, theory, wfn)) : null,
+    canonical,
+    naturalBasis: orbitals ?? openShellNaturalBasis(molecule, canonical),
+    orbitals,
     key: kept.key,
     seconds: (performance.now() - started) / 1000,
   };

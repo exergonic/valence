@@ -66,7 +66,7 @@ const ALKALINE_EARTHS = new Set(['Be', 'Mg', 'Ca', 'Sr', 'Ba']);
 const ECP_SHELLS: Record<number, number[]> = { 5: [3, 2, 1], 6: [4, 3, 2] };
 
 /** How many s, p and d shells an effective core potential replaces. */
-const replacedShells = (element: string): number[] => ECP_SHELLS[period(element)] ?? [0, 0, 0];
+export const replacedShells = (element: string): number[] => ECP_SHELLS[period(element)] ?? [0, 0, 0];
 
 /** A main-group element's core and valence shells in a def2 basis; null for a
  *  transition metal, whose valence shell is not an s and three p. */
@@ -112,25 +112,38 @@ const P_NAME = ['x', 'y', 'z'];
 /** The engine's order of a p shell's three functions: y, z, x. */
 const P_AXES = [1, 2, 0];
 
+/** Natural atomic orbitals, named, each on its atom. */
+export interface NaturalBasis {
+  basis: BasisFunction[];
+  /** Each in the functions it was built from. */
+  natural: number[][];
+  kinds: NaturalAtomicOrbital['kind'][];
+}
+
 /**
- * A calculation in its natural atomic orbitals; null for a transition metal,
- * or when they cannot be built.
+ * The natural atomic orbitals of a density, named; null for a transition
+ * metal, or when they cannot be built. An open shell's are its total
+ * density's, as in NBO.
  *
  * The three p of a shell are turned to lie along the molecule's principal
  * axes, the frame GFN2's orbitals are in, so that "2pz" means one thing in
  * both methods. A d or f is a Rydberg here or in the core, and its direction
  * is not named.
  */
-export function naturalSpace(molecule: Molecule, space: GaussianSpace): NaturalSpace | null {
+export function naturalBasis(
+  molecule: Molecule, functions: ShellFunction[], overlap: number[][],
+  filled: { coefficients: number[][]; electronsEach: number }[],
+): NaturalBasis | null {
   const shells = molecule.atoms.map((a) => minimalShells(a.element));
   if (shells.some((s) => s === null)) return null;
-  const { overlap, coefficients, energies, occupied } = space;
   const n = overlap.length;
   const density = Array.from({ length: n }, () => new Array<number>(n).fill(0));
-  for (const c of coefficients.slice(0, occupied)) {
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) density[i][j] += 2 * c[i] * c[j];
+  for (const { coefficients, electronsEach } of filled) {
+    for (const c of coefficients) {
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) density[i][j] += electronsEach * c[i] * c[j];
+    }
   }
-  const found = naturalAtomicOrbitals(space.basis, overlap, density, shells as MinimalShells[]);
+  const found = naturalAtomicOrbitals(functions, overlap, density, shells as MinimalShells[]);
   if (!found) return null;
 
   const { axes } = alignToPrincipalAxes(molecule);
@@ -158,6 +171,18 @@ export function naturalSpace(molecule: Molecule, space: GaussianSpace): NaturalS
     }
   }
 
+  return { basis, natural, kinds: found.map((o) => o.kind) };
+}
+
+/** A closed-shell calculation in its natural atomic orbitals; null where there
+ *  are none (naturalBasis). */
+export function naturalSpace(molecule: Molecule, space: GaussianSpace): NaturalSpace | null {
+  const { overlap, coefficients, energies, occupied } = space;
+  const n = overlap.length;
+  const found = naturalBasis(molecule, space.basis, overlap, [{ coefficients: coefficients.slice(0, occupied), electronsEach: 2 }]);
+  if (!found) return null;
+  const { basis, natural, kinds } = found;
+
   // each MO in the natural set, ⟨NAO|S|MO⟩, and the Fock matrix Σ ε |MO⟩⟨MO|
   const applied = natural.map((c) => multiplyVector(overlap, c));
   const orbitals = coefficients.map((c) => multiplyVector(applied, c));
@@ -171,7 +196,7 @@ export function naturalSpace(molecule: Molecule, space: GaussianSpace): NaturalS
   return {
     basis,
     overlap: null,
-    kinds: found.map((o) => o.kind),
+    kinds,
     occupancies: natural.map((_, i) => 2 * orbitals.slice(0, occupied).reduce((sum, c) => sum + c[i] * c[i], 0)),
     hamiltonian: fock,
     coefficients: orbitals,

@@ -14,12 +14,12 @@
  * Units ride in the names. Formal charges are not repeated here: they live on
  * the `M  CHG` lines, one source of truth (see moleculeToSDF).
  */
+import type { OrbitalLadders } from '../chem/canonical-orbitals';
 import type { Molecule } from '../mol-parser';
 import type { SceneContext } from '../render';
 import { def2OnScreen, gfn2LadderOnScreen, gfn2PropertiesOnScreen } from '../render';
 import type { Gfn2ChargeSets, Gfn2Properties } from '../geometry/gfn2-refine';
 import { gfn2ChargeSets } from '../geometry/gfn2-refine';
-import type { Gfn2Ladder } from '../chem/gfn2-xtb/orbital-ladder';
 import type { AtomOrbitals } from '../chem/vsepr/assign-orbitals';
 import type { NormalMode } from '../chem/gfn2-xtb/normal-modes';
 import type { Def2SinglePoint } from '../geometry/def2-single-point';
@@ -37,7 +37,7 @@ export interface SdfDataInput {
    *  its PubChem CID, and its warnings (a run that did not converge). */
   header: { name: string | null; source: string | null; cid: string | null; warnings: string | null };
   properties: Gfn2Properties | null;
-  ladders: { alpha: Gfn2Ladder; beta: Gfn2Ladder | null } | null;
+  ladders: OrbitalLadders | null;
   chargeSets: Gfn2ChargeSets | null;
   atomOrbitals: AtomOrbitals[] | null;
   vibrations: NormalMode[] | null;
@@ -76,6 +76,19 @@ export function sdfDataFields(input: SdfDataInput): SdfField[] {
       add('GFN2_DIPOLE_DEBYE', `${[x, y, z].map(fixed(4)).join(' ')}  |μ| ${fixed(4)(Math.hypot(x, y, z))}`);
     }
   }
+  /** The frontier per spin: a closed shell has one ladder, an open shell two. */
+  const frontier = (method: string, spins: { energies: number[]; homo: number; lumo: number }[]) => {
+    spins.forEach(({ energies, homo, lumo }, k) => {
+      const prefix = spins.length === 1 ? `${method}_` : `${method}_${k === 0 ? 'ALPHA' : 'BETA'}_`;
+      if (homo >= 0) add(`${prefix}HOMO_EV`, fixed(4)(energies[homo]));
+      if (lumo >= 0) add(`${prefix}LUMO_EV`, fixed(4)(energies[lumo]));
+      if (homo >= 0 && lumo > homo) {
+        const gap = energies[lumo] - energies[homo];
+        add(`${prefix}HOMO_LUMO_GAP_EV`, fixed(4)(gap));
+        add(`${prefix}HOMO_LUMO_GAP_HARTREE`, fixed(6)(gap * HARTREE_PER_EV));
+      }
+    });
+  };
   for (const run of input.def2 ?? []) {
     const [x, y, z] = run.dipole;
     if (run.method === 'hf') {
@@ -86,22 +99,16 @@ export function sdfDataFields(input: SdfDataInput): SdfField[] {
       add('WB97XD_TOTAL_ENERGY_HARTREE', fixed(8)(run.energy));
     }
     add(`${run.method.toUpperCase()}_DIPOLE_DEBYE`, `${[x, y, z].map(fixed(4)).join(' ')}  |μ| ${fixed(4)(Math.hypot(x, y, z))}`);
+    const { alpha, beta } = run.canonical;
+    frontier(run.method.toUpperCase(), (beta ? [alpha, beta] : [alpha])
+      .map(({ energies, occupied }) => ({ energies, homo: occupied - 1, lumo: occupied < energies.length ? occupied : -1 })));
   }
   if (ladders) {
-    // the frontier per channel: a closed shell has one ladder, an open shell two
-    for (const ladder of ladders.beta ? [ladders.alpha, ladders.beta] : [ladders.alpha]) {
-      const prefix = ladder.spin === 'alpha' ? 'GFN2_ALPHA_' : ladder.spin === 'beta' ? 'GFN2_BETA_' : 'GFN2_';
-      const capacity = ladder.spin ? 1 : 2;
-      const homo = ladder.occupations.reduce((last, o, i) => (o > 0 ? i : last), -1);
-      const lumo = ladder.occupations.findIndex((o) => o < capacity);
-      if (homo >= 0) add(`${prefix}HOMO_EV`, fixed(4)(ladder.energies[homo]));
-      if (lumo >= 0) add(`${prefix}LUMO_EV`, fixed(4)(ladder.energies[lumo]));
-      if (homo >= 0 && lumo > homo) {
-        const gap = ladder.energies[lumo] - ladder.energies[homo];
-        add(`${prefix}HOMO_LUMO_GAP_EV`, fixed(4)(gap));
-        add(`${prefix}HOMO_LUMO_GAP_HARTREE`, fixed(6)(gap * HARTREE_PER_EV));
-      }
-    }
+    const spins = ladders.beta ? [ladders.alpha, ladders.beta] : [ladders.alpha];
+    frontier('GFN2', spins.map(({ energies, occupations }) => {
+      const capacity = ladders.beta ? 1 : 2;
+      return { energies, homo: occupations.reduce((last, o, i) => (o > 0 ? i : last), -1), lumo: occupations.findIndex((o) => o < capacity) };
+    }));
   }
   if (input.vibrations && input.vibrations.length > 0) {
     add('GFN2_HARMONIC_FREQUENCIES_PER_CM', input.vibrations.map((mode) => fixed(1)(mode.frequency)).join(' '));

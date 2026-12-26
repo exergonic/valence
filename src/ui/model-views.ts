@@ -12,7 +12,7 @@
  *   Charge Model — the atoms, their partial charges, the ESP surface, the dipole
  *   Localized    — the atoms, numbered labels (C1, H7), the orbital list
  *                  with its highest occupied orbital drawn
- *   Delocalized  — the atoms, numbered labels, the MO ladder (GFN2-xTB's by
+ *   Delocalized  — the atoms, numbered labels, the MO ladder (the chosen method's by
  *                  default, extended Hückel's beside it)
  *                  with the HOMO drawn
  *   Thermo       — the atoms, the slowest vibration playing, and the
@@ -72,7 +72,7 @@ const PRESETS: Record<ModelView, Preset> = {
   delocalized: {
     atoms: true, vseprOrbitals: false, labels: 'atom-id', esp: false, dipole: false, orbitals: 'delocalized',
     title: 'Delocalized orbitals',
-    blurb: 'The canonical molecular orbitals, GFN2-xTB’s or extended Hückel’s: each spread over the molecule.',
+    blurb: 'The canonical molecular orbitals: each spread over the molecule.',
   },
   thermo: {
     atoms: true, vseprOrbitals: false, labels: 'atom', esp: false, dipole: false, orbitals: 'none',

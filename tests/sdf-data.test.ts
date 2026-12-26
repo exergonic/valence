@@ -110,7 +110,9 @@ describe('the Hartree–Fock and ωB97X-D fields', () => {
     });
     expect(fields.map((f) => f.name)).toEqual([
       'TOTAL_CHARGE', 'HF_METHOD', 'HF_TOTAL_ENERGY_HARTREE', 'HF_DIPOLE_DEBYE',
+      'HF_HOMO_EV', 'HF_LUMO_EV', 'HF_HOMO_LUMO_GAP_EV', 'HF_HOMO_LUMO_GAP_HARTREE',
       'WB97XD_METHOD', 'WB97XD_TOTAL_ENERGY_HARTREE', 'WB97XD_DIPOLE_DEBYE',
+      'WB97XD_HOMO_EV', 'WB97XD_LUMO_EV', 'WB97XD_HOMO_LUMO_GAP_EV', 'WB97XD_HOMO_LUMO_GAP_HARTREE',
       'atom.dprop.HF_CHELPG_CHARGE', 'atom.dprop.HF_CM5_CHARGE', 'atom.dprop.WB97XD_CHELPG_CHARGE', 'atom.dprop.WB97XD_CM5_CHARGE',
     ]);
   }, 60_000);

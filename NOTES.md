@@ -7712,3 +7712,30 @@ laid flat, a cross with no handedness (griseofulvin): they start at right angles
 
 Morphine's start still fails the bonding guard's rule, though GFN2 optimises it to
 the molecule drawn.
+
+## Hartree–Fock's and ωB97X-D's canonical orbitals (2026-12-26)
+
+The user's request: the runs are there, so the Delocalized view shows their
+orbitals. Checked against Gaussian 09 on sixteen of the app's examples and two
+open shells, every level from the core up: Hartree–Fock's energies to 1e-5 Eh
+(2e-4 for XeF₄'s levels a thousand eV up), and all its symmetry labels, d and f
+shells included. Pyridine's b₁ and b₂ are swapped, Gaussian choosing other axes;
+ours are Mulliken's, the π orbitals b₁ and a₂.
+
+- **ωB97X-D's degenerate levels come out split**, by 1 to 12 meV (XeF₄'s e_u):
+  its integration grid does not have the molecule's symmetry, and each half got
+  a label D₃h does not have, b₁′. Levels within 20 meV whose characters
+  together satisfy Σ|χ|² = h are one irrep, so they get their mean energy and
+  the textbook mixtures. Some of PCl₅'s core levels are mixed across irreps by
+  the same grid, and get no label.
+- **OCC's alpha is the spin with fewer electrons.** Triplet O₂ has 7 alpha and 9
+  beta. The app's α is the majority.
+- **A def2-SVP coefficient's sign is the basis's choice** (its contractions have
+  negative coefficients), so N's 2pz +0.55 beside 3pz −0.45 is one lobe, not
+  two. An orbital is described in natural atomic orbitals, an open shell's from
+  its total density as in NBO, and a transition metal's by Mulliken shares.
+- Levels to list: a minimal basis's count of empties, the rest folded.
+  Formaldehyde has 30 empty levels, of which 4 show.
+
+Formaldehyde's LUMO: 84 kcal/mol with Hartree–Fock, 24 with ωB97X-D, −183 with
+GFN2-xTB. None of the three gaps is an excitation energy.

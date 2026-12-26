@@ -40,6 +40,7 @@ import { D_FUNCTIONS, type BasisFunction } from './assign-basis';
 import { alignToPrincipalAxes } from './align-principal-axes';
 import { detectPointGroup, mirrorNormal, type SymmetryOperation } from '../../geometry/symmetrize';
 import { CANONICAL_TOLERANCE_EV, DEGENERATE_TOLERANCE_EV } from './canonicalize-degenerate';
+import { turnedShell } from '../real-harmonics';
 import { vecDot as dot, vecSub as sub, vecLength as length, type Vec3 } from '../../utils/vec3';
 
 const unit = (a: Vec3): Vec3 => { const n = length(a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
@@ -58,6 +59,7 @@ export function representationMatrix(basis: BasisFunction[], operation: Symmetry
   const d: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
   const r = operation.matrix;
   const dRep = dRepresentation(r);
+  const fRep = basis.some((b) => b.angular === 'f') ? turnedShell(3, r) : null;
   for (let i = 0; i < n; i++) {
     const orbital = basis[i];
     const target = operation.permutation[orbital.atomIndex];
@@ -78,6 +80,10 @@ export function representationMatrix(basis: BasisFunction[], operation: Symmetry
       for (const candidate of candidates) {
         d[candidate.j][i] += dRep[D_FUNCTIONS.indexOf(candidate.b.d!)][sourceKind];
       }
+      continue;
+    }
+    if (orbital.angular === 'f') {
+      for (const candidate of candidates) d[candidate.j][i] += fRep![candidate.b.f!][orbital.f!];
       continue;
     }
     for (const candidate of candidates) {
@@ -494,6 +500,69 @@ function degenerateSets(energies: number[], tolerance: number): number[][] {
   return sets;
 }
 
+/** Levels this close (eV) can be one set that a calculation split: ωB97X-D's
+ *  integration grid does not have the molecule's symmetry, and parted XeF₄'s
+ *  e_u levels by up to 12 meV. */
+const SPLIT_BY_THE_GRID_EV = 0.02;
+
+/**
+ * The levels with each degenerate set's energies made one, their mean, where a
+ * calculation split them: `order` lists the orbitals anew, the partners
+ * together, for another level can have fallen between them. A set is one by the textbook test, never by its
+ * energies alone: neighbouring levels whose characters together satisfy
+ * Σ|χ(R)|² = h are the partners of one irreducible representation, and symmetry
+ * makes them degenerate. Two irreps that only lie close sum to 2h or more, and
+ * keep their own energies. Filled levels pair with filled ones only.
+ */
+export function mendDegenerateSets(
+  molecule: Molecule, basis: BasisFunction[], coefficients: number[][], energies: number[], overlap: number[][], occupied: number,
+): { order: number[]; energies: number[] } {
+  const frame = alignToPrincipalAxes(molecule);
+  const group = detectPointGroup({ atoms: frame.atoms, bonds: [] });
+  const linear = group.symbol === 'D∞h' || group.symbol === 'C∞v';
+  const operations = linear ? aboutTheAxis(frame.atoms) : group.operations;
+  if (operations.length <= 1) return { order: energies.map((_, i) => i), energies: [...energies] };
+  const matrices = operations.map((op) => representationMatrix(basis, op));
+  const isOneIrrep = (set: number[]) => {
+    const norm = matrices.reduce((sum, d) =>
+      sum + set.reduce((chi, mo) => chi + orbitalCharacter(coefficients[mo], overlap, d), 0) ** 2, 0) / operations.length;
+    return Math.abs(norm - 1) < 0.1;
+  };
+  const taken = new Set<number>();
+  const sets: { members: number[]; energy: number }[] = [];
+  for (let i = 0; i < energies.length; i++) {
+    if (taken.has(i)) continue;
+    const near: number[] = [];
+    for (let j = i + 1; j < energies.length && energies[j] - energies[i] < SPLIT_BY_THE_GRID_EV; j++) {
+      if (!taken.has(j) && (j < occupied) === (i < occupied)) near.push(j);
+    }
+    // three partners at most (a t set), the larger set first
+    const triples = near.flatMap((j, a) => near.slice(a + 1).map((k) => [i, j, k]));
+    const pairs = near.map((j) => [i, j]);
+    const members = [...triples, ...pairs].find(isOneIrrep) ?? [i];
+    for (const mo of members) taken.add(mo);
+    sets.push({ members, energy: members.reduce((sum, mo) => sum + energies[mo], 0) / members.length });
+  }
+  sets.sort((a, b) => a.energy - b.energy);
+  return { order: sets.flatMap((s) => s.members), energies: sets.flatMap((s) => s.members.map(() => s.energy)) };
+}
+
+/** A linear molecule's group is infinite; the seven turns about its axis and
+ *  the seven mirrors through it tell σ, π, δ and φ apart as well. */
+function aboutTheAxis(atoms: Molecule['atoms']): SymmetryOperation[] {
+  const at = (i: number): Vec3 => [atoms[i].x, atoms[i].y, atoms[i].z];
+  const far = atoms.map((_, i) => i).reduce((best, i) => (length(sub(at(i), at(0))) > length(sub(at(best), at(0))) ? i : best), 0);
+  const axis = unit(sub(at(far), at(0)));
+  const permutation = atoms.map((_, i) => i);
+  const turns = Array.from({ length: 7 }, (_, k) => rotationMatrix(axis, (2 * Math.PI * k) / 7));
+  // a mirror through the axis, whose normal v is any direction across it
+  const other: Vec3 = Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const v = unit(sub(other, axis.map((a) => a * dot(other, axis)) as Vec3));
+  const mirror = v.map((a, i) => v.map((b, j) => (i === j ? 1 : 0) - 2 * a * b));
+  const reflected = turns.map((t) => t.map((row) => mirror[0].map((_, j) => row.reduce((sum, x, k) => sum + x * mirror[k][j], 0))));
+  return [...turns, ...reflected].map((matrix) => ({ matrix, permutation }));
+}
+
 /**
  * The irrep symbol of every MO, or null where it cannot be determined. All
  * members of a degenerate set share their label.
@@ -555,14 +624,19 @@ export function labelIrreps(
   for (const set of degenerateSets(energies, DEGENERATE_TOLERANCE_EV)) {
     const characters = charactersOf(set);
     const norm = characters.reduce((sum, chi) => sum + chi * chi, 0) / group.operations.length;
-    if (set.length === 1 || Math.abs(norm - 1) < 0.25) {
+    if (Math.abs(norm - 1) < 0.25) {
       name(set, characters);
       continue;
     }
     const first = set[0];
     const exactSets = degenerateSets(set.map((mo) => energies[mo]), CANONICAL_TOLERANCE_EV)
       .map((indices) => indices.map((k) => first + k));
-    for (const exact of exactSets) name(exact, charactersOf(exact));
+    for (const exact of exactSets) {
+      const own = charactersOf(exact);
+      // half of a split pair is no representation, and has no name to give
+      const whole = own.reduce((sum, chi) => sum + chi * chi, 0) / group.operations.length > 0.75;
+      if (whole) name(exact, own);
+    }
   }
   return labels;
 }

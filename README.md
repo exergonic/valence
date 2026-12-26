@@ -127,7 +127,7 @@ The structure appears lying as you drew it, wedges toward you.
 
 **See the orbitals.**
 - **Localized:** your Lewis structure as orbitals, in the style of NBO: σ, π, lone pair, σ* and π*, each with its energy, its hybrid, and its donations, from GFN2-xTB or, for closed-shell main-group molecules, from Hartree–Fock or ωB97X-D. Pipek–Mezey orbitals are there too, and stand in where the Lewis picture does not reach: metals, open shells, three-centre bonds.
-- **Delocalized:** the GFN2-xTB molecular orbitals as a ladder, with the HOMO and LUMO marked and each level's symmetry. Extended Hückel's ladder sits beside it, as the textbook model.
+- **Delocalized:** the molecular orbitals of GFN2-xTB, Hartree–Fock or ωB97X-D as a ladder, with the HOMO and LUMO marked and each level's symmetry. Extended Hückel's ladder sits beside them, as the textbook model.
 - Any orbital is drawn as a smooth surface with its two phases. Hover over a lobe to see what it is made of.
 
 **See it move.** The Thermo view plays every vibration and builds the ideal-gas enthalpy, entropy and free energy at 298.15 K from them, with each formula a click away.

@@ -121,8 +121,8 @@ This code is written for **chemists who code**, not software engineers.
 ## Decisions
 Made with the user; the reasons are in NOTES.md under the date.
 - **One method for the views** (2026-12-26): GFN2-xTB, HF or ωB97X-D, chosen
-  in the Charge Model or the Localized view and the same in both, so the
-  charges, the ESP, the dipole and the localized orbitals on screen are one
+  in the Charge Model or either orbital view and the same in all, so the
+  charges, the ESP, the dipole and the orbitals on screen are one
   calculation's. GFN2-xTB is the default, and stands in, with the reason, where
   the chosen method cannot be run; each run is kept, so two methods compare at
   a click.
@@ -138,9 +138,17 @@ Made with the user; the reasons are in NOTES.md under the date.
   full one, so only the labels change with the charge set. The Charge Model
   view's "Reading this view" fold says why the labels need not add up to it.
 - **GFN2's orbitals first** (2026-10-13): the Localized and Delocalized views
-  use GFN2's MOs, each spin channel of an open shell on its own. Extended
-  Hückel's are the fallback for localization and stay selectable beside
-  GFN2's ladder, as the textbook model.
+  open on GFN2's MOs, each spin channel of an open shell on its own. Extended
+  Hückel's are the fallback for localization and stay selectable in the
+  Delocalized view, as the textbook model.
+- **Every method's canonical orbitals in the Delocalized view** (2026-12-26):
+  the shared method's, for any molecule and any spin, checked against Gaussian
+  (`tests/canonical-orbitals.test.ts`). def2-SVP's many levels are folded, not
+  dropped: the core, below **−55 eV**, and the empty ones past what the
+  valence shells have room for. A level drawn is kept across methods by its
+  distance from the HOMO. A degenerate set ωB97X-D's grid split, by **20 meV**
+  at most and proven one by its characters, is shown as one; a level that is
+  no whole representation gets no symmetry label.
 - **The Localized view** (2026-10-19): defaults to "Lewis structure" — the
   drawing as NBO-style orbitals and their E(2); closed shell, main group,
   two-centre bonds, anything else refused with the reason, and Pipek–Mezey
@@ -337,7 +345,7 @@ Made with the user; the reasons are in NOTES.md under the date.
 - **Export** (2026-10-13): one format, SDF, carrying what Valence computed —
   the structure's source, GFN2's energy, spin, dipole, frontier orbitals,
   frequencies and thermochemistry, every charge set (HF's and ωB97X-D's
-  too, when they were run: the energy and dipole with them), the VSEPR assignment and the Wiberg orders,
+  too, when they were run: the energy, dipole and frontier orbitals with them), the VSEPR assignment and the Wiberg orders,
   as data fields after `M  END` in RDKit's `atom.dprop.`/`atom.prop.`
   convention — for the download and the right-click copy alike; it waits for
   the single point. XYZ is the structure alone, its charge and
@@ -371,7 +379,9 @@ Each module's header comment says what it does and why; this list says where.
   - root — shared tables and graph fixes: `radii.ts`, `assign-mass.ts`,
     `kekulize-smiles.ts`, `kekulize-bonds.ts` (a molfile's aromatic bonds,
     order 4), `fill-hydrogens.ts`, `valence-electrons.ts`,
-    `elements.ts`, `dispersion.ts` (ωB97X-D's own term), `d-electron-count.ts`, `read-openchemlib.ts` (the
+    `elements.ts`, `canonical-orbitals.ts` (Hartree–Fock's and ωB97X-D's as the
+    Delocalized ladder), `real-harmonics.ts` (how a shell's functions turn),
+    `dispersion.ts` (ωB97X-D's own term), `d-electron-count.ts`, `read-openchemlib.ts` (the
     structure on screen as OpenChemLib reads it), `nmr-environments.ts` (the
     ¹H and ¹³C environments), `stereodescriptors.ts` (R/S, E/Z)
 - `src/geometry/` — the 3D pipeline (it consumes the VSEPR directions, so it

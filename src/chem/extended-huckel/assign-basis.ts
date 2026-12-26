@@ -35,6 +35,9 @@ export interface BasisFunction {
   axis: [number, number, number];
   /** Which real d function (angular === 'd' only). Its shape in the frame. */
   d?: DFunction;
+  /** Which of the seven f functions (angular === 'f' only), in the order of
+   *  real-harmonics.ts, along the frame's axes. */
+  f?: number;
   /** Principal quantum number (labels the orbital: 2s, 2p). */
   n: number;
   /** Slater exponent ζ (bohr⁻¹). */
