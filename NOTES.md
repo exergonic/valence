@@ -7313,3 +7313,25 @@ The pull request names a failure it leaves: K₂O started 3° from linear can
 collapse to a nonsense energy, a false SCC solution seeded by the previous
 step's charges. K₂O started 0, 3, 13 and 40° from linear reaches its minimum
 in Valence, so it was not reproduced here.
+
+## Valence on Cloudflare (2026-12-25)
+
+Live at https://valence.thebillywayne.workers.dev/, beside GitHub Pages. It is
+a Cloudflare *Worker* that serves static files, not a Pages project;
+`wrangler.jsonc` names `dist` and nothing else. Why move at all: Cloudflare can
+send the COOP/COEP headers that threaded wasm needs, and GitHub Pages cannot.
+The headers are not sent yet and the engines are still single-threaded, so
+nothing runs faster there today.
+
+The build settings live in Cloudflare's dashboard, not in the repository:
+- build command `bun run build --base=/` (the default base is GitHub Pages'
+  `/valence/`, and without the flag the page loads with no scripts or styles);
+- deploy command `npx wrangler deploy`; preview builds off.
+
+To try the command on Windows, use PowerShell: Git Bash rewrites `--base=/`
+into `/Program Files/Git/`.
+
+The smoke test passes on the live site, all 32 examples included, except the
+narrow-window check: "Permissions policy violation: unload is not allowed in
+this document". It fails the same way on GitHub Pages, so the move did not
+cause it. Not traced; JSME's scripts are the ones that name `unload`.

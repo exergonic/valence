@@ -431,7 +431,10 @@ Each module's header comment says what it does and why; this list says where.
   a radical centre straightened beside a π system has it in a p (2026-12-15).
 - Orbital lobes are surfaces of revolution → `THREE.LatheGeometry`.
 - Unit-test chemistry logic as pure functions, independent of Three.js.
-- Static deploy only (GitHub Pages / SDF.org) — no server-side code.
+- Static deploy only (Cloudflare / GitHub Pages / SDF.org) — no server-side
+  code. A push to `main` deploys to Cloudflare and GitHub Pages (2026-12-25).
+  Cloudflare serves from the root of its domain, GitHub Pages from
+  `/valence/`, so no path in the app may assume either.
 - The render pipeline is state-driven: change a toggle → rebuild → one
   frame, drawn on demand (`src/render/rebuild.ts`); a single facade in
   `src/render/` with separate modules for atoms, bonds and orbitals (MolView's

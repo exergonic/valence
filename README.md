@@ -125,7 +125,7 @@ The bond a student draws as a line in a Lewis structure becomes a pair of orbita
 
 | Platform | Where | |
 |---|---|---|
-| 🌐 **Web** | [exergonic.github.io/valence](https://exergonic.github.io/valence) | Nothing to install. Runs in any modern browser; the computation happens on your machine. |
+| 🌐 **Web** | [exergonic.github.io/valence](https://exergonic.github.io/valence)<br/>or [valence.thebillywayne.workers.dev](https://valence.thebillywayne.workers.dev/) | The same app at either address. Nothing to install. Runs in any modern browser; the computation happens on your machine. |
 | 🪟 **Windows** | [Releases](https://github.com/exergonic/valence/releases) | An installer built with Tauri v2: the same app in its own window, with no telemetry. |
 
 ### Keyboard
