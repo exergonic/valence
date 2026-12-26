@@ -98,19 +98,21 @@ This code is written for **chemists who code**, not software engineers.
    - **Every structure on screen**, wherever it came from, gets one background
      GFN2 single point in its principal-axis frame — charges, Wiberg orders,
      spin, the full dipole, the MOs — which the views read.
-   - **Hartree–Fock/def2-SVP, on request** (2026-11-11): run when an HF
-     charge set, or Hartree–Fock's localized orbitals (2026-12-25), are
-     chosen — never unasked at startup, never a geometry engine — in a worker
-     of its own, so it does not hold up GFN2. One single point at
-     the structure on screen, kept for its life, serves both: the ESP
-     surface, the ESP-fitted and CHELPG charges, the dipole, and the
-     orbitals. RHF for a singlet, UHF
+   - **Hartree–Fock and ωB97X-D, on request** (2026-11-11, 2026-12-26), both
+     at def2-SVP: run when that method is chosen — never unasked at startup,
+     never a geometry engine — each in a worker of its own, so neither holds
+     up GFN2 or the other. One single point at the structure on screen, kept
+     for its life, gives the ESP surface, the CHELPG and CM5 charges, the
+     dipole and the orbitals. Restricted for a singlet, unrestricted
      otherwise. Thermo's rule for its time: estimated on this machine, run
      unasked at **15 s** or less, otherwise the button; cancellable. A
-     transition-metal complex gets a plain note, not a refusal.
+     transition-metal complex under Hartree–Fock gets a plain note, not a
+     refusal. ωB97X-D's energy is shown without its dispersion term, which the
+     engine lacks, and is labelled so wherever it appears; no D3 or D4 is put
+     in its place.
    - **MMFF94 is not a geometry engine** (NOTES.md: it inverts PCl₅'s axial
-     and equatorial bonds); mmff94-ts stays as the optimiser's stepping and as
-     a charge model. A *PubChem* structure is an MMFF94 conformer, so the
+     and equatorial bonds); mmff94-ts stays as the optimiser's stepping.
+     A *PubChem* structure is an MMFF94 conformer, so the
      parameter-gap and 3-ring pucker reports run on it — and only on it: CIR
      builds by rule, and an MMFF94 caveat there would blame the wrong thing.
 6. Classify hybridization, lone pairs and π orbitals (`src/chem/`).
@@ -118,21 +120,23 @@ This code is written for **chemists who code**, not software engineers.
 
 ## Decisions
 Made with the user; the reasons are in NOTES.md under the date.
-- **Charges** (2026-10-12): the labels default to GFN2's **ESP-fitted**
-  charges, fitted to the background single point; Mulliken stands in when the
-  fit cannot be built. The Charge Model control offers ESP-fitted, Mulliken
-  and CM5 — three divisions of one density; a set that cannot be built gives
-  way to Mulliken, and the control says so — HF/def2-SVP's ESP-fitted and
-  CHELPG (2026-11-11; when its run fails, GFN2's ESP-fitted stands in, and
-  the control says why), and MMFF94's BCI, used only when chosen or when GFN2
-  cannot give charges (under MMFF94, all three are BCI's).
+- **One method for the views** (2026-12-26): GFN2-xTB, HF or ωB97X-D, chosen
+  in the Charge Model or the Localized view and the same in both, so the
+  charges, the ESP, the dipole and the localized orbitals on screen are one
+  calculation's. GFN2-xTB is the default, and stands in, with the reason, where
+  the chosen method cannot be run; each run is kept, so two methods compare at
+  a click.
+- **Charges** (2026-12-26, replacing 2026-10-12's): two sets for every method,
+  **CHELPG**, the default, and **CM5**. One CHELPG code, grid and fit for all
+  three, so two methods' charges differ by their densities alone; CM5's free
+  atoms are the same method's. Nothing stands in for a set that cannot be
+  built: the labels go without, and the view says why.
 - **The ESP and the dipole are the density's** (2026-10-09, 2026-10-12,
-  2026-11-11): under GFN2 or Hartree–Fock the ESP is the exact potential on
-  that method's 0.001 au density surface (GFN2's valence plus free-atom cores;
-  HF's all-electron density, less any ECP core) and the dipole is its full
-  one, so only the labels change with the charge set within a method. A hidden default, with no
-  switch back; the Charge Model view's "Reading this view" fold says why the
-  labels need not add up to it.
+  2026-11-11): the ESP is the exact potential on the chosen method's 0.001 au
+  density surface (GFN2's valence plus free-atom cores; Hartree–Fock's and
+  ωB97X-D's all-electron density, less any ECP core) and the dipole is its
+  full one, so only the labels change with the charge set. The Charge Model
+  view's "Reading this view" fold says why the labels need not add up to it.
 - **GFN2's orbitals first** (2026-10-13): the Localized and Delocalized views
   use GFN2's MOs, each spin channel of an open shell on its own. Extended
   Hückel's are the fallback for localization and stay selectable beside
@@ -149,16 +153,16 @@ Made with the user; the reasons are in NOTES.md under the date.
   second LPπ′ — only when the split is clean (one σ at **25 %** s or more,
   the rest at **5 %** or less), plain LP otherwise; Pipek–Mezey's keep
   their own classes.
-- **GFN2-xTB or HF/def2-SVP in the Localized view** (2026-12-25): a switch
-  for the whole view, so the orbitals drawn are the ones its numbers came
+- **The chosen method's orbitals in the Localized view** (2026-12-25,
+  2026-12-26): the orbitals drawn are the ones its numbers came
   from — the list, the Donations, the hover and the surfaces, under "Lewis
-  structure" and Pipek–Mezey alike. GFN2-xTB is the default. Hartree–Fock's
+  structure" and Pipek–Mezey alike. Hartree–Fock's and ωB97X-D's
   are read in NBO's natural atomic orbitals, checked against NBO 3.1
   (`tests/natural-lewis-orbitals.test.ts`), for closed-shell main-group
   molecules; for anything else, or a run that fails, GFN2-xTB's stand in and
-  the note says why. The run is asked for only while the view is open; until
-  it lands the list is empty, never the other method's. The reader's pick is
-  kept by name across the switch. A DFT engine is to join it.
+  the note says why. Until a run
+  lands the list is empty, never the other method's. The reader's pick is
+  kept by name across the switch.
 - **The Donations table** (2026-12-02): its columns sort; a click on an atom
   in the picture, through any orbital drawn, narrows it to the donations
   that atom takes part in, and a shift-click to those involving both —
@@ -326,8 +330,8 @@ Made with the user; the reasons are in NOTES.md under the date.
   hides.
 - **Export** (2026-10-13): one format, SDF, carrying what Valence computed —
   the structure's source, GFN2's energy, spin, dipole, frontier orbitals,
-  frequencies and thermochemistry, every charge set (HF's too, when it was
-  run: its energy and dipole with them), the VSEPR assignment and the Wiberg orders,
+  frequencies and thermochemistry, every charge set (HF's and ωB97X-D's
+  too, when they were run: the energy and dipole with them), the VSEPR assignment and the Wiberg orders,
   as data fields after `M  END` in RDKit's `atom.dprop.`/`atom.prop.`
   convention — for the download and the right-click copy alike; it waits for
   the single point. XYZ is the structure alone, its charge and
@@ -356,7 +360,7 @@ Each module's header comment says what it does and why; this list says where.
     `normal-modes.ts`, `thermochemistry.ts`
   - `localized-orbitals/` — `localize-pm.ts`, `valence-virtuals.ts`,
     `mulliken-populations.ts`, `order-localized.ts`, `fock-couplings.ts`,
-    `lewis-orbitals.ts`, `natural-atomic-orbitals.ts` (Hartree–Fock's
+    `lewis-orbitals.ts`, `natural-atomic-orbitals.ts` (a def2-SVP
     density read as one 2s and three 2p to an atom, for the Lewis orbitals)
   - root — shared tables and graph fixes: `radii.ts`, `assign-mass.ts`,
     `kekulize-smiles.ts`, `kekulize-bonds.ts` (a molfile's aromatic bonds,
@@ -369,11 +373,11 @@ Each module's header comment says what it does and why; this list says where.
   (the embedder), `bridged-rings.ts` (a bridged ring system, placed from its
   bond graph), `embed.ts`, `local-geometry.ts`, `gfn2-refine.ts` +
   `.worker.ts` (the engine and the background single point),
-  `hf-single-point.ts` + `.worker.ts` (the on-demand Hartree–Fock engine),
-  `esp-surface.ts` (the 0.001 au surface either engine's density gives),
-  `orbital-surface.ts` (an orbital's surface, from either engine),
+  `def2-single-point.ts` + `.worker.ts` (Hartree–Fock and ωB97X-D, on demand),
+  `esp-surface.ts` (the 0.001 au surface any method's density gives),
+  `orbital-surface.ts` (an orbital's surface, from any of them),
   `load-occ.ts` (the one engine, loaded by each worker), `worker-client.ts`
-  (the two workers' plumbing),
+  (the workers' plumbing),
   `mmff94-molecule.ts`, `parameter-warnings.ts`, `stereo-wedge.ts`,
   `drawn-positions.ts` (where each atom was drawn, for the first view),
   `bond-integrity.ts`, `ring-pucker.ts`, `symmetrize.ts`, `symmetry-elements.ts` (the
@@ -390,7 +394,7 @@ Each module's header comment says what it does and why; this list says where.
   the active view's controls); everything global in the settings drawer.
   `model-views.ts`, `controls.ts`, `jsme-panel.ts`, `sketcher-toolbar.ts`,
   `x-atom-labels.ts`, `periodic-table.ts`, `functional-groups.ts`,
-  `mo-diagram.ts`, `donation-table.ts`, `thermo-panel.ts`, `thermo-readout.ts`, `hf-panel.ts`,
+  `mo-diagram.ts`, `donation-table.ts`, `thermo-panel.ts`, `thermo-readout.ts`, `def2-panel.ts`,
   `turn-panel.ts`, `flip-panel.ts`, `symmetry-panel.ts`, `nmr-panel.ts`, `stereo-panel.ts`, `long-runs.ts` (the 15 s gate they share), `tooltip.ts`, `context-menu.ts`, `examples.ts`, the export
   (`sdf-data.ts`, `mo-data.ts`), `theme.ts` (the three looks)
 - `src/utils/` — generic math, no chemistry: `vec3.ts`, `matrix.ts`,
@@ -398,8 +402,7 @@ Each module's header comment says what it does and why; this list says where.
 - `vendor/mmff94-ts-0.1.0-alpha.2.tgz` — the MMFF94 engine; Vite embeds it in
   the worker chunk, so after updating it rebuild/restart the app
 - `vendor/occ-wasm/` — the one quantum-chemistry engine (2026-12-26): OCC
-  v0.10.1 (LGPL-3) with GFN2-xTB, Hartree–Fock and ωB97X-D (in the engine and
-  checked, not yet used by a view), downloaded once, at startup; its
+  v0.10.1 (LGPL-3) with GFN2-xTB, Hartree–Fock and ωB97X-D, downloaded once, at startup; its
   `README.md` is the build recipe, `occ-valence.patch` the complete source
   modification. Vite emits the wasm and data as hashed assets.
 
@@ -530,9 +533,8 @@ Decided with the user 2026-10-26.
 ## Known limitations
 Deliberate; the evidence is in NOTES.md or the test named.
 - Lone-pair inequivalence at bent AX₂E₂ centres is a didactic choice.
-- The MMFF94 charge model, when chosen, runs on generic parameters for
-  hypervalent centres (PCl₅, SF₆) and the dipole readout says so; a fetched
-  MMFF94 conformer of such a centre is warned about the same way.
+- A fetched MMFF94 conformer of a hypervalent centre (PCl₅, SF₆) rests on
+  generic parameters, and is warned about.
 - A fetched MMFF94 conformer can pucker a trigonal 3-ring centre's substituent
   well out of the ring plane (`tests/ring-pucker.test.ts`): reported, never
   repaired.
@@ -570,21 +572,25 @@ Deliberate; the evidence is in NOTES.md or the test named.
   oracle agrees (`tests/gfn2.test.ts`; NOTES.md, 2026-11-10). On the methyl
   halides it keeps a weakened hole the colour scale masks and the hover reads.
   The Br₂ + alkene lesson can still be taught from its σ* LUMO, and the
-  HF/def2-SVP charge sets show the σ-holes (`tests/hartree-fock.test.ts`).
+  HF and ωB97X-D surfaces show the σ-holes (`tests/hartree-fock.test.ts`).
 - Hartree–Fock over-polarises: its dipoles run above experiment by a similar
   margin from one molecule to the next, keeping their order (NOTES.md,
-  2026-11-11); its CHELPG grid is OCC's, so its charges differ from another
-  program's by a few hundredths. It is a rougher guide for transition-metal
+  2026-11-11). It is a rougher guide for transition-metal
   complexes, whose SCF also runs several times longer than the estimate's
   main-group scale.
+- CM5 at Hartree–Fock and ωB97X-D differs from another program's by some
+  hundredths of an e: each program makes its own free atoms
+  (`tests/hartree-fock.test.ts`; NOTES.md, 2026-12-26). A molecule holding a
+  lanthanide has none there: its free atom takes too long to converge.
+- ωB97X-D's E(2) lies close to Hartree–Fock's; its better charges are the
+  reason to choose it (NOTES.md, 2026-12-25).
 - GFN2-xTB is semiempirical, and labelled as such everywhere it appears. It is
   the geometry default because it is structurally right where MMFF94 is not
   (hypervalent centres, untabled elements), not because it is uniformly more
   accurate: it opens water's angle past experiment's, and for organics MMFF94
   is often the better number. Its parameter table, not the app, decides which
   elements it accepts. Its charges, whichever set, are basis-dependent
-  divisions of one density, and its Mulliken charges are a fraction of the
-  BCI model's for organics. The ESP is exact within the model — as good as
+  divisions of one density. The ESP is exact within the model — as good as
   GFN2's minimal-basis density. The full dipole overshoots water's
   experimental value while the point charges alone undershoot it. Its empty
   orbitals sit low, so its ladder is read for order and gaps; its vibrations

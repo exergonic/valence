@@ -6,10 +6,10 @@ second engine, `vendor/occ-hf-wasm/`):
 
 - **GFN2-xTB**, OCC's in-tree implementation: the geometry engine of the local
   pipeline, and the single point behind every view;
-- **Hartree–Fock/def2-SVP**, the single point run on request
+- **Hartree–Fock/def2-SVP**, a single point run on request
   (`src/geometry/def2-single-point.worker.ts`);
 - **ωB97X-D/def2-SVP** (Chai and Head-Gordon, 2008), its Kohn–Sham energy
-  without the empirical dispersion, checked but not yet used by a view.
+  without the empirical dispersion: the same worker's other method.
 
 - **Upstream:** <https://github.com/peterspackman/occ>
 - **Commit:** `daa085a9aded68d11d127a608179cb9984869a05`, tag **`v0.10.1`**.

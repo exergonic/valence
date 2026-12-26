@@ -101,7 +101,7 @@ Two more views stand on either side of these four. **Structure**, where the app 
 <tr>
 <td align="center" valign="top"><img src="./doc/screens/show-nicn4.jpg" alt="The empty dx²−y² σ* orbital of tetracyanonickelate"/><br/><b>The empty d<sub>x²−y²</sub> of [Ni(CN)₄]²⁻</b><br/><sub>Square-planar d⁸: the σ* orbital aimed straight at the four ligands is the d orbital left empty.</sub></td>
 <td align="center" valign="top"><img src="./doc/screens/show-pyridine.jpg" alt="The nitrogen lone pair of pyridine, in the plane of the ring"/><br/><b>Pyridine's lone pair</b><br/><sub>In the plane of the ring, not part of the aromatic π system, and the reason pyridine is a base.</sub></td>
-<td align="center" valign="top"><img src="./doc/screens/show-br2.jpg" alt="Bromine's electrostatic potential from Hartree–Fock, positive at the end of the bond"/><br/><b>The σ-hole of Br₂</b><br/><sub>Positive (blue) at the end of the bond, where a nucleophile approaches. This one needs Hartree–Fock: GFN2-xTB gets it backwards, and Valence offers both.</sub></td>
+<td align="center" valign="top"><img src="./doc/screens/show-br2.jpg" alt="Bromine's electrostatic potential from Hartree–Fock, positive at the end of the bond"/><br/><b>The σ-hole of Br₂</b><br/><sub>Positive (blue) at the end of the bond, where a nucleophile approaches. This one needs Hartree–Fock or ωB97X-D: GFN2-xTB gets it backwards, and Valence offers all three.</sub></td>
 </tr>
 </table>
 </div>
@@ -123,10 +123,10 @@ The structure appears lying as you drew it, wedges toward you.
 
 **See the VSEPR picture.** Hybridization comes from counting electron domains in the bond graph, never from measured angles, which are the output of the geometry, not its cause. It covers sp through sp³d², lone pairs that conjugate (the amide N, the phenol O), and ligands bonded to metals. Where a calculated shape departs from the VSEPR one, the app says so.
 
-**See the charges.** The electrostatic potential is the exact one of the calculated density, drawn on its 0.001 au surface, and the dipole is that density's too. The labels are charges fitted to that potential, with Mulliken and CM5 a menu away. For a second opinion, ask for a Hartree–Fock/def2-SVP calculation, with ESP-fitted or CHELPG charges.
+**See the charges.** The electrostatic potential is the exact one of the calculated density, drawn on its 0.001 au surface, and the dipole is that density's too. The labels are CHELPG charges, fitted to that potential, or CM5 charges, each atom's share of the density. For a second opinion, choose Hartree–Fock or the density functional ωB97X-D, both at def2-SVP: the charges, the potential, the dipole and the localized orbitals all follow.
 
 **See the orbitals.**
-- **Localized:** your Lewis structure as orbitals, in the style of NBO: σ, π, lone pair, σ* and π*, each with its energy, its hybrid, and its donations, from GFN2-xTB or, for closed-shell main-group molecules, from Hartree–Fock/def2-SVP. Pipek–Mezey orbitals are there too, and stand in where the Lewis picture does not reach: metals, open shells, three-centre bonds.
+- **Localized:** your Lewis structure as orbitals, in the style of NBO: σ, π, lone pair, σ* and π*, each with its energy, its hybrid, and its donations, from GFN2-xTB or, for closed-shell main-group molecules, from Hartree–Fock or ωB97X-D. Pipek–Mezey orbitals are there too, and stand in where the Lewis picture does not reach: metals, open shells, three-centre bonds.
 - **Delocalized:** the GFN2-xTB molecular orbitals as a ladder, with the HOMO and LUMO marked and each level's symmetry. Extended Hückel's ladder sits beside it, as the textbook model.
 - Any orbital is drawn as a smooth surface with its two phases. Hover over a lobe to see what it is made of.
 
@@ -206,10 +206,11 @@ Then open `http://localhost:5173/valence/`.
 | Desktop app, dev | `bun run tauri:dev` |
 | Desktop app, build | `bun run tauri:build` |
 
-The test suite, nearly 900 tests, holds the chemistry to outside references:
+The test suite, over 900 tests, holds the chemistry to outside references:
 - GFN2-xTB energies and geometries against the Fortran xtb program;
 - the extended-Hückel integrals and orbital energies against YAeHMOP;
-- Hartree–Fock energies and dipoles against ORCA.
+- Hartree–Fock energies and dipoles against ORCA;
+- CHELPG charges, ωB97X-D energies and the donations E(2) against Gaussian 09 and its NBO 3.1.
 
 ---
 
@@ -225,8 +226,8 @@ sketch (JSME) ─► PubChem ─► CACTUS ─► local: embed ─► GFN2-xTB o
                                           │
       ┌───────────────────────┬───────────┴───────────┬─────────────────────┐
  bond graph            GFN2-xTB density        GFN2-xTB Hessian      Hartree–Fock
- VSEPR hybrids,        charges, ESP, dipole,   vibrations,           (on request)
- NMR, R/S, E/Z         orbitals, E(2)          free energy           charges, ESP
+ VSEPR hybrids,        charges, ESP, dipole,   vibrations,           or ωB97X-D, on request
+ NMR, R/S, E/Z         orbitals, E(2)          free energy           charges, ESP, E(2)
 ```
 
 | Where | What |
@@ -237,7 +238,7 @@ sketch (JSME) ─► PubChem ─► CACTUS ─► local: embed ─► GFN2-xTB o
 | `src/chem/gfn2-xtb/` | The orbital ladder, normal modes and thermochemistry |
 | `src/chem/localized-orbitals/` | Lewis-structure and Pipek–Mezey orbitals, and the E(2) between them |
 | `src/chem/extended-huckel/` | The extended-Hückel solver, symmetry labels, orbital surfaces |
-| `src/geometry/` | Fetch and validate, the embedder, the GFN2-xTB and Hartree–Fock workers, bond turning, ring flips, symmetry |
+| `src/geometry/` | Fetch and validate, the embedder, the GFN2-xTB, Hartree–Fock and ωB97X-D workers, bond turning, ring flips, symmetry |
 | `src/render/` | The Three.js scene: atoms, bonds, lobes, orbital surfaces |
 | `src/ui/` | Sketcher toolbar, model views and inspector, examples, themes, export |
 | `vendor/` | The WebAssembly quantum-chemistry engine, with its build recipe, and mmff94-ts |
@@ -249,14 +250,14 @@ The rules the code keeps are in [AGENTS.md](./AGENTS.md); the reasons and measur
 ## Standing on the shoulders of
 
 - **GFN2-xTB:** C. Bannwarth, S. Ehlert, S. Grimme, *J. Chem. Theory Comput.* **2019**, 15, 1652. [Article](https://doi.org/10.1021/acs.jctc.8b01176).
-- **[OCC](https://github.com/peterspackman/occ)**, Peter Spackman's quantum chemistry library, whose GFN2-xTB, geometry optimiser and Hartree–Fock run here as WebAssembly (LGPL-3, vendored in `vendor/occ-wasm/`).
+- **[OCC](https://github.com/peterspackman/occ)**, Peter Spackman's quantum chemistry library, whose GFN2-xTB, geometry optimiser, Hartree–Fock and ωB97X-D run here as WebAssembly (LGPL-3, vendored in `vendor/occ-wasm/`).
 - **Pipek–Mezey localization:** J. Pipek, P. G. Mezey, *J. Chem. Phys.* **1989**, 90, 4916. [Article](https://doi.org/10.1063/1.456588).
 - **Quasi-RRHO entropies:** S. Grimme, *Chem. Eur. J.* **2012**, 18, 9955. [Article](https://doi.org/10.1002/chem.201200497).
 - **Extended Hückel parameters:** Santiago Alvarez's tables, with the ICON8 set for Si, P, S and Cl, checked against YAeHMOP.
 - **JSME**, the molecule editor by Bruno Bienfait and Peter Ertl.
 - **[OpenChemLib](https://github.com/cheminfo/openchemlib-js)**, for aromatic bonds, ring conformations, NMR environments and stereodescriptors.
 - **PubChem** and **NIH CACTUS**, for 3D structures.
-- **mmff94-ts**, the MMFF94 implementation behind the optional charge model and the fallback optimiser.
+- **mmff94-ts**, the MMFF94 implementation behind the fallback optimiser.
 
 ---
 

@@ -7520,6 +7520,52 @@ used; the two had drifted apart on 2026-12-17.
 **Still two workers.** Each runs its own instance of the one file, so an HF run
 does not hold up GFN2 and is cancelled by stopping its worker.
 
-**Decided with it, not built yet:** the charge sets come down to CHELPG and CM5
-for each method; ωB97X-D joins as the third method; and the method is one
-choice, shared by the Charge Model and Localized views.
+**Decided with it, and built the same day (below):** the charge sets come down
+to CHELPG and CM5 for each method; ωB97X-D joins as the third method; and the
+method is one choice, shared by the Charge Model and Localized views.
+
+## CHELPG and CM5, and one method for both views (2026-12-26)
+
+**CHELPG is our own for all three methods.** OCC's grid gave charges a few
+hundredths from Gaussian's, and GFN2 had another fit altogether. Gaussian 09's
+grid was found by counting its points: 0.3 Å apart, centred on the molecule's
+box, floor((range + 5.6)/0.3) + 2 points along each axis, kept if outside
+every atom's radius and within 2.8 Å of the nearest. The radii are Breneman
+and Wiberg's by period: H–He 1.45, Li–C 1.50, N–Ne 1.70, Na–Ar 2.00 Å. The
+counts are then Gaussian's exactly (`tests/charge-sets.test.ts`), and in its
+frame the charges agree to 1e-5 e (HF) and 4e-5 (ωB97X-D). Past argon it has
+no radius and refuses bromine; ours takes 2.0. The app lays the grid along the
+principal axes, so that turning a molecule does not change its charges.
+
+**CM5 for Hartree–Fock and ωB97X-D needs free atoms**, and that is where
+programs differ. Ours are the ground-state multiplicity at the same method and
+basis, spherically averaged. Hirshfeld charges, HF/def2-SVP, ours / Gaussian
+09 / ORCA 6.1.1: formamide's C 0.208 / 0.239 / 0.242 and O −0.356 / −0.379 /
+−0.374; BF₃'s B 0.500 / 0.551 / 0.536; disiloxane's Si 0.445 / 0.526 / 0.458.
+A bigger basis for the atoms changed nothing, and the quadrature loses at most
+0.004 e. The two programs are up to 0.07 apart themselves, so ours were kept.
+Every atom H–Ba, La, Hf–Rn converges, in at most 2.6 s (HF) and 7.3 s
+(ωB97X-D, Ti and Co the slowest); a lanthanide takes 13 s to over 50, so a
+molecule holding one goes without CM5.
+
+**What left with the old sets:** Merz–Kollman and Mulliken labels, MMFF94's
+BCI charges, the dipole of point charges, and the van der Waals ESP surface
+only BCI used.
+
+**ωB97X-D in the app's own path** against Gaussian 09: energies within
+2e-5 Eh for water and formamide, the methyl radical's doublet within the 5e-5
+its test allows; formamide's Lewis orbitals, gaps and couplings to the
+precision NBO 3.1 prints.
+
+**Its time.** The whole run, in builds of the same Coulomb-and-exchange probe
+that times Hartree–Fock: benzene 18, ZnCl₂ 21, SF₄ 30, and 40 or so for
+the small ones, where the free atoms and the grids cost a second or more
+whatever the size. So 20 builds and 1.5 s. Benzene's estimate is 26 s here,
+and waits for the button; formamide runs in under 4 s. No ωB97X-D run on an
+open-shell transition-metal complex has been timed: its factor of three is
+Hartree–Fock's.
+
+**A worker for each method.** With one between them, cancelling a long ωB97X-D
+run would have taken the finished Hartree–Fock run's basis with it, and its
+orbitals could no longer have been drawn. It costs the memory of a second
+instance of the engine, once both have been asked for.
