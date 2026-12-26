@@ -130,7 +130,7 @@ The structure appears lying as you drew it, wedges toward you.
 - **Delocalized:** the molecular orbitals of GFN2-xTB, Hartree–Fock or ωB97X-D as a ladder, with the HOMO and LUMO marked and each level's symmetry. Extended Hückel's ladder sits beside them, as the textbook model.
 - Any orbital is drawn as a smooth surface with its two phases. Hover over a lobe to see what it is made of.
 
-**See it move.** The Thermo view plays every vibration and builds the ideal-gas enthalpy, entropy and free energy at 298.15 K from them, with each formula a click away.
+**See it move.** The Thermo view plays every vibration and builds the ideal-gas enthalpy, entropy and free energy at 298.15 K from them, with each formula a click away. Its electronic energy can be GFN2-xTB's, or a Hartree–Fock or ωB97X-D single point at the same minimum, for comparing isomers.
 
 **Make it look the way you teach.**
 - Three themes: Graphite, Steel and Light.

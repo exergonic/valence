@@ -599,7 +599,11 @@ export function symmetryOnScreen(ctx: SceneContext): SymmetryElements {
 export function rebuildDisplay(ctx: SceneContext) {
   redrawScene(ctx);
   // last: the groups are new, so a playing vibration takes up the new meshes
-  syncVibration(ctx, gfn2PropertiesOnScreen(ctx));
+  const properties = gfn2PropertiesOnScreen(ctx);
+  const method = methodOnScreen(ctx);
+  syncVibration(ctx, properties, {
+    method, energy: (method === 'gfn2' ? properties?.energy : def2OnScreen(ctx, method)?.result.energy) ?? null,
+  });
   // every rebuild ends here — the async ones (a GFN2 result, a surface from
   // the worker) included — so this is where the new picture is asked for
   ctx.requestRender();

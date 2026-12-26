@@ -7748,3 +7748,27 @@ never needed it: it has no spin, and refuses the half-filled π* pair by itself.
 GFN2-xTB does need it, and ran the default singlet: both π* at
 occupation 1.00 with no spin to show for it, 16 kcal/mol above the triplet. O₂ sketched by the user is still a singlet until a triplet is chosen
 beside Refine, by the rule for every sketch.
+
+## A better electronic energy in Thermo, and what it is good for (2026-12-26)
+
+Asked whether HF and DFT should have geometries and vibrations of their own, the
+user leaned to GFN2-xTB alone, and it stays so: a Hessian belongs at its own
+method's minimum, which would take an optimisation and 6N gradients of a method
+some hundred times dearer. What costs one run, already there, is the energy: a
+single point at the GFN2 minimum under GFN2's thermal correction.
+
+It was proposed on the ground that most of the error in ΔG is the electronic
+energy's. Measured first, that holds between isomers and not between conformers
+(ΔE, kcal/mol, ωB97X-D and HF at def2-SVP on GFN2's minima):
+
+| | GFN2-xTB | HF | ωB97X-D | known |
+|---|---|---|---|---|
+| ethanol → dimethyl ether | 2.1 | 9.6 | 10.1 | ΔH 12.0 (NIST) |
+| propene → cyclopropane | −3.7 | 7.8 | 3.9 | ΔH 7.9 (NIST) |
+| trans → cis-but-2-ene | 1.9 | 3.6 | 2.3 | ΔH 0.75 ± 0.4 (NIST) |
+| butane, anti → gauche | 0.60 | 1.05 | 0.44 | 0.6–0.7 |
+| methylcyclohexane, eq → ax | 1.5 | 2.2 | 1.3 | ΔG 1.74 |
+
+With the thermal correction ΔH is 9.7 and 4.7 for the first two. HF's 7.8 for
+cyclopropane is a cancellation: its butenes are the worst of the three. The readout says which comparison each
+method is for.

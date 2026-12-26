@@ -52,6 +52,11 @@ export function setupDef2Panel(ctx: SceneContext): void {
       wants: () => (ctx.display.orbitalView === 'delocalized'
         ? ctx.display.ladderFrom === 'method' : orbitalsRefusal(ctx) === null),
     },
+    {
+      status: document.getElementById('thermo-def2-status')!,
+      button: document.getElementById('thermo-def2-compute') as HTMLButtonElement,
+      wants: () => true,
+    },
   ];
   const runs: Record<Def2Method, MethodRuns> = {
     hf: { estimates: new WeakMap(), declined: new WeakSet(), running: null },
@@ -204,7 +209,7 @@ export function setupDef2Panel(ctx: SceneContext): void {
   // a new choice of method, or a new structure, is looked at afresh; so is a
   // new view, whose list may refuse what the last one took. The choice is set
   // by the time these run, since the views' own panels listened first (main.ts)
-  for (const chooser of document.querySelectorAll('#model-views [data-model], #charge-method-row [data-method], #mo-source-row button')) {
+  for (const chooser of document.querySelectorAll('#model-views [data-model], #charge-method-row [data-method], #mo-source-row button, #thermo-method-row [data-method]')) {
     chooser.addEventListener('click', () => void update());
   }
   // another number of threads is another time: what was estimated is dropped

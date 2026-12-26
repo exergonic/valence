@@ -121,8 +121,8 @@ This code is written for **chemists who code**, not software engineers.
 ## Decisions
 Made with the user; the reasons are in NOTES.md under the date.
 - **One method for the views** (2026-12-26): GFN2-xTB, HF or ωB97X-D, chosen
-  in the Charge Model or either orbital view and the same in all, so the
-  charges, the ESP, the dipole and the orbitals on screen are one
+  in the Charge Model, either orbital view or Thermo and the same in all, so the
+  charges, the ESP, the dipole, the orbitals and Thermo's E are one
   calculation's. GFN2-xTB is the default, and stands in, with the reason, where
   the chosen method cannot be run; each run is kept, so two methods compare at
   a click.
@@ -307,6 +307,11 @@ Made with the user; the reasons are in NOTES.md under the date.
   formula behind a click; then where the entropy and the heat capacity C_p
   live, by motion (2026-11-10). A short scroll, not a fold (2026-12-02: on
   a laptop the ledger runs below the window, and that is accepted).
+  Whose electronic energy E is follows the shared method (2026-12-26):
+  Hartree–Fock's or ωB97X-D's single point at the GFN2 minimum, under GFN2's
+  own steps, so only the absolute energies change. It is for comparing
+  isomers (`tests/thermo-energy.test.ts`). Geometries and vibrations stay
+  GFN2's alone.
 - **Clean at first sight, rigorous all the way down** (2026-11-05, the
   user's philosophy for the app): what a view shows at first is the least a
   general-chemistry student needs; more is there the deeper one digs —

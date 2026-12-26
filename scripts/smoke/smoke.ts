@@ -749,6 +749,22 @@ async function thermoView(b: Browser) {
   }
   check('Thermo: the ledger builds G from E', await b.run(`return /U = E \\+ ZPE/.test(document.getElementById('thermo-readout').textContent);`));
 
+  // another method's energy under the same steps
+  const ledger = () => b.run(`return {
+    energy: /−[\\d.]+ Eh/.exec(document.querySelector('.ledger-row .ledger-says').textContent)?.[0] ?? '',
+    steps: [...document.querySelectorAll('.ledger-value')].map((v) => v.textContent).join(' '),
+  };`);
+  const own = await ledger();
+  await b.run(`document.querySelector('#thermo-method-row [data-method="hf"]').click();`);
+  let hf = await ledger();
+  for (let waited = 0; waited < 60_000 && !/^−23/.test(hf.energy); waited += 500) {
+    await sleep(500);
+    hf = await ledger();
+  }
+  check('Thermo: Hartree–Fock’s E takes GFN2-xTB’s place, the steps above it unchanged', /^−23\d\./.test(hf.energy) && hf.steps === own.steps,
+    `${own.energy}, ${hf.energy}`);
+  await b.run(`document.querySelector('#thermo-method-row [data-method="gfn2"]').click();`);
+
   // on one thread, so that it is long on any machine
   await b.run(`const t = document.getElementById('ctrl-threads'); t.value = 1; t.dispatchEvent(new Event('input')); t.dispatchEvent(new Event('change'));`);
   await build(b, 'CCCCCCCCCCCCCCCCCC');

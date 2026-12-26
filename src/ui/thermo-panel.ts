@@ -20,7 +20,7 @@
  * numbers change, so a formula or a fold the reader opened stays open while
  * the modes are played.
  */
-import type { SceneContext } from '../render';
+import type { EnergySource, Method, SceneContext } from '../render';
 import type { Molecule } from '../mol-parser';
 import { gfn2HessianSeconds } from '../geometry/gfn2-refine';
 import type { NormalMode } from '../chem/gfn2-xtb/normal-modes';
@@ -130,21 +130,34 @@ export function setupThermoPanel(ctx: SceneContext): ThermoPanel {
     });
   });
 
+  // Whose electronic energy the ledger stands on: the one method the other
+  // views share. The run it needs is def2-panel.ts's, which listens to the
+  // same buttons.
+  const methodButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#thermo-method-row [data-method]'));
+  for (const button of methodButtons) {
+    button.addEventListener('click', () => {
+      ctx.display.method = button.dataset.method as Method;
+      ctx.rerender();
+    });
+  }
+
   // the readout follows the vibrations the render layer synced; drawn anew
   // only for new numbers (the modes, or the single point's energy, arriving)
-  let drawnFor: { modes: NormalMode[]; energy: number } | null = null;
-  ctx.onVibrations = (thermochemistry, modes) => {
+  let drawnFor: { modes: NormalMode[]; energy: number; from: EnergySource } | null = null;
+  ctx.onVibrations = (thermochemistry, modes, from) => {
+    for (const button of methodButtons) button.classList.toggle('active', button.dataset.method === from.method);
     readout.classList.toggle('hidden', !thermochemistry || !modes);
     if (!thermochemistry || !modes) {
       drawnFor = null;
       return;
     }
-    if (drawnFor?.modes !== modes || drawnFor.energy !== thermochemistry.energy) {
-      drawThermoReadout(readout, thermochemistry, (index) => {
+    if (drawnFor?.modes !== modes || drawnFor.energy !== thermochemistry.energy
+      || drawnFor.from.method !== from.method || drawnFor.from.pending !== from.pending) {
+      drawThermoReadout(readout, thermochemistry, from, (index) => {
         ctx.display.vibrationIndex = ctx.display.vibrationIndex === index ? null : index;
         ctx.rerender();
       });
-      drawnFor = { modes, energy: thermochemistry.energy };
+      drawnFor = { modes, energy: thermochemistry.energy, from };
     }
     markPlayingMode(readout, ctx.display.vibrationIndex);
   };

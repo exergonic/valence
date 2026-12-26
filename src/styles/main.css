@@ -1985,6 +1985,8 @@ html.projector #tooltip { font-size: 17px; padding: 6px 12px; }
 .measure-clear.hidden,
 #thermo-status.hidden,
 #thermo-compute.hidden,
+#thermo-def2-status.hidden,
+#thermo-def2-compute.hidden,
 #def2-status.hidden,
 #def2-compute.hidden,
 #mo-def2-status.hidden,

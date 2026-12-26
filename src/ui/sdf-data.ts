@@ -122,6 +122,13 @@ export function sdfDataFields(input: SdfDataInput): SdfField[] {
     add('GFN2_ENTROPY_HARTREE_PER_K', thermo.entropy.toExponential(8));
     add('GFN2_HEAT_CAPACITY_CP_HARTREE_PER_K', thermo.heatCapacity.toExponential(8));
     add('GFN2_FREE_ENERGY_HARTREE', fixed(8)(thermo.freeEnergy));
+    for (const run of input.def2 ?? []) {
+      const prefix = run.method.toUpperCase();
+      const better = thermochemistryOf(molecule, input.vibrations, properties, run.energy)!;
+      add(`${prefix}_THERMO_METHOD`, `${prefix} single-point energy at the GFN2-xTB minimum plus the GFN2-xTB thermal correction, conditions as above`);
+      add(`${prefix}_ENTHALPY_HARTREE`, fixed(8)(better.enthalpy));
+      add(`${prefix}_FREE_ENERGY_HARTREE`, fixed(8)(better.freeEnergy));
+    }
   }
 
   if (chargeSets) {

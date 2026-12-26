@@ -10,12 +10,16 @@
  *     click plays one. First, since one is playing on screen (2026-11-30);
  *   - a ledger that builds G from E, every row in kcal/mol above E, each step
  *     a bar to scale: + ZPE, + the thermal energy, = U, + pV, = H, − TS, = G.
- *     E is the ledger's zero, with GFN2's own energy in hartrees beside it in
+ *     E is the ledger's zero, with the energy itself in hartrees beside it in
  *     plain sight, so the zero explains itself (2026-11-05: absolute totals
  *     and "E + 67.13" were both tried live; one unit and one zero read best).
  *     U, H and G carry theirs too, and ZPE its own size (2026-12-02): two
  *     conformers compare by these, not by their G above E — each ledger has
  *     its own zero, a trap the user fell into on a ring flip.
+ *     Whose E it is, is chosen above it (2026-12-26): GFN2-xTB's, or
+ *     Hartree–Fock's or ωB97X-D's single point at the same minimum. The steps
+ *     above E are GFN2's whichever it is, so only the absolute energies change:
+ *     what isomers are compared by, where GFN2's own can be 10 kcal/mol off.
  *     The "=" rows carry their defining relation; a click on a "+" or "−"
  *     row opens its statistical-mechanics formula, kept out of sight so a
  *     general-chemistry class is not met with partition functions;
@@ -27,6 +31,8 @@
  * What is drawn is what thermochemistry.ts computed; the sums on screen are
  * exact (tests/thermochemistry.test.ts, "the ledger … adds up").
  */
+import type { EnergySource, Method } from '../render';
+import { DEF2_METHOD } from '../geometry/def2-single-point';
 import { GAS_CONSTANT_HARTREE_PER_K, type ModeShare, type Thermochemistry } from '../chem/gfn2-xtb/thermochemistry';
 
 const KCAL_PER_HARTREE = 627.5094740631;
@@ -50,7 +56,20 @@ interface LedgerRow {
   formula?: string[];
 }
 
-function ledgerRows(t: Thermochemistry, modeCount: number): LedgerRow[] {
+/** What each method's E is, and what it can be compared for. The figures:
+ *  tests/thermo-energy.test.ts. */
+const ENERGY_ABOUT: Record<Method, string[]> = {
+  gfn2: ['GFN2-xTB’s energy at this minimum: the atoms at rest at the bottom of the well.',
+    'Semiempirical, and meaningful only in differences. It serves for one molecule’s conformers; between isomers, whose '
+      + 'bonds differ, it can be off by 10 kcal/mol, as for ethanol and dimethyl ether. For those, choose ωB97X-D.'],
+  hf: ['Hartree–Fock/def2-SVP’s energy, a single point at GFN2-xTB’s minimum.',
+    'It has no electron correlation, and so no dispersion: a compact or crowded structure comes out too high.'],
+  wb97xd: ['ωB97X-D/def2-SVP’s energy, a single point at GFN2-xTB’s minimum.',
+    'Far better than GFN2-xTB’s between isomers, within a few kcal/mol in this small basis. Between the conformers '
+      + 'of a simple molecule it is no better than GFN2-xTB’s own.'],
+};
+
+function ledgerRows(t: Thermochemistry, modeCount: number, from: EnergySource): LedgerRow[] {
   const k = (eh: number) => eh * KCAL_PER_HARTREE;
   const zpe = k(t.zeroPoint);
   const parts = t.thermalParts;
@@ -61,16 +80,16 @@ function ledgerRows(t: Thermochemistry, modeCount: number): LedgerRow[] {
   // A true minus sign: a tiny molecule's TS can outweigh its ZPE, leaving G below E.
   const minus = (text: string) => text.replace('-', '−');
   const step = (kcalPerMol: number) => minus(kcalPerMol.toFixed(2));
+  // an absolute energy is the chosen method's, or not there yet: never GFN2's in its place
+  const absolute = (eh: number) => (from.pending ? '…' : `${minus(eh.toFixed(6))} Eh`);
   const rotation = t.linear ? 'RT (linear: two axes)' : '³⁄₂RT';
   return [
     {
-      sign: '', term: 'E', says: `electronic energy, ${minus(t.energy.toFixed(6))} Eh: the zero of this ledger`,
+      sign: '', term: 'E', says: `electronic energy, ${absolute(t.energy)}: the zero of this ledger`,
       value: step(0),
-      formula: ['GFN2-xTB’s energy at this minimum: the atoms at rest at the bottom of the well.',
-        'Semiempirical, and meaningful only in differences: with an isomer, a conformer. '
-          + 'Every row below is kcal/mol above it, its absolute energy beside it.',
-        'Two conformers compare by their absolute energies: each ledger’s zero is its own E, '
-          + 'so their G above E are on different scales.'],
+      formula: [...ENERGY_ABOUT[from.method],
+        'Every row below is kcal/mol above it, its absolute energy beside it. Two structures compare by those, both '
+          + 'by one method: each ledger’s zero is its own E, so their G above E are on different scales.'],
     },
     {
       sign: '+', term: 'ZPE', says: `zero-point energy, ${t.zeroPoint.toFixed(6)} Eh<br>no vibration ever stops`,
@@ -84,12 +103,12 @@ function ledgerRows(t: Thermochemistry, modeCount: number): LedgerRow[] {
       value: step(thermal), bar: { from: zpe, to: u },
       formula: ['translation  ³⁄₂RT', `rotation  ${rotation}`, 'vibration  Σ hcν̃ / (e<sup>hcν̃/kT</sup> − 1)'],
     },
-    { sign: '=', term: 'U', says: `internal energy, ${minus(t.internalEnergy.toFixed(6))} Eh`, value: step(u), relation: 'U = E + ZPE + E<sub>thermal</sub>' },
+    { sign: '=', term: 'U', says: `internal energy, ${absolute(t.internalEnergy)}`, value: step(u), relation: 'U = E + ZPE + E<sub>thermal</sub>' },
     {
       sign: '+', term: 'pV', says: 'making room against the atmosphere', value: step(h - u), bar: { from: u, to: h },
       formula: ['pV = nRT: RT for a mole of ideal gas'],
     },
-    { sign: '=', term: 'H', says: `enthalpy, ${minus(t.enthalpy.toFixed(6))} Eh`, value: step(h), relation: 'H = U + pV' },
+    { sign: '=', term: 'H', says: `enthalpy, ${absolute(t.enthalpy)}`, value: step(h), relation: 'H = U + pV' },
     {
       sign: '−', term: 'TS', says: `${t.temperature} K × ${calPerK(t.entropy)} cal/(mol·K)`, value: step(h - g),
       bar: { from: g, to: h, loss: true },
@@ -105,12 +124,12 @@ function ledgerRows(t: Thermochemistry, modeCount: number): LedgerRow[] {
         'S<sub>spin</sub> = R ln(2S + 1)',
       ],
     },
-    { sign: '=', term: 'G', says: `free energy, ${minus(t.freeEnergy.toFixed(6))} Eh`, value: step(g), relation: 'G = H − TS' },
+    { sign: '=', term: 'G', says: `free energy, ${absolute(t.freeEnergy)}`, value: step(g), relation: 'G = H − TS' },
   ];
 }
 
-function ledgerHtml(t: Thermochemistry, modeCount: number): string {
-  const rows = ledgerRows(t, modeCount);
+function ledgerHtml(t: Thermochemistry, modeCount: number, from: EnergySource): string {
+  const rows = ledgerRows(t, modeCount, from);
   // The track runs from E (or from G, when TS takes it below E) to the top.
   const low = Math.min(0, ...rows.map((r) => r.bar?.from ?? 0));
   const span = Math.max(...rows.map((r) => r.bar?.to ?? 0)) - low || 1e-9;
@@ -192,7 +211,7 @@ function modesHtml(t: Thermochemistry): string {
     + `${head}${body}${sum}`;
 }
 
-function foldedHtml(t: Thermochemistry): string {
+function foldedHtml(t: Thermochemistry, method: Method): string {
   const notes = [
     t.invertedImaginary > 0
       ? `${t.invertedImaginary} imaginary mode${t.invertedImaginary > 1 ? 's' : ''} above 20i cm⁻¹ counted as real: `
@@ -205,19 +224,22 @@ function foldedHtml(t: Thermochemistry): string {
     + 'harmonic oscillator, a soft mode’s entropy and heat capacity tending to a free rotor’s (quasi-RRHO, 50 cm⁻¹, as xtb). '
     + 'C<sub>p</sub> counts translation’s 3/2 R with the R of pV, as xtb and MolCalc book it. '
     + 'On GFN2-xTB’s frequencies: semiempirical, typically within 5–10 % of experiment.</p>'
+    + (method === 'gfn2' ? '' : `<p>E is ${DEF2_METHOD[method].name}’s, at GFN2-xTB’s minimum; the geometry, the vibrations and every step `
+      + 'above E are GFN2-xTB’s. A better energy on a cheaper method’s geometry is the usual recipe.</p>')
     + `${notes}</details>`;
 }
 
-/** Draw the readout for a structure's thermochemistry. `onPlay` is called
- *  with a mode's index (into the structure's normal modes) when its row is
+/** Draw the readout for a structure's thermochemistry, the vibrations and the
+ *  ledger in their places about the choice of E. `onPlay` is called with a mode's index (into the structure's normal modes) when its row is
  *  clicked. */
-export function drawThermoReadout(el: HTMLElement, t: Thermochemistry, onPlay: (index: number) => void): void {
+export function drawThermoReadout(el: HTMLElement, t: Thermochemistry, from: EnergySource, onPlay: (index: number) => void): void {
   // The vibrations first: they are what is playing on screen, and the ledger
   // below builds from them (2026-11-30, so both fit a laptop's screen).
-  el.innerHTML = modesHtml(t)
-    + `<div class="thermo-subhead">Building G from E · kcal/mol above E · click a step for its formula</div>`
-    + `<div class="ledger">${ledgerHtml(t, t.modes.length)}</div>`
-    + entropyHtml(t) + heatCapacityHtml(t) + foldedHtml(t);
+  el.querySelector('#thermo-modes')!.innerHTML = modesHtml(t);
+  el.querySelector('#thermo-ledger')!.innerHTML =
+    `<div class="thermo-subhead">Building G from E · kcal/mol above E · click a step for its formula</div>`
+    + `<div class="ledger">${ledgerHtml(t, t.modes.length, from)}</div>`
+    + entropyHtml(t) + heatCapacityHtml(t) + foldedHtml(t, from.method);
   el.querySelectorAll<HTMLButtonElement>('.ledger-row[data-formula]').forEach((row) => {
     row.addEventListener('click', () => {
       const formula = el.querySelector(`[data-formula-of="${row.dataset.formula}"]`);

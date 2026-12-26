@@ -480,7 +480,18 @@
           <section class="inspector-section for-thermo">
             <p id="thermo-status" class="measure-hint hidden"></p>
             <button id="thermo-compute" class="refine-btn hidden"></button>
-            <div id="thermo-readout" class="thermo-readout hidden"></div>
+            <div id="thermo-readout" class="thermo-readout hidden">
+              <div id="thermo-modes"></div>
+              <div class="thermo-subhead">Electronic energy E from</div>
+              <div id="thermo-method-row" class="preset-row" role="group" aria-label="Which calculation the electronic energy comes from">
+                <button class="view-preset-btn active" data-method="gfn2" title="GFN2-xTB’s own energy: semiempirical, there at once. Good for one molecule’s conformers; between isomers it can be off by 10 kcal/mol.">GFN2-xTB</button>
+                <button class="view-preset-btn" data-method="hf" title="Hartree–Fock/def2-SVP: an ab initio single point at this minimum, run when you choose it. No electron correlation.">HF</button>
+                <button class="view-preset-btn" data-method="wb97xd" title="ωB97X-D/def2-SVP: a density functional’s single point at this minimum, run when you choose it. The one to compare isomers with.">ωB97X-D</button>
+              </div>
+              <p id="thermo-def2-status" class="measure-hint hidden"></p>
+              <button id="thermo-def2-compute" class="refine-btn hidden"></button>
+              <div id="thermo-ledger"></div>
+            </div>
           </section>
 
         </div>

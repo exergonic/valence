@@ -236,6 +236,11 @@ export type OrbitalTag =
     overlap: number[][] | null;
   };
 
+/** Whose electronic energy the thermochemistry stands on; `pending` while that
+ *  method's run is on, or waits for the reader's go-ahead, and GFN2-xTB's is
+ *  there in its place. */
+export interface EnergySource { method: Method; pending: boolean }
+
 export interface SceneContext {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -355,7 +360,7 @@ export interface SceneContext {
   /** Called whenever the vibrations are synced with the structure on screen:
    *  their thermochemistry (null until the structure has both vibrations and
    *  GFN2's energy) and the modes — the Thermo view's panel draws them. */
-  onVibrations: (thermochemistry: Thermochemistry | null, modes: NormalMode[] | null) => void;
+  onVibrations: (thermochemistry: Thermochemistry | null, modes: NormalMode[] | null, from: EnergySource) => void;
   /** The same thermochemistry, kept for the Thermo view's hover. */
   thermochemistry: Thermochemistry | null;
   /** Called on every animation frame (the vibration drives it), or null.

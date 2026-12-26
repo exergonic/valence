@@ -9,7 +9,7 @@
  * soft bend — the bond strength the frequency stands for.
  */
 import * as THREE from 'three';
-import type { SceneContext } from './setup';
+import type { Method, SceneContext } from './setup';
 import type { Molecule } from '../mol-parser';
 import type { NormalMode } from '../chem/gfn2-xtb/normal-modes';
 import type { Gfn2Properties } from '../geometry/gfn2-refine';
@@ -93,11 +93,11 @@ function stopVibration(ctx: SceneContext): void {
  * Thermo view's panel (ui/thermo-panel.ts, through ctx.onVibrations) what the
  * structure's vibrations are and what they give.
  */
-export function syncVibration(ctx: SceneContext, properties: Gfn2Properties | null): void {
+export function syncVibration(ctx: SceneContext, properties: Gfn2Properties | null, electronic: { method: Method; energy: number | null }): void {
   const modes = ctx.vibrations && ctx.vibrations.molecule === ctx.currentMolecule ? ctx.vibrations.modes : null;
   if (!modes) ctx.display.vibrationIndex = null;
-  ctx.thermochemistry = ctx.currentMolecule ? thermochemistryOf(ctx.currentMolecule, modes, properties) : null;
-  ctx.onVibrations(ctx.thermochemistry, modes);
+  ctx.thermochemistry = ctx.currentMolecule ? thermochemistryOf(ctx.currentMolecule, modes, properties, electronic.energy) : null;
+  ctx.onVibrations(ctx.thermochemistry, modes, { method: electronic.method, pending: electronic.energy === null });
   const index = ctx.display.vibrationIndex;
   if (modes && index !== null && modes[index]) startVibration(ctx, modes[index]);
   else stopVibration(ctx);
@@ -106,19 +106,23 @@ export function syncVibration(ctx: SceneContext, properties: Gfn2Properties | nu
 /**
  * The structure's thermochemistry at 298.15 K, 1 atm — when it has vibrations
  * (a GFN2 minimum) and GFN2's single point has given its
- * energy; null otherwise. The symmetry number comes from the point group the
+ * energy; null otherwise. `energy`, when given, is another method's electronic
+ * energy at the same minimum, and takes GFN2's place under the same vibrations:
+ * the usual recipe, a better energy on a cheaper method's geometry and thermal
+ * correction. The symmetry number comes from the point group the
  * structure has; the spin, from the single point.
  */
 export function thermochemistryOf(
   molecule: Molecule,
   modes: NormalMode[] | null,
   properties: Gfn2Properties | null,
+  energy: number | null = null,
 ): Thermochemistry | null {
   if (!modes || modes.length === 0 || !properties || properties.charges.length !== molecule.atoms.length) return null;
   return thermochemistry({
     atoms: molecule.atoms,
     frequencies: modes.map((mode) => mode.frequency),
-    energy: properties.energy,
+    energy: energy ?? properties.energy,
     multiplicity: properties.multiplicity,
     symmetryNumber: symmetryNumber(detectPointGroup(molecule)),
   });
