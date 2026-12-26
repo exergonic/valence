@@ -7335,3 +7335,21 @@ The smoke test passes on the live site, all 32 examples included, except the
 narrow-window check: "Permissions policy violation: unload is not allowed in
 this document". It fails the same way on GitHub Pages, so the move did not
 cause it. Not traced; JSME's scripts are the ones that name `unload`.
+
+## The README overhauled, its pictures retaken (2026-12-25)
+
+The old README described October's app: extended Hückel's orbitals, Mulliken
+charges, 18 examples, faceted VSEPR lobes. It also said that no server sees
+your molecules, which was never so: a build asks PubChem, then CIR. Checked in
+the browser: "Build locally" makes no request off the site, through every view.
+
+The pictures were taken as on 2026-10-07 (above), through the smoke test's own
+`browser.ts`, with what is new since:
+- A surface is not there when the view is. Wait for a mesh in the scene with
+  `userData.lobeType` `'orbital'` or `'esp'`; it took 1 to 7 s with five
+  browsers at once. The first pass photographed bare molecules.
+- `setMolecularAreaScale` has to be set after the build (then `repaint`): set
+  before, the sketch read in takes JSME's scale back.
+- The camera is aimed by three atoms; three in a line (Ni, C, N) give no plane
+  and an empty picture.
+- [Ni(CN)₄]²⁻'s empty dx²−y² is GFN2's MO 26 (b1g), not its LUMO (a2u).
