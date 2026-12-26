@@ -13,6 +13,7 @@ import { fillMissingHydrogens } from '../chem/fill-hydrogens';
 import { place3D, hasRingBonds, turnClashesApart } from './place3d';
 import { applyWedgeStereo } from './stereo-wedge';
 import { chairWithGroupsEquatorial } from './ring-flip';
+import type { RingShape } from './ring-shapes';
 
 /** Deterministic ±0.5 hash of the atom index (reproducible tests). */
 function hash(i: number, seed: number): number {
@@ -112,10 +113,11 @@ export function finite(molecule: Molecule): boolean {
  * embedder, then push any overlapping atoms apart. GFN2-xTB needs a sane 3D
  * start, and this is where it comes from — the embedder's idealised VSEPR
  * vectors are themselves a correct starting point, unlike a flat sketch.
+ * `shapes` are those found for its joined rings (ring-shape-search.ts).
  */
-export function embed3D(molecule: Molecule): { sketch: Molecule; placed: Molecule; separated: Molecule } {
+export function embed3D(molecule: Molecule, shapes: RingShape[] = []): { sketch: Molecule; placed: Molecule; separated: Molecule } {
   const withH = fillMissingHydrogens(molecule);
-  const coords = place3D(withH);
+  const coords = place3D(withH, shapes);
   const built: Molecule = {
     ...withH,
     atoms: withH.atoms.map((a, i) => ({

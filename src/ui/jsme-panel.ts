@@ -14,6 +14,7 @@ import { computeLocalGeometry, type LocalGeometry } from '../geometry/local-geom
 import {
   cancelGfn2, Gfn2Cancelled, Gfn2Unavailable, refineWithGfn2, GFN2_NOTE, SADDLE_FREQUENCY_THRESHOLD, type Gfn2Held, type Gfn2Progress, type Gfn2Result,
 } from '../geometry/gfn2-refine';
+import { cancelRingSearch, findRingShapes } from '../geometry/ring-shape-search';
 import { parameterGapWarnings } from '../geometry/parameter-warnings';
 import { drawnPositionsOnto, withDrawnPositions } from '../geometry/drawn-positions';
 import { hasWedgedAllene } from '../geometry/stereo-wedge';
@@ -63,7 +64,7 @@ function showLoading(text: string, cancellable = false) {
   document.getElementById('loading-detail')!.textContent = '';
   const cancel = document.getElementById('loading-cancel') as HTMLButtonElement;
   cancel.classList.toggle('hidden', !cancellable);
-  cancel.onclick = cancellable ? () => cancelGfn2() : null;
+  cancel.onclick = cancellable ? () => { cancelRingSearch(); cancelGfn2(); } : null;
   overlay.classList.remove('hidden');
 }
 
@@ -652,7 +653,12 @@ export function mountJsmePanel(ctx: SceneContext) {
         // molecule takes tens of seconds, so the overlay counts as it goes and
         // Cancel shows the unoptimised start instead.
         showLoading('Starting GFN2-xTB…', true);
-        const local = await computeLocalGeometry(withDrawnPositions(molecule), trackGfn2Progress());
+        const local = await computeLocalGeometry(withDrawnPositions(molecule), trackGfn2Progress(), undefined, async (sketch, rings) => {
+          showLoading('Finding the shape of the rings…', true);
+          const shapes = await findRingShapes(sketch, rings);
+          showLoading('Starting GFN2-xTB…', true);
+          return shapes;
+        });
         const t4 = performance.now();
         if (!local) {
           // Not even a starting structure: refuse to render rather than show

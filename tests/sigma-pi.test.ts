@@ -53,12 +53,12 @@ describe('any other molecule', () => {
     expect([count(orbitals.filled), count(orbitals.empty)]).toEqual([3, 3]);
   }, 60_000);
 
-  it('testosterone’s filled orbitals mix σ with π: the most π of them is the enone’s, and not mostly π', async () => {
-    const { filled, empty } = await read(await built('CC12CCC3C(CCC4=CC(=O)CCC34C)C1CCC2O'));
-    const most = Math.max(...filled);
-    expect(most).toBeGreaterThan(0.3);
-    expect(most).toBeLessThan(0.5);
-    expect(filled.indexOf(most)).toBeGreaterThan(filled.length - 4); // at the frontier
+  it('testosterone’s enone has two filled π orbitals, one kept together and one spread through the σ frame', async () => {
+    const { filled, empty } = await read(await built('C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C'));
+    expect(count(filled)).toBe(1);
+    const second = [...filled].sort((x, y) => y - x)[1];
+    expect(second).toBeGreaterThan(0.2); // the list's own cut: still shown, with its share
+    expect(second).toBeLessThan(0.35);
     expect(empty[0]).toBeGreaterThan(0.5); // the LUMO, the enone's π*
   }, 120_000);
 

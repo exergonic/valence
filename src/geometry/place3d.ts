@@ -6,7 +6,8 @@ import { electronDomainCounts } from '../chem/vsepr/assign-orbitals';
 import { dElectronCount } from '../chem/d-electron-count';
 import { getCovalentRadius } from '../chem/radii';
 import { newBondLimit } from './bond-integrity';
-import { ringSystems, drawingFits, placeFromBondGraph } from './bridged-rings';
+import { ringSystems, drawingFits, layOnDrawing, placeFromBondGraph } from './bridged-rings';
+import type { RingShape } from './ring-shapes';
 import { getLonePairDirections } from '../chem/vsepr/orient-lone-pairs';
 
 /**
@@ -357,7 +358,40 @@ function squarePlanarD8(molecule: Molecule, atom: number, coordinationNumber: nu
     && dElectronCount(molecule, atom) === 8;
 }
 
-export function place3D(molecule: Molecule): [number, number, number][] {
+/**
+ * The ring systems with a shape of their own, for ring-shape-search.ts to find:
+ * rings that share atoms, or one too large for its pucker to be guessed. Not a
+ * flat system drawn flat (naphthalene), and not one with a centre of more than
+ * four domains, or a metal, which OpenChemLib would build as a tetrahedron.
+ */
+export function ringsToShape(molecule: Molecule): number[][] {
+  const bonds = [...ringBonds(molecule)].map((key) => key.split('-').map(Number) as [number, number]);
+  const domains = electronDomainCounts(molecule);
+  const unsaturated = new Set(molecule.bonds.flatMap((b) => (b.order >= 2 ? [b.atom1Index, b.atom2Index] : [])));
+  return ringSystems(molecule.atoms.length, bonds).filter((system) => {
+    const joined = system.some((i) => bonds.filter((bond) => bond.includes(i)).length > 2);
+    return (joined || system.length > 7)
+      && system.every((i) => domains[i] > 0 && domains[i] <= 4)
+      && !(system.every((i) => unsaturated.has(i)) && drawingFits(molecule, system, bonds, ringScale(molecule, bonds)));
+  });
+}
+
+/** What brings the drawing's rings to their bonds' covalent lengths: one
+ *  factor for them all, for a ring has to close. */
+function ringScale(molecule: Molecule, bonds: [number, number][]): number {
+  const bondLength = bondLengthFor(molecule);
+  let drawn = 0;
+  let wanted = 0;
+  for (const [i, j] of bonds) {
+    drawn += Math.hypot(molecule.atoms[i].x - molecule.atoms[j].x, molecule.atoms[i].y - molecule.atoms[j].y);
+    wanted += bondLength(i, j);
+  }
+  return drawn > 1e-9 ? wanted / drawn : 1;
+}
+
+/** `shapes`: the least strained shape of each system in `ringsToShape`. One
+ *  without is placed from the drawing, or its bond graph. */
+export function place3D(molecule: Molecule, shapes: RingShape[] = []): [number, number, number][] {
   const n = molecule.atoms.length;
   const adj: number[][] = Array.from({ length: n }, () => []);
   // atoms carrying a π bond: planar in a ring, trigonal or linear anywhere
@@ -424,34 +458,50 @@ export function place3D(molecule: Molecule): [number, number, number][] {
       }
     }
   }
-  // The sketch's ring is at the sketcher's scale; bring it to the bonds'
-  // covalent lengths, one factor for the whole ring set (a ring has to close).
-  let drawn = 0;
-  let wanted = 0;
-  for (const key of rings) {
-    const [i, j] = key.split('-').map(Number);
-    drawn += Math.hypot(molecule.atoms[i].x - molecule.atoms[j].x, molecule.atoms[i].y - molecule.atoms[j].y);
-    wanted += bondLength(i, j);
-  }
-  const ringScale = drawn > 1e-9 ? wanted / drawn : 1;
+  const ringBondList = [...rings].map((key) => key.split('-').map(Number) as [number, number]);
+  const scale = ringScale(molecule, ringBondList);
   // Only saturated ring atoms are lifted. An atom with a π bond is trigonal
   // and its ring is planar: puckering benzene, as this did for every ring,
   // only gave the optimiser a ring to flatten.
   const PUCKER = 0.25; // Å, about cyclohexane's chair
   ringList.forEach((i, k) => {
     const lift = hasPi[i] ? 0 : (k % 2 === 0 ? 1 : -1) * PUCKER;
-    pos[i] = [molecule.atoms[i].x * ringScale, molecule.atoms[i].y * ringScale, lift];
+    pos[i] = [molecule.atoms[i].x * scale, molecule.atoms[i].y * scale, lift];
     placed.add(i);
   });
 
   // A bridged ring system has no flat drawing — one bridge crosses the ring
   // the others make — so a system whose drawing is not a shape it can have
   // is placed from its bond graph instead (bridged-rings.ts).
-  const ringBondList = [...rings].map((key) => key.split('-').map(Number) as [number, number]);
   const fromBondGraph = new Set<number>();
+  const carriedBy = new Map<number, number>(); // what is placed on a ring atom ahead of the walk, and on which
   for (const system of ringSystems(n, ringBondList)) {
-    if (drawingFits(molecule, system, ringBondList, ringScale)) continue;
-    const cage = placeFromBondGraph(molecule, system, ringBondList, bondLength, ringScale);
+    // rings with a shape of their own (ring-shapes.ts), laid on the drawing
+    const shape = shapes.find((s) => s.system.length === system.length && s.system.every((i) => system.includes(i)));
+    if (shape) {
+      const middle = [0, 1, 2].map((c) => shape.atoms.reduce((sum, p) => sum + p[c], 0) / system.length) as Vec3;
+      const { rows, view, centre } = layOnDrawing(shape.atoms.map((p) => vecSub(p, middle)),
+        shape.system.map((i) => [molecule.atoms[i].x * scale, molecule.atoms[i].y * scale]));
+      const laid = (v: Vec3): Vec3 => [vecDot(rows[0], v), vecDot(rows[1], v), vecDot(view, v)];
+      shape.system.forEach((atom, k) => {
+        const [x, y, z] = laid(vecSub(shape.atoms[k], middle));
+        pos[atom] = [x + centre[0], y + centre[1], z];
+        fromBondGraph.add(atom);
+      });
+      for (const [atom, others] of shape.carried) {
+        for (const [nb, direction] of others) {
+          if (ringAtoms.has(nb)) continue; // another ring system, set in place by the walk
+          const v = vecNormalize(laid(direction));
+          const length = bondLength(atom, nb);
+          pos[nb] = [pos[atom][0] + length * v[0], pos[atom][1] + length * v[1], pos[atom][2] + length * v[2]];
+          placed.add(nb);
+          carriedBy.set(nb, atom);
+        }
+      }
+      continue;
+    }
+    if (drawingFits(molecule, system, ringBondList, scale)) continue;
+    const cage = placeFromBondGraph(molecule, system, ringBondList, bondLength, scale);
     system.forEach((atom, k) => {
       pos[atom] = cage[k];
       fromBondGraph.add(atom);
@@ -494,7 +544,6 @@ export function place3D(molecule: Molecule): [number, number, number][] {
   // that centroid lies between the rings, so the inner atoms' H's pointed
   // into their own ring — 0.35 Å from a ring carbon, which the overlap pass
   // then tore to 1.85 Å from its neighbour (2026-10-23).
-  const carriedBy = new Map<number, number>(); // what is placed on a ring atom ahead of the walk, and on which
   if (ringAtoms.size > 0) {
     for (const i of ringAtoms) {
       if (fromBondGraph.has(i)) continue;

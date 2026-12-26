@@ -6,9 +6,14 @@
  * the shipped code.
  */
 import { fileURLToPath } from 'node:url';
+import * as OCL from 'openchemlib';
 import type { Molecule } from '../../src/mol-parser';
 import { parseMolBlock } from '../../src/mol-parser';
-import { breakSymmetry } from '../../src/geometry/embed';
+import { fillMissingHydrogens } from '../../src/chem/fill-hydrogens';
+import { breakSymmetry, embed3D } from '../../src/geometry/embed';
+import { ringsToShape } from '../../src/geometry/place3d';
+import { findRingShapes } from '../../src/geometry/ring-shape-search';
+import { sampleRingShapes } from '../../src/geometry/ring-shapes';
 import { computeLocalGeometry, type LocalGeometry } from '../../src/geometry/local-geometry';
 import { symmetrizeMolecule } from '../../src/geometry/symmetrize';
 import { EXAMPLES } from '../../src/ui/examples';
@@ -25,7 +30,23 @@ export async function localGeometry(molecule: Molecule): Promise<LocalGeometry |
   const { optimizeWithGfn2 } = await import('../../src/geometry/gfn2-refine.worker');
   // the same kick refineWithGfn2 applies before posting to the worker
   return computeLocalGeometry(molecule, undefined, (start, onProgress) =>
-    optimizeWithGfn2(breakSymmetry(start), vendorFile, onProgress));
+    optimizeWithGfn2(breakSymmetry(start), vendorFile, onProgress), shapeRings);
+}
+
+// what the search's workers fetch
+OCL.Resources.registerFromNodejs();
+
+/** The app's search for the shapes of joined rings, on this thread. */
+const shapeRings = (molecule: Molecule, systems: number[][]) => findRingShapes(molecule, systems, sampleRingShapes);
+
+/** The start the app builds from a sketch, before any optimisation, from the best of
+  *  the first `seeds` tries, for speed. */
+export function startOf(sketch: Molecule, seeds = 12): ReturnType<typeof embed3D> {
+  const filled = fillMissingHydrogens(sketch);
+  const shapes = ringsToShape(filled).flatMap((system) =>
+    sampleRingShapes(filled, system, Array.from({ length: seeds }, (_, k) => k + 1))
+      .sort((a, b) => a.strain - b.strain).slice(0, 1));
+  return embed3D(filled, shapes);
 }
 
 /**

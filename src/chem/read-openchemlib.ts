@@ -24,16 +24,17 @@ export interface OpenChemLibReading {
 const SAME_POSITION = 1e-3;
 
 /** A V2000 molfile of the structure: elements, 3D coordinates, bonds, charges
- *  and radicals — what OpenChemLib needs to read its graph and stereo. */
-function molfileOf(molecule: Molecule): string {
+ *  and radicals — what OpenChemLib needs to read its graph and stereo. Of a
+ *  `drawing`, flat, the stereo is in its wedges. */
+export function molfileOf(molecule: Molecule, { drawing = false } = {}): string {
   const { atoms, bonds } = molecule;
   const lines = ['', '  Valence', ''];
-  lines.push(`${String(atoms.length).padStart(3)}${String(bonds.length).padStart(3)}  0  0  0  0  0  0  0  0999 V2000`);
+  lines.push(`${String(atoms.length).padStart(3)}${String(bonds.length).padStart(3)}  0  0${drawing ? '  1' : '  0'}  0  0  0  0  0999 V2000`);
   for (const a of atoms) {
-    lines.push(`${a.x.toFixed(4).padStart(10)}${a.y.toFixed(4).padStart(10)}${a.z.toFixed(4).padStart(10)} ${a.element.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`);
+    lines.push(`${a.x.toFixed(4).padStart(10)}${a.y.toFixed(4).padStart(10)}${(drawing ? 0 : a.z).toFixed(4).padStart(10)} ${a.element.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`);
   }
   for (const b of bonds) {
-    lines.push(`${String(b.atom1Index + 1).padStart(3)}${String(b.atom2Index + 1).padStart(3)}${String(b.order).padStart(3)}  0  0  0  0`);
+    lines.push(`${String(b.atom1Index + 1).padStart(3)}${String(b.atom2Index + 1).padStart(3)}${String(b.order).padStart(3)}${String((drawing && b.stereo) || 0).padStart(3)}  0  0  0`);
   }
   atoms.forEach((a, i) => {
     if (a.charge) lines.push(`M  CHG  1${String(i + 1).padStart(4)}${String(a.charge).padStart(4)}`);

@@ -12,7 +12,9 @@ import * as OCL from 'openchemlib';
 import { describe, expect, it } from 'vitest';
 import { parseMolBlock } from '../src/mol-parser';
 import { stereodescriptors } from '../src/chem/stereodescriptors';
-import { embed3D, honourWedges } from '../src/geometry/embed';
+import { isMoleculeDrawn } from '../src/geometry/bond-integrity';
+import { honourWedges } from '../src/geometry/embed';
+import { startOf } from './helpers/local-geometry';
 import * as SKETCHES from './references/sketches';
 
 /** The drawing's stereocentres as "C9S", by OpenChemLib. */
@@ -26,8 +28,9 @@ function drawn(molfile: string): string[] {
 }
 
 function built(molfile: string): { centres: string[]; warnings: string[] } {
-  const { sketch, separated } = embed3D(parseMolBlock(molfile));
+  const { sketch, separated } = startOf(parseMolBlock(molfile));
   const { molecule, warnings } = honourWedges(sketch, separated);
+  expect(isMoleculeDrawn(molecule)).toBe(true);
   const centres = (stereodescriptors(molecule)?.centres ?? []).map((c) => `${molecule.atoms[c.atom].element}${c.atom + 1}${c.descriptor}`);
   return { centres, warnings };
 }
@@ -52,6 +55,9 @@ const MOLECULES: [string, number, string][] = [
   ['raffinose, three rings', 14, 'C([C@@H]1[C@@H]([C@@H]([C@H]([C@H](O1)OC[C@@H]2[C@H]([C@@H]([C@H]([C@H](O2)O[C@]3([C@H]([C@@H]([C@H](O3)CO)O)O)CO)O)O)O)O)O)O)O'],
   ['strychnine', 6, 'C1CN2CC3=CCO[C@H]4CC(=O)N5[C@H]6[C@H]4[C@H]3C[C@H]2[C@@]61C7=CC=CC=C75'],
   ['morphine', 5, 'CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)O)O[C@H]3[C@H](C=C4)O'],
+  ['galantamine, a quaternary carbon in three rings', 3, 'CN1CC[C@@]23C=C[C@@H](C[C@@H]2OC4=C(C=CC(=C34)C1)OC)O'],
+  ['ginkgolide B, six rings', 11, 'C[C@@H]1C(=O)O[C@@H]2[C@]1([C@@]34C(=O)O[C@H]5[C@]3([C@H]2O)[C@@]6([C@H](C5)C(C)(C)C)[C@H](C(=O)O[C@H]6O4)O)O'],
+  ['thebaine', 3, 'CN1CC[C@]23[C@@H]4C(=CC=C2[C@H]1CC5=C3C(=C(C=C5)OC)O4)OC'],
   ['quinine', 4, 'COC1=CC2=C(C=CN=C2C=C1)[C@H]([C@@H]3C[C@@H]4CCN3C[C@@H]4C=C)O'],
 ];
 

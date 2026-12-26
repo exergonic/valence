@@ -21,8 +21,12 @@
  */
 import type { Molecule } from '../mol-parser';
 import { Gfn2Cancelled, Gfn2Unavailable, refineWithGfn2, type Gfn2Held, type Gfn2Progress, type Gfn2Result } from './gfn2-refine';
+import { fillMissingHydrogens } from '../chem/fill-hydrogens';
 import { embed3D, finite, honourWedges, type EmbedResult } from './embed';
 import { assessBonding, markBondingChanges } from './bond-integrity';
+import { ringsToShape } from './place3d';
+import { findRingShapes, RingSearchCancelled } from './ring-shape-search';
+import type { RingShape } from './ring-shapes';
 
 export interface LocalGeometry extends EmbedResult {
   /** 'gfn2': a GFN2-xTB optimisation — converged, or the lowest point of a run
@@ -59,8 +63,22 @@ export async function computeLocalGeometry(
   molecule: Molecule,
   onProgress?: (progress: Gfn2Progress) => void,
   refine: Gfn2Refiner = refineWithGfn2,
+  shapeRings: (molecule: Molecule, systems: number[][]) => Promise<RingShape[]> = findRingShapes,
 ): Promise<LocalGeometry | null> {
-  const { sketch, placed, separated } = embed3D(molecule);
+  // Rings that hold one another in shape are given it before anything is placed.
+  // A search that fails leaves them to the embedder.
+  const filled = fillMissingHydrogens(molecule);
+  const systems = ringsToShape(filled);
+  let shapes: RingShape[] = [];
+  let cancelled = false;
+  if (systems.length > 0) {
+    try {
+      shapes = await shapeRings(filled, systems);
+    } catch (error) {
+      cancelled = error instanceof RingSearchCancelled;
+    }
+  }
+  const { sketch, placed, separated } = embed3D(filled, shapes);
   const start = finite(separated) ? separated : placed;
   // A start that is not even finite has nothing to show: refuse.
   if (!finite(start)) return null;
@@ -75,6 +93,8 @@ export async function computeLocalGeometry(
     engine: 'unrefined',
     unrefinedReason: reason,
   });
+
+  if (cancelled) return unrefined('the build was cancelled');
 
   let refined: Gfn2Result | null;
   try {

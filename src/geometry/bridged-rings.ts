@@ -22,6 +22,9 @@
  * 41°. A single ring is never judged, and a fused or spiro system whose
  * drawing passes keeps it.
  *
+ * Since 2026-12-26 a system of joined rings is given a shape by OpenChemLib
+ * first (ring-shapes.ts); this places the ones it has none for.
+ *
  * How: classical metric-matrix embedding, the first step of distance
  * geometry (Crippen & Havel) — the three-dimensional shape whose interatomic
  * distances best match the ones a ring's bonds and angles imply, from one
@@ -103,6 +106,36 @@ function bondsApart(k: number): number {
 }
 
 /**
+ * How a shape lies on its drawing: the turn whose view down z best matches the
+ * sketch, as the shape's axes that go to x (`rows[0]`), y (`rows[1]`) and
+ * toward the reader (`view`), and the drawing's centre. The shape is about its
+ * own centroid.
+ */
+export function layOnDrawing(shape: Vec3[], drawn: number[][]): { rows: Vec3[]; view: Vec3; centre: number[] } {
+  // Orthogonal Procrustes: the turn's first two rows are the orthonormal pair
+  // nearest [h1 h2], the shape's correlation with the drawing's x and y.
+  const centre = [0, 1].map((c) => drawn.reduce((s, p) => s + p[c], 0) / drawn.length);
+  const h: Vec3[] = [0, 1].map((c) => {
+    const col: Vec3 = [0, 0, 0];
+    shape.forEach((p, a) => { for (let k = 0; k < 3; k++) col[k] += p[k] * (drawn[a][c] - centre[c]); });
+    return col;
+  });
+  // [a b] = [h1 h2] (HᵀH)^(−1/2), from HᵀH's own eigenvectors
+  const hth = [[dot(h[0], h[0]), dot(h[0], h[1])], [dot(h[1], h[0]), dot(h[1], h[1])]];
+  const eig = jacobiSymmetric(hth);
+  let rows: Vec3[];
+  if (eig.values[0] > 1e-9 * eig.values[1]) {
+    const inverseRoot = [0, 1].map((r) => [0, 1].map((c) =>
+      [0, 1].reduce((s, k) => s + eig.vectors[r][k] * eig.vectors[c][k] / Math.sqrt(eig.values[k]), 0)));
+    rows = [0, 1].map((c) => vecNormalize([0, 1, 2].map((k) =>
+      h[0][k] * inverseRoot[0][c] + h[1][k] * inverseRoot[1][c]) as Vec3));
+  } else {
+    rows = [[1, 0, 0], [0, 1, 0]]; // a drawing with no breadth: keep the embedding's own axes
+  }
+  return { rows, view: crossProduct(rows[0], rows[1]), centre };
+}
+
+/**
  * The system's atoms placed from its bond graph, in Å, in the drawing's frame
  * at `scale`; `bondLength` gives each ring bond's length. Returned in the
  * order of `system`.
@@ -163,29 +196,7 @@ export function placeFromBondGraph(
   const wanted = bonds.reduce((sum, [i, j]) => sum + bondLength(i, j), 0);
   for (const p of shape) for (let c = 0; c < 3; c++) p[c] *= wanted / embedded;
 
-  // Laid onto the drawing: the rotation whose view down z best matches the
-  // sketch (orthogonal Procrustes). Its first two rows are the orthonormal
-  // pair nearest [h1 h2], the shape's correlation with the drawing's x and y.
-  const drawn = system.map((i) => [molecule.atoms[i].x * scale, molecule.atoms[i].y * scale]);
-  const centre = [0, 1].map((c) => drawn.reduce((s, p) => s + p[c], 0) / m);
-  const h: Vec3[] = [0, 1].map((c) => {
-    const col: Vec3 = [0, 0, 0];
-    shape.forEach((p, a) => { for (let k = 0; k < 3; k++) col[k] += p[k] * (drawn[a][c] - centre[c]); });
-    return col;
-  });
-  // [a b] = [h1 h2] (HᵀH)^(−1/2), from HᵀH's own eigenvectors
-  const hth = [[dot(h[0], h[0]), dot(h[0], h[1])], [dot(h[1], h[0]), dot(h[1], h[1])]];
-  const eig = jacobiSymmetric(hth);
-  let rows: Vec3[];
-  if (eig.values[0] > 1e-9 * eig.values[1]) {
-    const inverseRoot = [0, 1].map((r) => [0, 1].map((c) =>
-      [0, 1].reduce((s, k) => s + eig.vectors[r][k] * eig.vectors[c][k] / Math.sqrt(eig.values[k]), 0)));
-    rows = [0, 1].map((c) => vecNormalize([0, 1, 2].map((k) =>
-      h[0][k] * inverseRoot[0][c] + h[1][k] * inverseRoot[1][c]) as Vec3));
-  } else {
-    rows = [[1, 0, 0], [0, 1, 0]]; // a drawing with no breadth: keep the embedding's own axes
-  }
-  const view = crossProduct(rows[0], rows[1]);
+  const { rows, view, centre } = layOnDrawing(shape, system.map((i) => [molecule.atoms[i].x * scale, molecule.atoms[i].y * scale]));
   const placed = (towardViewer: Vec3) => shape.map((p) =>
     [dot(rows[0], p) + centre[0], dot(rows[1], p) + centre[1], dot(towardViewer, p)] as Vec3);
 
