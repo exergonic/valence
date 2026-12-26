@@ -36,7 +36,7 @@
  * empty orbitals — NaOH is Na⁺ and ⁻OH, and the hydroxide's lone pairs donate
  * into the Na⁺'s empty 3s, the covalent part of an ionic bond.
  *
- * The set spans the basis and is orthonormal by construction. GFN2's Fock
+ * The set spans the basis and is orthonormal by construction. The Fock
  * matrix taken into it has a diagonal (each orbital's energy) and couplings,
  * and the coupling between a filled Lewis orbital i and an empty one j gives
  * the second-order stabilization
@@ -44,8 +44,9 @@
  *     E(2) = qᵢ F²ᵢⱼ / (εⱼ − εᵢ)
  *
  * with qᵢ the donor's occupancy. This is NBO's E(2): a perturbative estimate
- * of what the donation is worth. It overstates strong resonance, and GFN2's
- * empty orbitals sit low (smaller εⱼ − εᵢ), so the numbers are for trends.
+ * of what the donation is worth. It overstates strong resonance, so the
+ * numbers are for trends within one method; what GFN2's and Hartree–Fock's
+ * come to beside NBO 3.1's is in NOTES.md, 2026-12-25.
  *
  * An atom with two or three lone pairs has them in two kinds, as NBO's do:
  * one s-rich, pointing away from the bonds (σ), and the rest pure p, across
@@ -60,7 +61,6 @@ import { isAlkaliMetal, isDBlock, showsOnlyValenceS } from '../elements';
 import { ionicContacts } from '../vsepr/assign-orbitals';
 import { VALENCE_ELECTRONS } from '../valence-electrons';
 import { shellPopulations } from './mulliken-populations';
-import { naturalAtomicOrbitals, type MinimalShells, type ShellFunction } from './natural-atomic-orbitals';
 import type { OrbitalSpace } from './localize-pm';
 import type { LocalizedCharacter, LocalizedOrbital } from './order-localized';
 
@@ -102,11 +102,24 @@ interface AtomicSet {
 }
 
 /**
- * The Lewis-structure orbitals of a closed-shell GFN2 calculation, from the
+ * The Lewis-structure orbitals of a closed-shell calculation, from the
  * molecule's drawn bonds, bond orders and formal charges.
  */
 export function lewisOrbitals(molecule: Molecule, space: OrbitalSpace): LewisResult {
-  const { basis, overlap } = space;
+  const { basis, overlap, kinds } = space;
+  const filled = space.coefficients.slice(0, space.occupied);
+  const shares = (coefficients: number[]) => shellPopulations(coefficients, overlap, basis, molecule.atoms.length);
+  if (!overlap) {
+    // natural atomic orbitals: orthonormal already, and named
+    return readLewisStructure(molecule, {
+      orbitals: basis.map(({ atomIndex, angular }, mu) => ({ atomIndex, angular, kind: kinds?.[mu] ?? 'valence' })),
+      density: closedShellDensity(filled),
+      fock: space.hamiltonian,
+      occupied: space.occupied,
+      inBasis: (vector) => vector,
+      shares,
+    });
+  }
   const { half, inverseHalf } = squareRoots(overlap);
   const inBasis = (vector: number[]) => multiplyVector(inverseHalf, vector);
   return readLewisStructure(molecule, {
@@ -118,54 +131,11 @@ export function lewisOrbitals(molecule: Molecule, space: OrbitalSpace): LewisRes
       angular,
       kind: angular === 'd' || (angular !== 's' && isAlkaliMetal(molecule.atoms[atomIndex].element)) ? 'rydberg' : 'valence',
     })),
-    density: closedShellDensity(space.coefficients.slice(0, space.occupied).map((c) => multiplyVector(half, c))),
+    density: closedShellDensity(filled.map((c) => multiplyVector(half, c))),
     fock: multiply(inverseHalf, multiply(space.hamiltonian, inverseHalf)),
     occupied: space.occupied,
     inBasis,
-    shares: (vector) => shellPopulations(inBasis(vector), overlap, basis, molecule.atoms.length),
-  });
-}
-
-/** A closed-shell calculation in a basis with more than one function to a
- *  shell: Hartree–Fock's, in def2-SVP. */
-export interface GaussianSpace {
-  basis: ShellFunction[];
-  overlap: number[][];
-  /** [orbital][basis function], lowest first, every orbital. */
-  coefficients: number[][];
-  /** Orbital energies, eV. */
-  energies: number[];
-  occupied: number;
-  /** Each atom's core and valence shells, less any the basis replaces with
-   *  an effective core potential. */
-  shells: MinimalShells[];
-}
-
-/** The same from a larger basis, through its natural atomic orbitals. */
-export function naturalLewisOrbitals(molecule: Molecule, space: GaussianSpace): LewisResult {
-  const { overlap, coefficients, energies, occupied } = space;
-  const natural = naturalAtomicOrbitals(space.basis, overlap, closedShellDensity(coefficients.slice(0, occupied)), space.shells);
-  if (!natural) return refuse('its natural atomic orbitals could not be built');
-  // each MO in the natural set, ⟨NAO|S|MO⟩: the density is then the filled
-  // ones' and the Fock matrix Σ ε |MO⟩⟨MO|
-  const applied = natural.map((o) => multiplyVector(overlap, o.coefficients));
-  const orbitals = coefficients.map((c) => multiplyVector(applied, c));
-  const fock = zeros(natural.length);
-  orbitals.forEach((c, k) => {
-    for (let i = 0; i < c.length; i++) for (let j = 0; j < c.length; j++) fock[i][j] += energies[k] * c[i] * c[j];
-  });
-  const angular = natural.map((o) => (['s', 'p', 'd', 'f'] as const)[o.l]);
-  return readLewisStructure(molecule, {
-    orbitals: natural.map((o, i) => ({ atomIndex: o.atomIndex, angular: angular[i], kind: o.kind })),
-    density: closedShellDensity(orbitals.slice(0, occupied)),
-    fock,
-    occupied,
-    inBasis: (vector) => overlap.map((_, mu) => natural.reduce((sum, o, i) => sum + vector[i] * o.coefficients[mu], 0)),
-    shares: (vector) => {
-      const shares = molecule.atoms.map(() => ({ s: 0, p: 0, d: 0 }));
-      vector.forEach((x, i) => { const l = angular[i]; if (l !== 'f') shares[natural[i].atomIndex][l] += x * x; });
-      return shares;
-    },
+    shares: (vector) => shares(inBasis(vector)),
   });
 }
 
@@ -329,7 +299,8 @@ function readLewisStructure(molecule: Molecule, set: AtomicSet): LewisResult {
     .filter((o) => !o.rydberg)
     .map((o) => ({ ...o, energy: energyOf(o.vector), occupancy: occupancyOf(o.vector) }))
     .sort((x, y) => (x.lewis !== y.lewis ? (x.lewis ? -1 : 1) : x.energy - y.energy));
-  const couplings = listed.map((u) => listed.map((v) => quadratic(fock, u.vector, v.vector)));
+  const applied = listed.map((v) => multiplyVector(fock, v.vector));
+  const couplings = listed.map((u) => applied.map((fv) => u.vector.reduce((sum, x, mu) => sum + x * fv[mu], 0)));
   const donation = listed.map((u, i) => listed.map((v, j) => {
     const [donor, acceptor, coupling] = u.lewis && !v.lewis ? [u, v, couplings[i][j]]
       : !u.lewis && v.lewis ? [v, u, couplings[i][j]] : [null, null, 0];

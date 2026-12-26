@@ -25,15 +25,19 @@
  */
 import { jacobiSymmetric, solveGeneralized } from '../../utils/eigen';
 import { multiply, multiplyVector, quadratic } from '../../utils/matrix';
+import type { Molecule } from '../../mol-parser';
 import { isAlkaliMetal, isDBlock, period } from '../elements';
+import { alignToPrincipalAxes } from '../extended-huckel/align-principal-axes';
+import type { BasisFunction } from '../extended-huckel/assign-basis';
+import type { OrbitalSpace } from './localize-pm';
 
 /** One function of a contracted, spherical Gaussian basis. */
 export interface ShellFunction {
   atomIndex: number;
   /** Angular momentum: 0 s, 1 p, 2 d, 3 f. */
   l: number;
-  /** Which of the shell's 2l + 1 directions, in any order that is the same
-   *  for every shell. */
+  /** Which of the shell's 2l + 1 directions, in the engine's order (a p
+   *  shell's is y, z, x). */
   m: number;
 }
 
@@ -61,6 +65,9 @@ const ALKALINE_EARTHS = new Set(['Be', 'Mg', 'Ca', 'Sr', 'Ba']);
  *  through 3d on iodine's row, through 4d on the next. */
 const ECP_SHELLS: Record<number, number[]> = { 5: [3, 2, 1], 6: [4, 3, 2] };
 
+/** How many s, p and d shells an effective core potential replaces. */
+const replacedShells = (element: string): number[] => ECP_SHELLS[period(element)] ?? [0, 0, 0];
+
 /** A main-group element's core and valence shells in a def2 basis; null for a
  *  transition metal, whose valence shell is not an s and three p. */
 export function minimalShells(element: string): MinimalShells | null {
@@ -72,8 +79,110 @@ export function minimalShells(element: string): MinimalShells | null {
   // that is a core shell for bromine is still empty in potassium and calcium
   const sOnly = row === 1 || isAlkaliMetal(element) || ALKALINE_EARTHS.has(element);
   if (sOnly) filled[2] = Math.max(0, row - 4);
-  const replaced = ECP_SHELLS[row] ?? [0, 0, 0];
+  const replaced = replacedShells(element);
   return { core: filled.map((count, l) => Math.max(0, count - replaced[l])), valence: sOnly ? [1] : [1, 1] };
+}
+
+/** A closed-shell calculation as the engine gives it, in a basis with more
+ *  than one function to a shell: Hartree–Fock's, in def2-SVP. */
+export interface GaussianSpace {
+  basis: ShellFunction[];
+  overlap: number[][];
+  /** [orbital][basis function], lowest first, every orbital. */
+  coefficients: number[][];
+  /** Orbital energies, eV. */
+  energies: number[];
+  occupied: number;
+}
+
+/** The same calculation written in its natural atomic orbitals, for the
+ *  Localized view: an OrbitalSpace like GFN2's, orthonormal, each function on
+ *  its atom and named (2s, 2pz). */
+export interface NaturalSpace extends OrbitalSpace {
+  overlap: null;
+  kinds: NaturalAtomicOrbital['kind'][];
+  /** Electrons in each. */
+  occupancies: number[];
+  /** Each natural orbital in the engine's basis functions, which is what a
+   *  surface is drawn from (inEngineBasis). */
+  natural: number[][];
+}
+
+const P_NAME = ['x', 'y', 'z'];
+/** The engine's order of a p shell's three functions: y, z, x. */
+const P_AXES = [1, 2, 0];
+
+/**
+ * A calculation in its natural atomic orbitals; null for a transition metal,
+ * or when they cannot be built.
+ *
+ * The three p of a shell are turned to lie along the molecule's principal
+ * axes, the frame GFN2's orbitals are in, so that "2pz" means one thing in
+ * both methods. A d or f is a Rydberg here or in the core, and its direction
+ * is not named.
+ */
+export function naturalSpace(molecule: Molecule, space: GaussianSpace): NaturalSpace | null {
+  const shells = molecule.atoms.map((a) => minimalShells(a.element));
+  if (shells.some((s) => s === null)) return null;
+  const { overlap, coefficients, energies, occupied } = space;
+  const n = overlap.length;
+  const density = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+  for (const c of coefficients.slice(0, occupied)) {
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) density[i][j] += 2 * c[i] * c[j];
+  }
+  const found = naturalAtomicOrbitals(space.basis, overlap, density, shells as MinimalShells[]);
+  if (!found) return null;
+
+  const { axes } = alignToPrincipalAxes(molecule);
+  const natural: number[][] = [];
+  const basis: BasisFunction[] = [];
+  const rank = new Map<string, number>();
+  for (let start = 0; start < found.length; start += 2 * found[start].l + 1) {
+    const { atomIndex, l } = found[start];
+    const shell = found.slice(start, start + 2 * l + 1);
+    const element = molecule.atoms[atomIndex].element;
+    const before = rank.get(`${atomIndex} ${l}`) ?? 0;
+    rank.set(`${atomIndex} ${l}`, before + 1);
+    const number = l + 1 + (replacedShells(element)[l] ?? 0) + before;
+    for (let k = 0; k < shell.length; k++) {
+      natural.push(l === 1 ? combine(shell.map((o) => o.coefficients), shell.map((o) => axes[k][P_AXES[o.m]])) : shell[k].coefficients);
+      basis.push({
+        atomIndex,
+        angular: (['s', 'p', 'd', 'f'] as const)[l],
+        axis: l === 1 ? [k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0] : [0, 0, 0],
+        n: number,
+        zeta: 0,
+        hii: 0,
+        label: `${element}(${atomIndex + 1}) ${number}${'spdf'[l]}${l === 1 ? P_NAME[k] : ''}`,
+      });
+    }
+  }
+
+  // each MO in the natural set, ⟨NAO|S|MO⟩, and the Fock matrix Σ ε |MO⟩⟨MO|
+  const applied = natural.map((c) => multiplyVector(overlap, c));
+  const orbitals = coefficients.map((c) => multiplyVector(applied, c));
+  const fock = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+  orbitals.forEach((c, k) => {
+    for (let i = 0; i < n; i++) {
+      const scale = energies[k] * c[i];
+      for (let j = 0; j < n; j++) fock[i][j] += scale * c[j];
+    }
+  });
+  return {
+    basis,
+    overlap: null,
+    kinds: found.map((o) => o.kind),
+    occupancies: natural.map((_, i) => 2 * orbitals.slice(0, occupied).reduce((sum, c) => sum + c[i] * c[i], 0)),
+    hamiltonian: fock,
+    coefficients: orbitals,
+    occupied,
+    natural,
+  };
+}
+
+/** An orbital given in natural atomic orbitals, in the engine's basis. */
+export function inEngineBasis(space: NaturalSpace, coefficients: number[]): number[] {
+  return combine(space.natural, coefficients);
 }
 
 /** A Rydberg emptier than this gives way to the fuller ones before the

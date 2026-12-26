@@ -24,7 +24,8 @@
  * SF₆ 4 (the a₁g and t₁u σ*). Where the basis is already minimal (H–Ne,
  * everything extended Hückel treats without d) the reference is the whole
  * basis, the IAOs are the AOs, and the canonical virtuals come back as they
- * were.
+ * were. Hartree–Fock's natural atomic orbitals say themselves which are the
+ * minimal ones: the core and the valence, not the Rydbergs.
  */
 import { jacobiSymmetric } from '../../utils/eigen';
 import { isDBlock } from '../elements';
@@ -41,11 +42,12 @@ export function valenceVirtuals(space: OrbitalSpace, elements: string[]): number
   const n = basis.length;
   const canonical = coefficients.slice(occupied).map((row) => row.slice());
   // the reference minimal basis: s and p, and the d of the d block
-  const minimal = basis.flatMap((f, mu) => (f.angular !== 'd' || isDBlock(elements[f.atomIndex]) ? [mu] : []));
+  const minimal = basis.flatMap((f, mu) => (
+    (space.kinds ? space.kinds[mu] !== 'rydberg' : f.angular !== 'd' || isDBlock(elements[f.atomIndex])) ? [mu] : []));
   if (minimal.length === n || minimal.length <= occupied) return canonical;
   const occupiedRows = coefficients.slice(0, occupied);
 
-  const times = (v: number[]) => S.map((row) => dot(row, v));
+  const times = (v: number[]) => (S ? S.map((row) => dot(row, v)) : v);
   /** Σ_k c_k (c_kᵀ S v): the projector on an S-orthonormal set, applied to v. */
   const project = (set: number[][], v: number[]) => {
     const sv = times(v);
@@ -59,15 +61,16 @@ export function valenceVirtuals(space: OrbitalSpace, elements: string[]): number
 
   // depolarize: each occupied orbital's projection onto the minimal functions,
   // x = S₂₂⁻¹ S₂₁ c, then the set orthonormalized again
-  const S22inverse = symmetricPower(minimal.map((i) => minimal.map((j) => S[i][j])), -1);
+  const S22inverse = symmetricPower(minimal.map((i) => minimal.map((j) => (S ? S[i][j] : i === j ? 1 : 0))), -1);
   if (!S22inverse) return canonical;
   const depolarized = orthonormalize(occupiedRows.map((c) => {
-    const S21c = minimal.map((i) => dot(S[i], c));
+    const Sc = times(c);
+    const S21c = minimal.map((i) => Sc[i]);
     const x = S22inverse.map((row) => dot(row, S21c));
     const v = new Array<number>(n).fill(0);
     minimal.forEach((mu, k) => { v[mu] = x[k]; });
     return v;
-  }), S);
+  }), times);
   if (!depolarized) return canonical;
 
   // the IAOs, then what of their span the occupied space does not hold
@@ -121,8 +124,8 @@ function symmetricPower(M: number[][], power: number): number[][] | null {
 
 /** Löwdin orthonormalization of a set of rows in the S metric, or null when
  *  two are nearly the same. */
-function orthonormalize(rows: number[][], S: number[][]): number[][] | null {
-  const sRows = rows.map((r) => S.map((row) => dot(row, r)));
+function orthonormalize(rows: number[][], times: (v: number[]) => number[]): number[][] | null {
+  const sRows = rows.map(times);
   const gram = rows.map((u) => sRows.map((sv) => dot(u, sv)));
   const inverseHalf = symmetricPower(gram, -0.5);
   if (!inverseHalf) return null;

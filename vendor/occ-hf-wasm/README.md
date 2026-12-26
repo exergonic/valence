@@ -1,10 +1,10 @@
 # occjs (Hartree–Fock) — vendored on-demand HF engine
 
 OCC's Hartree–Fock, and nothing else, compiled to WebAssembly: the engine
-behind the Charge Model view's HF/def2-SVP charge sets
-(`src/geometry/hf-single-point.worker.ts`). It is fetched the first time an
-HF set is chosen, not at startup; the GFN2-xTB engine (`vendor/occ-wasm/`)
-stays the app's one geometry engine.
+behind the Charge Model view's HF/def2-SVP charge sets and the Localized
+view's HF/def2-SVP orbitals (`src/geometry/hf-single-point.worker.ts`). It is
+fetched the first time either is chosen, not at startup; the GFN2-xTB engine
+(`vendor/occ-wasm/`) stays the app's one geometry engine.
 
 - **Upstream:** <https://github.com/peterspackman/occ>, the same pinned commit
   as `vendor/occ-wasm/` (`5644eaf5632bb65b81f70082c873b30324b49b82`, untagged
@@ -25,7 +25,10 @@ stays the app's one geometry engine.
      `opt`);
    - `src/CMakeLists.txt`: compile `js/core_bindings.cpp`,
      `js/qm_bindings.cpp` and `occjs.cpp` only;
-   - `src/js/qm_bindings.cpp`: two bindings on `Wavefunction` —
+   - `src/js/qm_bindings.cpp`: one binding on `AOBasis`,
+     `orbitalValues(points, coefficients, derivatives)` — row ψ, and with
+     derivatives = 1 the rows ∂x, ∂y, ∂z (upstream's `evaluate` returns a
+     type it does not bind) — and two on `Wavefunction`:
      `electricPotential(points)` (the wavefunction's exact potential: nuclei
      less any ECP core, plus electrons) and `dipoleMoment()` (the density's
      dipole about the origin, each nucleus at Z less its ECP core electrons;
@@ -41,9 +44,9 @@ stays the app's one geometry engine.
 
 | file | raw | gzip | md5 |
 |---|---|---|---|
-| `occjs.wasm` | 5.48 MB | 1.39 MB | `1182601b279a10d11b7a462bcf523ca4` |
-| `occjs.js` | 0.12 MB | 0.03 MB | `7c624b834c16b756f08316f4a5c5280f` |
-| `occjs.data` | 0.22 MB | 0.03 MB | `4883a2684fefac8cbbeed513054205c6` |
+| `occjs.wasm` | 5.49 MB | 1.38 MB | `e082998f30ee90474b678e7529d316fa` |
+| `occjs.js` | 0.12 MB | 0.03 MB | `b2d8b057c75b3e767158984c1a233677` |
+| `occjs.data` | 0.22 MB | 0.04 MB | `4883a2684fefac8cbbeed513054205c6` |
 
 About **1.45 MB gzip** in all (GitHub Pages serves gzip), fetched once and
 then kept by the browser's cache.

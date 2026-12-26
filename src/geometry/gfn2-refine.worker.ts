@@ -29,9 +29,8 @@ import { assessBonding, heldRestraint, isMoleculeDrawn } from './bond-integrity'
 import { atomicNumber, lowestMultiplicity } from '../chem/elements';
 import { normalModes, SADDLE_FREQUENCY_THRESHOLD, type NormalMode } from '../chem/gfn2-xtb/normal-modes';
 import { alignToPrincipalAxes, type PrincipalFrame } from '../chem/extended-huckel/align-principal-axes';
-import { levelForFraction } from '../chem/extended-huckel/mo-surface';
-import { marchSignedField } from '../utils/march-tetrahedra';
-import { densitySurface, gridAround, occGridPoints, occPoints, windAlongNormals } from './esp-surface';
+import { densitySurface, occGridPoints, occPoints } from './esp-surface';
+import { traceOrbital, type OrbitalGrid, type OrbitalSurface, type OrbitalSurfaceRequest } from './orbital-surface';
 import type { Vec3 } from '../utils/vec3';
 import { fitChargesToPotential, mkFitPoints, fibonacciSphere } from '../chem/charge-model/esp-fit';
 import { cm5Corrections, cm5Covers, hirshfeldCharges, type RadialDensity } from '../chem/charge-model/cm5';
@@ -300,15 +299,6 @@ function evaluate(M: any, calc: any, flatAngstrom: number[]): { energy: number; 
   const gradient = Array.from({ length: count }, (_, a) => [0, 1, 2].map((c) => result.gradient.get(c, a) as number));
   result.gradient.delete?.();
   return { energy: result.energy, gradient };
-}
-
-/**
- * A uniform grid over the box lo–hi (Å), x fastest, as the engine's points in
- * bohr: the step as fine as `maxPoints` allows, between 0.15 and 0.25 Å.
- */
-function boxGrid(M: any, lo: number[], hi: number[], maxPoints: number) {
-  const grid = gridAround(lo, hi, maxPoints);
-  return { points: occGridPoints(M, grid), origin: grid.origin, dimensions: grid.dimensions, spacing: grid.spacing, count: grid.count };
 }
 
 /** The library's energy container. Only `total` is meaningful here: OCC's
@@ -1196,114 +1186,20 @@ export async function propertiesAt(
   }
 }
 
-/** A GFN2 orbital sampled on a grid in the frame (Å), ψ in bohr^-3/2. */
-interface OrbitalGrid {
-  values: Float32Array;
-  origin: [number, number, number];
-  dimensions: [number, number, number];
-  spacing: number;
-  peak: number;
-}
-
-/** A request for one orbital's surface at one level. */
-export interface OrbitalSurfaceRequest {
-  /** The properties run whose calculator holds the orbitals. */
-  key: number;
-  /** Names the orbital for the field cache ("alpha:5"). */
-  orbital: string;
-  /** Its coefficients, sign-normalised as the properties gave them. */
-  coefficients: number[];
-  /** The atoms it lives on (Mulliken share above a few percent): the box. */
-  atoms: number[];
-  /** A percentile of the orbital's own weight, or an absolute amplitude. */
-  mode: 'percentile' | 'absolute';
-  value: number;
-}
-
-/** The surface, in the molecule's coordinates — what the renderer draws. */
-export interface OrbitalSurface {
-  positions: Float32Array;
-  normals: Float32Array;
-  phases: Float32Array;
-  vertexCount: number;
-  isovalue: number;
-}
-
-/** Grid points per field at most; 216 000 points cost ~40 ms. */
-const ORBITAL_GRID_POINTS = 300_000;
-/** How far past its atoms an orbital is sampled (Å): GFN2's valence STO-nG
- *  functions reach further than the Slater set's at the lowest level offered. */
-const ORBITAL_PAD = 3.5;
-
-function orbitalGrid(M: any, request: OrbitalSurfaceRequest): OrbitalGrid | null {
-  if (!kept || kept.key !== request.key) return null;
-  const cached = kept.fields.get(request.orbital);
-  if (cached) return cached;
-  const atoms = kept.frame.atoms;
-  const lo = [Infinity, Infinity, Infinity];
-  const hi = [-Infinity, -Infinity, -Infinity];
-  for (const i of request.atoms.length > 0 ? request.atoms : atoms.map((_, i) => i)) {
-    const p = [atoms[i].x, atoms[i].y, atoms[i].z];
-    for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], p[c] - ORBITAL_PAD); hi[c] = Math.max(hi[c], p[c] + ORBITAL_PAD); }
-  }
-  const { points, origin, dimensions, spacing, count } = boxGrid(M, lo, hi, ORBITAL_GRID_POINTS);
-  const coefficients = M.Vec.create(request.coefficients.length);
-  request.coefficients.forEach((c, mu) => coefficients.set(mu, c * kept!.signs[mu]));
-  const out = kept.calc.orbitalValues(points, coefficients);
-  const values = new Float32Array(count);
-  let peak = 0;
-  for (let i = 0; i < count; i++) {
-    const v = out.get(0, i) as number;
-    values[i] = v;
-    peak = Math.max(peak, Math.abs(v));
-  }
-  points.delete?.();
-  out.delete?.();
-  coefficients.delete?.();
-  const grid: OrbitalGrid = { values, origin, dimensions, spacing, peak };
-  if (kept.fields.size >= 8) kept.fields.clear();
-  kept.fields.set(request.orbital, grid);
-  return grid;
-}
-
-/**
- * One orbital's surface: the field (cached per orbital), the level, the march,
- * and each vertex's normal from the analytic ∇ψ — the grid is not consulted
- * for direction, for the reason given in marchMoField. Then from the frame back
- * to the molecule's coordinates.
- */
+/** One GFN2 orbital's surface, traced in the frame the calculation ran in and
+ *  brought back to the molecule's coordinates. */
 async function orbitalSurface(request: OrbitalSurfaceRequest): Promise<OrbitalSurface | null> {
   const M = await loadGfn2();
-  const grid = orbitalGrid(M, request);
-  if (!grid || !kept) return null;
-  const level = request.mode === 'percentile' ? levelForFraction(grid, request.value) : request.value;
-  const sheets = marchSignedField(grid, level, () => [0, 0, 0]);
-  const vertexCount = sheets.positions.length / 3;
-  const normals = new Float32Array(sheets.positions.length);
-  if (vertexCount > 0) {
-    const points = bohrPoints(M, sheets.positions);
-    const coefficients = M.Vec.create(request.coefficients.length);
-    request.coefficients.forEach((c, mu) => coefficients.set(mu, c * kept!.signs[mu]));
-    const out = kept.calc.orbitalValues(points, coefficients);
-    for (let v = 0; v < vertexCount; v++) {
-      const g = [out.get(1, v), out.get(2, v), out.get(3, v)] as number[];
-      const length = Math.hypot(g[0], g[1], g[2]) || 1;
-      // outward: down the gradient on the positive sheet, up it on the negative
-      const outward = -sheets.phases[v];
-      for (let c = 0; c < 3; c++) normals[3 * v + c] = (outward * g[c]) / length;
-    }
-    points.delete?.();
-    out.delete?.();
-    coefficients.delete?.();
-    windAlongNormals(sheets.positions, normals, sheets.phases);
-  }
-  const { positions, normals: worldNormals } = frameToMolecule(kept.frame, sheets.positions, normals);
-  return { positions, normals: worldNormals, phases: new Float32Array(sheets.phases), vertexCount, isovalue: level };
+  if (!kept || kept.key !== request.key) return null;
+  const { calc, signs, frame } = kept;
+  const coefficients = request.coefficients.map((c, mu) => c * signs[mu]);
+  const surface = traceOrbital(M, (points, c) => calc.orbitalValues(points, c), frame.atoms, { ...request, coefficients }, kept.fields);
+  return { ...surface, ...frameToMolecule(frame, surface.positions, surface.normals) };
 }
 
 /** Positions and normals from the principal-axis frame back to the molecule's
  *  coordinates: undo the rotation, and the shift to the centre of mass. */
-function frameToMolecule(frame: PrincipalFrame, framed: number[], normals: Float32Array) {
+function frameToMolecule(frame: PrincipalFrame, framed: ArrayLike<number>, normals: Float32Array) {
   const { axes: [ax, ay, az], origin } = frame;
   const positions = new Float32Array(framed.length);
   const turned = new Float32Array(normals.length);

@@ -123,6 +123,10 @@ export interface DisplaySettings {
    *  tails and all), which also stands in when the drawing has no Lewis
    *  orbitals. */
   localizeMethod: 'pipek-mezey' | 'lewis';
+  /** Whose orbitals the Localized view lists and draws: GFN2-xTB's, or
+   *  Hartree–Fock/def2-SVP's, whose single point runs when they are chosen
+   *  (ui/hf-panel.ts). */
+  localizedFrom: 'gfn2' | 'hf';
   /** For an open shell's GFN2 orbitals — the ladder or the localized list —
    *  which spin channel is listed. */
   moSpin: 'alpha' | 'beta';
@@ -218,11 +222,11 @@ export function setActiveIsoValue(display: DisplaySettings, value: number): void
 
 /**
  * The localized orbitals the Localized view lists, and where they came from:
- * GFN2-xTB's (one spin channel of an open shell), or extended Hückel's when
- * GFN2 has none to give.
+ * GFN2-xTB's (one spin channel of an open shell), Hartree–Fock's when they are
+ * chosen, or extended Hückel's when GFN2 has none to give.
  */
 export interface LocalizedList {
-  source: 'gfn2' | 'eh';
+  source: 'gfn2' | 'hf' | 'eh';
   /** Pipek–Mezey's orbitals, or the drawn Lewis structure's (NBO-style). */
   method: 'pipek-mezey' | 'lewis';
   spin: 'alpha' | 'beta' | null;
@@ -238,21 +242,22 @@ export interface LocalizedList {
   donation: number[][] | null;
   /** The share of the electrons the Lewis orbitals hold, 0–1; null for Pipek–Mezey. */
   lewisShare: number | null;
-  /** How many Rydberg orbitals (d; an alkali metal's p) the Lewis set holds
-   *  and does not list. */
+  /** How many Rydberg orbitals (d; an alkali metal's p; in a larger basis, a
+   *  second 2p) the Lewis set holds and does not list. */
   rydbergs: number;
   /** Why the drawn structure could not be made into Lewis orbitals, or null.
    *  On a Pipek–Mezey list: it is standing in for the Lewis one, and why. */
   refusal: string | null;
-  /** What it was localized from — a GFN2 ladder or the EH result. */
-  from: unknown;
+  /** What it was localized from — a GFN2 ladder, Hartree–Fock's orbitals or
+   *  the EH result. */
+  from: { overlap: number[][] | null };
 }
 
 /** What an orbital surface on screen is, for the hover tooltip (ui/tooltip.ts):
  *  a localized orbital by its place in its list, or a canonical MO with what
  *  the ladder says of it. Set on the meshes when they are drawn. */
 export type OrbitalTag =
-  | { kind: 'localized'; list: LocalizedList; index: number; overlap: number[][] }
+  | { kind: 'localized'; list: LocalizedList; index: number; overlap: number[][] | null }
   | {
     kind: 'canonical';
     /** 1-based, as the ladder numbers it */
@@ -327,8 +332,8 @@ export interface SceneContext {
   /** GFN2's orbital ladders, built once from `gfn2Properties` (irrep labels
    *  cost a symmetry detection). */
   gfn2Ladders: { properties: Gfn2Properties; ladders: { alpha: Gfn2Ladder; beta: Gfn2Ladder | null } | null } | null;
-  /** GFN2 orbital surfaces asked of the worker and not yet back, by mesh key. */
-  gfn2SurfaceRequests: Set<string>;
+  /** Orbital surfaces asked of an engine's worker and not yet back, by mesh key. */
+  surfaceRequests: Set<string>;
   /** Cached fused vdW ESP surface for the current molecule (computed lazily
    *  on the first ESP render; null until then or for an untypeable molecule). */
   espSurface: EspSurfaceData | null;
@@ -352,10 +357,11 @@ export interface SceneContext {
    *  (ui/hf-panel.ts) and kept for the structure's life. */
   hf: { molecule: Molecule; result: HfSinglePoint; esp: EspSurfaceData | null } | null;
   /** Why the single point could not be had for this molecule; GFN2's
-   *  ESP-fitted charges stand in. */
+   *  ESP-fitted charges, and its localized orbitals, stand in. */
   hfFailed: { molecule: Molecule; reason: string } | null;
   /** Extracted isosurfaces, keyed by orbital and level (`mo:<index>@…`,
-   *  `localized:<index>@…`, `gfn2:<run>:<orbital>@…`). Each costs ~50 ms to
+   *  `localized:<index>@…`, `gfn2:<run>:<orbital>@…`,
+   *  `hf:<run>:<orbital>@…`). Each costs ~50 ms to
    *  extract, and the same orbital can be picked, dropped and
    *  picked again while comparing orbitals — so they are kept until the
    *  isovalue or the molecule changes. */
@@ -381,6 +387,9 @@ export interface SceneContext {
   /** Called when the GFN2 single point lands — its orbitals are the ladder's
    *  GFN2 rows and the Localized view's list, which waited for it. */
   onGfn2Orbitals: () => void;
+  /** The Hartree–Fock single point landed, or could not be had: the Localized
+   *  view, waiting on its orbitals, fills in. */
+  onHfOrbitals: () => void;
   /** GFN2-xTB's harmonic vibrations for the structure on screen — only when
    *  that structure is GFN2's own minimum (a fetched conformer is not one, so
    *  its "frequencies" would be meaningless). Paired with its molecule. */
@@ -576,6 +585,7 @@ export function initScene(container: HTMLElement): SceneContext {
       moMethod: 'gfn2',
       moSpin: 'alpha',
       localizeMethod: 'lewis',
+      localizedFrom: 'gfn2',
       vibrationIndex: null,
       localizedSelection: [],
       showAtoms: true,
@@ -605,7 +615,7 @@ export function initScene(container: HTMLElement): SceneContext {
     gfn2Properties: null,
     gfn2PropertiesRequest: null,
     gfn2Ladders: null,
-    gfn2SurfaceRequests: new Set(),
+    surfaceRequests: new Set(),
     espSurface: null,
     espSurfaceCharges: null,
     gfn2Esp: null,
@@ -628,6 +638,7 @@ export function initScene(container: HTMLElement): SceneContext {
     frame,
     onSceneBuilt: () => {},
     onGfn2Orbitals: () => {},
+    onHfOrbitals: () => {},
     teardown,
     get autoRotate() { return autoRotate; },
     setAutoRotate: (on: boolean) => { autoRotate = on; requestRender(); },

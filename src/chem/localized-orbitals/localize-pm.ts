@@ -1,8 +1,8 @@
 /**
  * Pipek–Mezey localization of a calculation's MOs — GFN2-xTB's when the
- * single point has run, extended Hückel's otherwise (an `OrbitalSpace` either
- * way: the localization reads coefficients, overlap and a one-electron
- * Hamiltonian, and nothing that tells the two apart).
+ * single point has run, extended Hückel's otherwise, Hartree–Fock's when it is
+ * chosen (an `OrbitalSpace` each time: the localization reads coefficients,
+ * overlap and a one-electron Hamiltonian, and nothing that tells them apart).
  *
  * Localization is a unitary transform of the occupied space: it cannot create
  * physics the density lacks, but it turns the delocalized canonical MOs into
@@ -62,14 +62,20 @@ import { closedShellOccupations } from '../extended-huckel/solve';
 import type { BasisFunction } from '../extended-huckel/assign-basis';
 import { atomicPopulations, crossPopulations } from './mulliken-populations';
 import { valenceVirtuals } from './valence-virtuals';
+import { jacobiSymmetric } from '../../utils/eigen';
 
 /**
  * One set of orbitals to localize: the canonical MOs of one calculation (one
- * spin channel of an open shell), in a non-orthogonal AO basis.
+ * spin channel of an open shell), in its AO basis.
  */
 export interface OrbitalSpace {
   basis: BasisFunction[];
-  overlap: number[][];
+  /** Null for an orthonormal set (natural atomic orbitals). */
+  overlap: number[][] | null;
+  /** What each function is, where the set says so (natural atomic orbitals).
+   *  Absent for a valence-only basis: it has no core, and its polarization
+   *  d are told by their element. */
+  kinds?: Array<'core' | 'valence' | 'rydberg'>;
   /** The one-electron Hamiltonian in the AO basis, eV — extended Hückel's H,
    *  GFN2's Fock matrix. It orders the list (⟨φ|H|φ⟩) and resolves the pairs
    *  PM is blind to; nothing else reads it. */
@@ -142,7 +148,7 @@ function crossQuadratic(M: number[][], i: number[], j: number[]): number {
 function pairObjective(
   i: number[],
   j: number[],
-  overlap: number[][],
+  overlap: number[][] | null,
   basis: BasisFunction[],
   atomCount: number,
 ): number {
@@ -158,7 +164,7 @@ function pairObjectiveAt(
   i: number[],
   j: number[],
   theta: number,
-  overlap: number[][],
+  overlap: number[][] | null,
   basis: BasisFunction[],
   atomCount: number,
 ): number {
@@ -173,7 +179,7 @@ function pairObjectiveAt(
 export function pipekMezeyAngle(
   i: number[],
   j: number[],
-  overlap: number[][],
+  overlap: number[][] | null,
   basis: BasisFunction[],
   atomCount: number,
 ): number {
@@ -231,7 +237,7 @@ function rotate(rows: number[][], i: number, j: number, theta: number): void {
  */
 function resolveFlatPairs(
   rows: number[][],
-  overlap: number[][],
+  overlap: number[][] | null,
   hamiltonian: number[][],
   basis: BasisFunction[],
   atomCount: number,
@@ -288,11 +294,31 @@ export function localizeOrbitals(space: OrbitalSpace, elements: string[]): Local
   if (occupied === 0) return null;
   const atomCount = elements.length;
 
-  const occupiedRows = coefficients.slice(0, occupied).map((row) => row.slice());
+  const occupiedRows = space.kinds ? valenceOccupied(space, space.kinds)
+    : coefficients.slice(0, occupied).map((row) => row.slice());
   const virtualRows = valenceVirtuals(space, elements);
   localizeBlock(occupiedRows, overlap, hamiltonian, basis, atomCount);
   localizeBlock(virtualRows, overlap, hamiltonian, basis, atomCount);
   return { occupied: occupiedRows, virtual: virtualRows };
+}
+
+/**
+ * The occupied orbitals without the core, for a set that has one: what of the
+ * occupied space holds nothing of the core orbitals. Localized with the
+ * valence, a 1s is one more orbital on its atom that PM cannot tell from a
+ * lone pair. In the order of their energies, as the canonical ones are.
+ */
+function valenceOccupied(space: OrbitalSpace, kinds: NonNullable<OrbitalSpace['kinds']>): number[][] {
+  const filled = space.coefficients.slice(0, space.occupied);
+  const core = kinds.flatMap((kind, mu) => (kind === 'core' ? [mu] : []));
+  const recombined = (weights: number[][], column: number) =>
+    filled[0].map((_, mu) => filled.reduce((sum, c, i) => sum + weights[i][column] * c[mu], 0));
+  // how much core two occupied orbitals share: as many eigenvalues near 1 as
+  // there are core orbitals, the rest 0, and jacobiSymmetric gives those first
+  const shared = jacobiSymmetric(filled.map((a) => filled.map((b) => core.reduce((sum, mu) => sum + a[mu] * b[mu], 0))));
+  const valence = Array.from({ length: filled.length - core.length }, (_, k) => recombined(shared.vectors, k));
+  const energies = jacobiSymmetric(valence.map((a) => valence.map((b) => crossQuadratic(space.hamiltonian, a, b))));
+  return valence.map((_, k) => valence[0].map((__, mu) => valence.reduce((sum, c, i) => sum + energies.vectors[i][k] * c[mu], 0)));
 }
 
 /**
@@ -302,7 +328,7 @@ export function localizeOrbitals(space: OrbitalSpace, elements: string[]): Local
  */
 function localizeBlock(
   rows: number[][],
-  overlap: number[][],
+  overlap: number[][] | null,
   hamiltonian: number[][],
   basis: BasisFunction[],
   atomCount: number,

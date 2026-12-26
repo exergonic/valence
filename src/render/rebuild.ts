@@ -30,7 +30,11 @@ import { solveExtendedHuckel } from '../chem/extended-huckel/solve';
 import { extendedHuckelSpace, localizeOrbitals } from '../chem/localized-orbitals/localize-pm';
 import { orderLocalizedOrbitals } from '../chem/localized-orbitals/order-localized';
 import { fockCouplings } from '../chem/localized-orbitals/fock-couplings';
+import { isDBlock, lowestMultiplicity } from '../chem/elements';
 import { lewisOrbitals } from '../chem/localized-orbitals/lewis-orbitals';
+import { inEngineBasis, type NaturalSpace } from '../chem/localized-orbitals/natural-atomic-orbitals';
+import { hfOrbitalSurface } from '../geometry/hf-single-point';
+import type { OrbitalSurface, OrbitalSurfaceRequest } from '../geometry/orbital-surface';
 import { firstView, framingDistance } from './view-orientation';
 import type { Molecule } from '../mol-parser';
 import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
@@ -86,6 +90,26 @@ function hfFailed(ctx: SceneContext): boolean {
  *  has run (ui/hf-panel.ts runs it). */
 function hfOnScreen(ctx: SceneContext): NonNullable<SceneContext['hf']> | null {
   return ctx.hf && ctx.hf.molecule === ctx.currentMolecule ? ctx.hf : null;
+}
+
+/**
+ * Why the Localized view cannot take Hartree–Fock's orbitals for the molecule
+ * on screen, or null when it can. GFN2-xTB's stand in, and the panel says so.
+ * Known before a run for an open shell and a transition metal, so none is
+ * spent on them.
+ */
+export function hfOrbitalsRefusal(ctx: SceneContext): string | null {
+  const molecule = ctx.currentMolecule;
+  if (!molecule) return null;
+  if ((molecule.multiplicity ?? lowestMultiplicity(molecule.atoms)) !== 1) {
+    return 'this is an open shell, and Hartree–Fock’s orbitals are localized for closed shells only';
+  }
+  if (molecule.atoms.some((a) => isDBlock(a.element))) {
+    return 'Hartree–Fock’s orbitals are localized for main-group molecules only';
+  }
+  if (hfFailed(ctx)) return `Hartree–Fock could not be run for this molecule (${ctx.hfFailed!.reason})`;
+  if (hfOnScreen(ctx) && !hfOnScreen(ctx)!.result.orbitals) return 'the natural atomic orbitals of its density could not be built';
+  return null;
 }
 
 /** The charges each GFN2 option beyond Mulliken reads from its charge sets. */
@@ -298,16 +322,19 @@ export function gfn2LadderOnScreen(ctx: SceneContext): Gfn2Ladder | null {
  * The Localized view's orbitals: GFN2-xTB's once the single point is in — each
  * spin channel of an open shell localized on its own — and extended Hückel's
  * only when GFN2 has none to give (the engine failed, or a build without the
- * orbital bindings). 'pending' while the single point runs. Localized on first
- * ask and kept until the orbitals change: Pipek–Mezey costs up to a second
+ * orbital bindings); Hartree–Fock's when they are chosen, unless it has none
+ * (hfOrbitalsRefusal). 'pending' while the single point runs, or waits for
+ * the reader's go-ahead. Localized on first ask and kept until the orbitals change: Pipek–Mezey costs up to a second
  * (PCl₅) on the main thread, and no other view reads it.
  */
 export function localizedOnScreen(ctx: SceneContext): LocalizedList | 'pending' | null {
   const molecule = ctx.currentMolecule;
   if (!molecule) return null;
-  if (singlePointPending(ctx)) return 'pending';
-  const ladder = gfn2PropertiesOnScreen(ctx) ? gfn2LadderOnScreen(ctx) : null;
-  const from = ladder ?? ctx.ehResult;
+  const wantsHf = ctx.display.localizedFrom === 'hf' && hfOrbitalsRefusal(ctx) === null;
+  const hf = wantsHf ? hfOnScreen(ctx)?.result.orbitals ?? null : null;
+  if (wantsHf ? !hf : singlePointPending(ctx)) return 'pending';
+  const ladder = !hf && gfn2PropertiesOnScreen(ctx) ? gfn2LadderOnScreen(ctx) : null;
+  const from = hf ?? ladder ?? ctx.ehResult;
   if (!from) return null;
   // Every list built for this molecule is kept, not just the one on screen:
   // an open shell's two spin channels are two lists, and keeping one meant
@@ -317,13 +344,13 @@ export function localizedOnScreen(ctx: SceneContext): LocalizedList | 'pending' 
     const kept = ctx.localizedLists.find((list) => list.from === from && list.method === method);
     if (kept) return kept;
     const base = {
-      source: ladder ? 'gfn2' as const : 'eh' as const, method, spin: ladder?.spin ?? null, basis: from.basis, from,
+      source: hf ? 'hf' as const : ladder ? 'gfn2' as const : 'eh' as const, method, spin: ladder?.spin ?? null, basis: from.basis, from,
     };
     let list: LocalizedList;
     if (method === 'lewis') {
-      list = { ...base, ...lewisList(molecule, ladder) };
+      list = { ...base, ...lewisList(molecule, hf, ladder) };
     } else {
-      const space = ladder ? gfn2OrbitalSpace(ladder) : extendedHuckelSpace(molecule, ctx.ehResult!);
+      const space = hf ?? (ladder ? gfn2OrbitalSpace(ladder) : extendedHuckelSpace(molecule, ctx.ehResult!));
       const sets = space && localizeOrbitals(space, molecule.atoms.map((atom) => atom.element));
       const orbitals = space && sets ? orderLocalizedOrbitals(molecule, space, sets) : null;
       list = {
@@ -350,15 +377,15 @@ export function localizedOnScreen(ctx: SceneContext): LocalizedList | 'pending' 
 }
 
 /** The drawn Lewis structure's orbitals and their E(2), or the reason there
- *  are none. They need GFN2's Fock matrix and a closed shell: a Lewis
- *  structure pairs every electron. */
-function lewisList(molecule: Molecule, ladder: Gfn2Ladder | null) {
+ *  are none. They need a self-consistent Fock matrix, Hartree–Fock's or
+ *  GFN2's, and a closed shell: a Lewis structure pairs every electron. */
+function lewisList(molecule: Molecule, hf: NaturalSpace | null, ladder: Gfn2Ladder | null) {
   const none = (refusal: string) => ({
     orbitals: null, couplings: null, donation: null, lewisShare: null, rydbergs: 0, refusal,
   });
-  if (!ladder) return none('they are built from GFN2-xTB’s density and Fock matrix, and GFN2-xTB had none for this structure');
-  if (ladder.spin) return none('this is an open shell, and a Lewis structure pairs every electron');
-  const space = gfn2OrbitalSpace(ladder);
+  if (!hf && !ladder) return none('they are built from GFN2-xTB’s density and Fock matrix, and GFN2-xTB had none for this structure');
+  if (ladder?.spin) return none('this is an open shell, and a Lewis structure pairs every electron');
+  const space = hf ?? gfn2OrbitalSpace(ladder!);
   if (!space) return none('GFN2-xTB leaves a level at the frontier partly filled, so which orbitals are occupied is not settled');
   const result = lewisOrbitals(molecule, space);
   if ('refusal' in result) return none(result.refusal);
@@ -373,9 +400,10 @@ const SURFACE_ATOM_SHARE = 0.02;
 
 const atomsHolding = (shares: number[]) => shares.flatMap((share, atom) => (share > SURFACE_ATOM_SHARE ? [atom] : []));
 
-/** One GFN2 orbital to draw: any coefficient vector in its basis — a canonical
- *  MO or a localized one — under a name the worker caches its field by. */
-interface Gfn2Pick {
+/** One orbital for an engine to draw: any coefficient vector in its basis — a
+ *  canonical MO or a localized one — under a name the worker caches its field
+ *  by. */
+interface EnginePick {
   orbital: string;
   coefficients: number[];
   /** The atoms it has a share on: the box its field is built in. */
@@ -386,7 +414,7 @@ interface Gfn2Pick {
 
 /** The hover tooltip's tag for a localized orbital. */
 function localizedTag(list: LocalizedList, index: number): OrbitalTag {
-  return { kind: 'localized', list, index, overlap: (list.from as { overlap: number[][] }).overlap };
+  return { kind: 'localized', list, index, overlap: list.from.overlap };
 }
 
 /** The hover tooltip's tag for a canonical MO: its number, energy and irrep,
@@ -409,50 +437,59 @@ function canonicalTag(
   };
 }
 
+/** An engine's latest run, and how its worker is asked for a surface. */
+interface OrbitalEngine {
+  name: 'gfn2' | 'hf';
+  key: number;
+  surface(request: OrbitalSurfaceRequest): Promise<OrbitalSurface | null>;
+}
+
 /**
- * Draw GFN2 orbitals. Their surfaces are built in the worker — the field and
- * its gradient need the engine's own basis — so the first draw asks for each
+ * Draw GFN2's or Hartree–Fock's orbitals. Their surfaces are built in the
+ * worker — the field and its gradient need the engine's own basis — so the first draw asks for each
  * and the picture fills in when it lands; after that it is cached by orbital
  * and level like extended Hückel's.
  */
-function drawGfn2Orbitals(ctx: SceneContext, properties: Gfn2Properties, picks: Gfn2Pick[]): void {
+function drawEngineOrbitals(ctx: SceneContext, engine: OrbitalEngine, picks: EnginePick[]): void {
   const value = activeIsoValue(ctx.display);
   const mode = ctx.display.isoMode;
   for (const pick of picks) {
-    const key = `gfn2:${properties.key}:${pick.orbital}@${mode === 'percentile' ? 'p' : 'a'}${value}`;
+    const key = `${engine.name}:${engine.key}:${pick.orbital}@${mode === 'percentile' ? 'p' : 'a'}${value}`;
     const surface = ctx.moSurfaces.get(key);
     if (surface) {
       renderMoIsosurface(ctx.moGroup, surface, ctx.display.orbitalPreset, ctx.display.moOpacity, pick.phase, pick.tag);
       continue;
     }
-    if (ctx.gfn2SurfaceRequests.has(key)) continue;
-    ctx.gfn2SurfaceRequests.add(key);
+    if (ctx.surfaceRequests.has(key)) continue;
+    ctx.surfaceRequests.add(key);
     const molecule = ctx.currentMolecule;
-    gfn2OrbitalSurface({ key: properties.key, orbital: pick.orbital, coefficients: pick.coefficients, atoms: pick.atoms, mode, value })
+    engine.surface({ key: engine.key, orbital: pick.orbital, coefficients: pick.coefficients, atoms: pick.atoms, mode, value })
       .then((result) => {
-        ctx.gfn2SurfaceRequests.delete(key);
+        ctx.surfaceRequests.delete(key);
         if (result && ctx.currentMolecule === molecule) {
           ctx.moSurfaces.set(key, result);
           ctx.rerender();
         }
       })
-      .catch(() => ctx.gfn2SurfaceRequests.delete(key));
+      .catch(() => ctx.surfaceRequests.delete(key));
   }
 }
 
-/** The selected GFN2 orbitals, from the ladder or the localized list. True when
- *  one is selected (drawn or on its way), so the hybrid lobes step aside. */
-function drawSelectedGfn2Orbitals(ctx: SceneContext, localized: LocalizedList | null): boolean {
-  const properties = gfn2PropertiesOnScreen(ctx);
-  if (!properties) return false;
-  const picks: Gfn2Pick[] = [];
+/** The selected orbitals of GFN2, from the ladder or the localized list, or of
+ *  Hartree–Fock's localized list. True when one is selected (drawn or on its
+ *  way), so the hybrid lobes step aside. */
+function drawSelectedEngineOrbitals(ctx: SceneContext, localized: LocalizedList | null): boolean {
+  const hf = localized?.source === 'hf' ? hfOnScreen(ctx)!.result : null;
+  const key = hf ? hf.key : gfn2PropertiesOnScreen(ctx)?.key;
+  if (key === undefined) return false;
+  const picks: EnginePick[] = [];
   if (localized) {
     ctx.display.localizedSelection.forEach((index, slot) => {
       const orbital = localized.orbitals?.[index];
       if (!orbital) return;
       picks.push({
         orbital: `${localized.method}:${localized.spin ?? 'alpha'}:${index}`,
-        coefficients: orbital.coefficients,
+        coefficients: hf ? inEngineBasis(hf.orbitals!, orbital.coefficients) : orbital.coefficients,
         atoms: atomsHolding(orbital.populations),
         phase: MO_PHASE_PAIRS[slot % MO_PHASE_PAIRS.length],
         tag: localizedTag(localized, index),
@@ -474,7 +511,7 @@ function drawSelectedGfn2Orbitals(ctx: SceneContext, localized: LocalizedList | 
       });
     }
   }
-  drawGfn2Orbitals(ctx, properties, picks);
+  drawEngineOrbitals(ctx, hf ? { name: 'hf', key, surface: hfOrbitalSurface } : { name: 'gfn2', key, surface: gfn2OrbitalSurface }, picks);
   return picks.length > 0;
 }
 
@@ -809,8 +846,9 @@ function redrawScene(ctx: SceneContext) {
   const localizedShown = ctx.display.orbitalView === 'localized' && ctx.display.localizedSelection.length > 0
     ? localizedOnScreen(ctx) : null;
   const localized = localizedShown === 'pending' ? null : localizedShown;
-  if ((ctx.display.orbitalView === 'delocalized' && ctx.display.moMethod === 'gfn2') || localized?.source === 'gfn2') {
-    const selected = drawSelectedGfn2Orbitals(ctx, localized);
+  if ((ctx.display.orbitalView === 'delocalized' && ctx.display.moMethod === 'gfn2')
+    || localized?.source === 'gfn2' || localized?.source === 'hf') {
+    const selected = drawSelectedEngineOrbitals(ctx, localized);
     ctx.moGroup.visible = selected;
     ctx.orbitalGroup.visible = selected ? false : ctx.display.showOrbitals;
     return;
@@ -928,7 +966,7 @@ export function buildScene(ctx: SceneContext, keepCamera = false) {
   if (ctx.gfn2PropertiesRequest && ctx.gfn2PropertiesRequest.molecule !== ctx.currentMolecule) ctx.gfn2PropertiesRequest = null;
   if (ctx.gfn2Properties && ctx.gfn2Properties.molecule !== ctx.currentMolecule) ctx.gfn2Properties = null;
   ctx.gfn2Ladders = null;
-  ctx.gfn2SurfaceRequests.clear();
+  ctx.surfaceRequests.clear();
   // New molecule, new ESP surface (recomputed lazily on first render).
   ctx.espSurface = null;
   ctx.espSurfaceCharges = null;

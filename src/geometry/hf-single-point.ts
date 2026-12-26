@@ -1,7 +1,8 @@
 /**
  * Hartree–Fock/def2-SVP behind its own Web Worker (hf-single-point.worker.ts):
  * one single point at the structure on screen, run when the user chooses an
- * HF charge set — never a geometry, never unasked.
+ * HF charge set or Hartree–Fock's localized orbitals — never a geometry, never
+ * unasked.
  *
  * Not preloaded, unlike GFN2: the engine (~1.5 MB compressed) is fetched the
  * first time it is asked for, and the browser's cache keeps it after.
@@ -9,6 +10,7 @@
 import type { Molecule } from '../mol-parser';
 import { workerClient } from './worker-client';
 import type { HfSinglePoint, HfEspSurface } from './hf-single-point.worker';
+import type { OrbitalSurface, OrbitalSurfaceRequest } from './orbital-surface';
 
 export type { HfSinglePoint, HfEspSurface };
 
@@ -41,10 +43,16 @@ export function hfSeconds(molecule: Molecule): Promise<number | null> {
   return engine.ask({ task: 'seconds', molecule });
 }
 
-/** The single point: energy, dipole, the ESP-fitted and CHELPG charges, and
- *  the ESP surface. Null when the SCF gives no energy. */
+/** The single point: energy, dipole, the ESP-fitted and CHELPG charges, the
+ *  ESP surface, and a closed shell's orbitals. Null when the SCF gives no energy. */
 export function hfSinglePoint(molecule: Molecule): Promise<HfSinglePoint | null> {
   return engine.ask({ task: 'single-point', molecule });
+}
+
+/** One orbital's isosurface, built in the worker from the basis of the run
+ *  `request.key` names; null when a newer run has replaced it. */
+export function hfOrbitalSurface(request: OrbitalSurfaceRequest): Promise<OrbitalSurface | null> {
+  return engine.ask({ task: 'surface', surface: request });
 }
 
 /** Stop the run in flight: the engine is synchronous inside its worker, so

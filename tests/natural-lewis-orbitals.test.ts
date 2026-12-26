@@ -16,8 +16,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Molecule } from '../src/mol-parser';
-import { naturalLewisOrbitals, type GaussianSpace, type LewisOrbitals } from '../src/chem/localized-orbitals/lewis-orbitals';
-import { minimalShells, naturalAtomicOrbitals } from '../src/chem/localized-orbitals/natural-atomic-orbitals';
+import { lewisOrbitals, type LewisOrbitals } from '../src/chem/localized-orbitals/lewis-orbitals';
+import { localizeOrbitals } from '../src/chem/localized-orbitals/localize-pm';
+import { orderLocalizedOrbitals } from '../src/chem/localized-orbitals/order-localized';
+import { inEngineBasis, minimalShells, type NaturalSpace } from '../src/chem/localized-orbitals/natural-atomic-orbitals';
 import type { LocalizedOrbital } from '../src/chem/localized-orbitals/order-localized';
 
 beforeAll(() => {
@@ -51,14 +53,14 @@ function moleculeOf(name: string): Molecule {
   };
 }
 
-const runs = new Map<string, Promise<{ energy: number; space: GaussianSpace; lewis: LewisOrbitals }>>();
+const runs = new Map<string, Promise<{ energy: number; space: NaturalSpace; lewis: LewisOrbitals }>>();
 function run(name: string) {
   if (!runs.has(name)) {
     runs.set(name, (async () => {
       const { hfSinglePoint } = await import('../src/geometry/hf-single-point.worker');
       const molecule = moleculeOf(name);
       const { energy, orbitals: space } = (await hfSinglePoint(molecule, vendorFile))!;
-      const result = naturalLewisOrbitals(molecule, space!);
+      const result = lewisOrbitals(molecule, space!);
       if ('refusal' in result) throw new Error(result.refusal);
       return { energy, space: space!, lewis: result.lewis };
     })());
@@ -87,16 +89,13 @@ describe('HF/def2-SVP Lewis orbitals against NBO 3.1', () => {
     it(`${name}: the electrons on each atom, in orthonormal natural atomic orbitals`, async () => {
       const { energy, space } = await run(name);
       expect(Math.abs(energy - reference.energy)).toBeLessThan(1e-7);
-      const { overlap: S } = space;
-      const filled = space.coefficients.slice(0, space.occupied);
-      const density = S.map((_, i) => S.map((__, j) => 2 * filled.reduce((sum, c) => sum + c[i] * c[j], 0)));
-      const naos = naturalAtomicOrbitals(space.basis, S, density, space.shells)!;
       const electrons = reference.electronsOnAtom.map(() => 0);
-      for (const o of naos) electrons[o.atomIndex] += o.occupancy;
+      space.basis.forEach((o, i) => { electrons[o.atomIndex] += space.occupancies[i]; });
       electrons.forEach((q, a) => expect(Math.abs(q - reference.electronsOnAtom[a])).toBeLessThan(1e-4));
-      const applied = naos.map((o) => S.map((row) => row.reduce((sum, s, k) => sum + s * o.coefficients[k], 0)));
-      naos.forEach((o, i) => applied.forEach((sv, j) => {
-        const overlap = o.coefficients.reduce((sum, c, k) => sum + c * sv[k], 0);
+      // the MOs are orthonormal over the basis, so they are over the natural
+      // set exactly when that set is orthonormal too, and complete
+      space.coefficients.forEach((a, i) => space.coefficients.forEach((b, j) => {
+        const overlap = a.reduce((sum, c, k) => sum + c * b[k], 0);
         expect(Math.abs(overlap - (i === j ? 1 : 0))).toBeLessThan(1e-8);
       }));
     }, 120_000);
@@ -134,6 +133,120 @@ describe('HF/def2-SVP Lewis orbitals against NBO 3.1', () => {
     const [bond, , antibond, carbonBromine] = await strongest('bromoethane');
     expect([bond, antibond, carbonBromine]).toEqual(['sigma', 'sigma antibond', [1, 2]]);
   }, 240_000);
+});
+
+describe('Hartree–Fock’s orbitals in the Localized view', () => {
+  it('the engine draws them right: water’s five add up to its density, and the gradient is their slope', async () => {
+    const lines = readFileSync(here('./references/dft/water.xyz'), 'utf-8').trim().split('\n').slice(2);
+    const atoms = lines.map((line) => {
+      const [element, x, y, z] = line.trim().split(/\s+/);
+      return { element, x: Number(x), y: Number(y), z: Number(z) };
+    });
+    const water: Molecule = { atoms, bonds: [{ atom1Index: 0, atom2Index: 1, order: 1 }, { atom1Index: 0, atom2Index: 2, order: 1 }] };
+    const { hfSinglePoint } = await import('../src/geometry/hf-single-point.worker');
+    const space = (await hfSinglePoint(water, vendorFile))!.orbitals!;
+
+    const { default: createOccModule } = await import('../vendor/occ-hf-wasm/occjs.js');
+    const M = await createOccModule({ locateFile: vendorFile, print: () => {} });
+    M.setNumThreads?.(1);
+    M.setDataDirectory('/');
+    M.setLogLevelString('warn');
+    const matrixOf = (points: number[][]) => {
+      const m = M.Mat3N.create(points.length);
+      points.forEach((p, i) => p.forEach((x, c) => m.set(c, i, x)));
+      return m;
+    };
+    const numbers: Record<string, number> = { H: 1, O: 8 };
+    const molecule = new M.Molecule(M.IVec.fromArray(atoms.map((a) => numbers[a.element])), matrixOf(atoms.map((a) => [a.x, a.y, a.z])));
+    const basis = M.AOBasis.load(molecule.atoms(), 'def2-svp');
+    basis.setPure(true);
+    const scf = new M.HartreeFockSCF(new M.HartreeFock(basis), M.SpinorbitalKind.Restricted);
+    scf.setChargeMultiplicity(0, 1);
+    scf.run();
+
+    // points about the molecule, bohr, each with one a small step along y
+    const step = 1e-4;
+    const points = [[0.3, 0.2, 0.5], [1.1, -0.7, 0.4], [-0.9, 1.3, -0.6], [0.1, 2.2, 1.0]];
+    const at = matrixOf([...points, ...points.map(([x, y, z]) => [x, y + step, z])]);
+    const rho = scf.wavefunction().electronDensity(at, 0);
+    const sum = points.map(() => 0);
+    for (let k = 0; k < space.occupied; k++) {
+      const c = inEngineBasis(space, space.coefficients[k]);
+      const vector = M.Vec.create(c.length);
+      c.forEach((x, i) => vector.set(i, x));
+      const psi = basis.orbitalValues(at, vector, 1);
+      points.forEach((_, i) => {
+        sum[i] += 2 * psi.get(0, i) ** 2;
+        expect((psi.get(0, points.length + i) - psi.get(0, i)) / step).toBeCloseTo((psi.get(2, i) + psi.get(2, points.length + i)) / 2, 5);
+      });
+    }
+    points.forEach((_, i) => expect(sum[i]).toBeCloseTo(rho.get(i, 0), 7));
+  }, 120_000);
+
+  it('Pipek–Mezey: formamide’s bonds and lone pairs, no core among them, and four empties', async () => {
+    const { space } = await run('formamide');
+    const molecule = moleculeOf('formamide');
+    const sets = localizeOrbitals(space, molecule.atoms.map((a) => a.element))!;
+    // 24 electrons, 6 of them core; 15 valence orbitals
+    expect([sets.occupied.length, sets.virtual.length]).toEqual([9, 6]);
+    for (const c of sets.occupied) {
+      expect(space.kinds.reduce((sum, kind, i) => sum + (kind === 'core' ? c[i] * c[i] : 0), 0)).toBeLessThan(1e-10);
+    }
+    const listed = orderLocalizedOrbitals(molecule, space, sets);
+    const count = (character: string) => listed.filter((o) => o.character === character).length;
+    expect(count('sigma') + count('pi') + count('lone pair')).toBe(9);
+    expect(count('sigma antibond') + count('pi antibond')).toBe(6);
+    expect(count('pi antibond')).toBe(1);
+  }, 120_000);
+
+  it('draws an orbital where it is: formamide’s C=O π, two lobes across the molecular plane', async () => {
+    const { hfSinglePoint, orbitalSurface } = await import('../src/geometry/hf-single-point.worker');
+    const { lewis } = await run('formamide');
+    // a run of its own: the engine draws from its latest alone
+    const { key, orbitals } = (await hfSinglePoint(moleculeOf('formamide'), vendorFile))!;
+    const space = orbitals!;
+    const pi = lewis.orbitals.find((o) => o.character === 'pi')!;
+    const surface = (await orbitalSurface({
+      key, orbital: 'pi', coefficients: inEngineBasis(space, pi.coefficients), atoms: pi.atoms, mode: 'percentile', value: 0.8,
+    }))!;
+    expect(surface.vertexCount).toBeGreaterThan(500);
+    // the plane's normal, from the N, C and O
+    const [n, c, o] = moleculeOf('formamide').atoms;
+    const [u, v] = [[n.x - c.x, n.y - c.y, n.z - c.z], [o.x - c.x, o.y - c.y, o.z - c.z]];
+    const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const height = Math.hypot(...normal);
+    const lobes = { above: new Set<number>(), below: new Set<number>() };
+    for (let i = 0; i < surface.vertexCount; i++) {
+      const p = [surface.positions[3 * i] - c.x, surface.positions[3 * i + 1] - c.y, surface.positions[3 * i + 2] - c.z];
+      const above = (p[0] * normal[0] + p[1] * normal[1] + p[2] * normal[2]) / height;
+      // at the nodal plane itself a grid point's rounding can tip a vertex over
+      if (Math.abs(above) > 0.05) (above > 0 ? lobes.above : lobes.below).add(surface.phases[i]);
+    }
+    expect(lobes.above.size).toBe(1);
+    expect(lobes.below.size).toBe(1);
+    expect([...lobes.above][0]).toBe(-[...lobes.below][0]);
+  }, 120_000);
+
+  it('takes closed-shell main-group molecules alone, and says why of the rest', async () => {
+    const { hfOrbitalsRefusal } = await import('../src/render/rebuild');
+    const refusal = (elements: string[], multiplicity?: number) => {
+      const currentMolecule: Molecule = { atoms: elements.map((element) => ({ element, x: 0, y: 0, z: 0 })), bonds: [], multiplicity };
+      return hfOrbitalsRefusal({ currentMolecule, hf: null, hfFailed: null } as unknown as Parameters<typeof hfOrbitalsRefusal>[0]);
+    };
+    expect(refusal(['O', 'H', 'H'])).toBeNull();
+    expect(refusal(['C', 'H', 'H', 'H'])).toMatch(/open shell/); // a doublet by its electron count
+    expect(refusal(['O', 'O'], 3)).toMatch(/open shell/);
+    expect(refusal(['Zn', 'Cl', 'Cl'])).toMatch(/main-group/);
+  });
+
+  it('names the natural p orbitals along the molecule’s principal axes', async () => {
+    const { space, lewis } = await run('formamide');
+    // the axis of largest moment is the normal of a planar molecule: z
+    const lonePair = lewis.orbitals.find((o) => o.character === 'lone pair' && o.atoms[0] === 0)!;
+    const largest = lonePair.coefficients.reduce((best, c, i) => (Math.abs(c) > Math.abs(lonePair.coefficients[best]) ? i : best), 0);
+    expect(space.basis[largest].label).toBe('N(1) 2pz');
+    expect(Math.abs(lonePair.coefficients[largest])).toBeGreaterThan(0.99);
+  }, 120_000);
 });
 
 describe('the core and valence shells of an element in def2-SVP', () => {

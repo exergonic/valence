@@ -28,9 +28,50 @@
      "${CMAKE_CURRENT_SOURCE_DIR}/occjs.cpp"
  )
  
---- a/src/js/qm_bindings.cpp	2026-10-23 20:02:14.263532800 -0400
-+++ b/src/js/qm_bindings.cpp	2026-11-11 18:30:14.583584300 -0500
-@@ -243,6 +243,33 @@
+--- a/src/js/qm_bindings.cpp
++++ b/src/js/qm_bindings.cpp
+@@ -185,6 +185,40 @@
+                         "Invalid max derivative (must be 0, 1, 2)");
+                   return occ::gto::evaluate_basis(basis, points, maxDerivative);
+                 }))
++      // Valence: an orbital, given by its coefficients in this basis, at
++      // points (bohr): the first row is psi and, with derivatives = 1, the
++      // next three are d/dx, d/dy, d/dz. (`evaluate` above returns GTOValues,
++      // which is not bound.)
++      .function("orbitalValues",
++                optional_override([](const AOBasis &basis,
++                                     const occ::Mat3N &points,
++                                     const occ::Vec &coefficients,
++                                     int derivatives) {
++                  if (coefficients.size() !=
++                      static_cast<Eigen::Index>(basis.nbf()))
++                    throw std::runtime_error("orbitalValues: coefficient count");
++                  const Eigen::Index n = points.cols();
++                  const bool gradient = derivatives > 0;
++                  occ::Mat out(gradient ? 4 : 1, n);
++                  constexpr Eigen::Index block = 1024;
++                  for (Eigen::Index start = 0; start < n; start += block) {
++                    const Eigen::Index count = std::min(block, n - start);
++                    const auto values = occ::gto::evaluate_basis(
++                        basis, points.middleCols(start, count),
++                        gradient ? 1 : 0);
++                    out.block(0, start, 1, count) =
++                        (values.phi * coefficients).transpose();
++                    if (!gradient)
++                      continue;
++                    out.block(1, start, 1, count) =
++                        (values.phi_x * coefficients).transpose();
++                    out.block(2, start, 1, count) =
++                        (values.phi_y * coefficients).transpose();
++                    out.block(3, start, 1, count) =
++                        (values.phi_z * coefficients).transpose();
++                  }
++                  return out;
++                }))
+       .function("toString", optional_override([](const AOBasis &basis) {
+                   return std::string("<AOBasis (") + basis.name() +
+                          ") nsh=" + std::to_string(basis.nsh()) +
+@@ -243,6 +277,33 @@
              return occ::density::evaluate_density_on_grid(wfn, points,
                                                            derivatives);
            }))

@@ -2,8 +2,8 @@
  * Hartree–Fock/def2-SVP at a structure exactly as displayed — one single
  * point, run when the user asks for it, never a geometry engine. From its
  * density: the ESP surface as the textbook draws it, the ESP-fitted and
- * CHELPG charges, the dipole, and the orbitals the Lewis structure and its
- * E(2) are read from (lewis-orbitals.ts, naturalLewisOrbitals).
+ * CHELPG charges, the dipole, and the orbitals the Localized view lists, in
+ * their natural atomic orbitals (natural-atomic-orbitals.ts), and draws.
  *
  * Why HF, and why def2-SVP (NOTES.md, 2026-11-10 and 11-11): GFN2-xTB's
  * density gets some ESPs qualitatively wrong — Br₂'s quadrupole is reversed,
@@ -25,9 +25,9 @@ import dataUrl from '../../vendor/occ-hf-wasm/occjs.data?url';
 import type { Molecule } from '../mol-parser';
 import { atomicNumber, isDBlock, lowestMultiplicity } from '../chem/elements';
 import { fitChargesToPotential, mkFitPoints } from '../chem/charge-model/esp-fit';
-import { minimalShells, type ShellFunction } from '../chem/localized-orbitals/natural-atomic-orbitals';
-import type { GaussianSpace } from '../chem/localized-orbitals/lewis-orbitals';
+import { naturalSpace, type GaussianSpace, type NaturalSpace, type ShellFunction } from '../chem/localized-orbitals/natural-atomic-orbitals';
 import { densitySurface, occPoints, type DensityGrid } from './esp-surface';
+import { traceOrbital, type OrbitalGrid, type OrbitalSurface, type OrbitalSurfaceRequest } from './orbital-surface';
 
 const ANGSTROM_PER_BOHR = 0.529177210903;
 const DEBYE_PER_E_BOHR = 2.541746473;
@@ -64,9 +64,11 @@ export interface HfSinglePoint {
   /** OCC's CHELPG: fitted on its own grid and radii (e). */
   chelpg: number[];
   surface: HfEspSurface | null;
-  /** The orbitals, for the Lewis structure's E(2); null for an open shell or
-   *  a transition metal, which a drawn Lewis structure does not describe. */
-  orbitals: GaussianSpace | null;
+  /** The orbitals, for the Localized view; null for an open shell or a
+   *  transition metal, whose orbitals it takes from GFN2 (render/rebuild.ts). */
+  orbitals: NaturalSpace | null;
+  /** Names the run, for `orbitalSurface`. */
+  key: number;
   /** The whole run, wall clock. */
   seconds: number;
 }
@@ -127,9 +129,7 @@ function shellFunctions(basis: any, molecule: Molecule): ShellFunction[] {
 }
 
 /** A closed shell's orbitals in plain arrays. */
-function closedShellOrbitals(basis: any, hf: any, wfn: any, molecule: Molecule): GaussianSpace | null {
-  const shells = molecule.atoms.map((a) => minimalShells(a.element));
-  if (shells.some((s) => s === null)) return null;
+function closedShellOrbitals(basis: any, hf: any, wfn: any, molecule: Molecule): GaussianSpace {
   const n = basis.nbf();
   const S = hf.overlapMatrix();
   const C = wfn.coefficients();
@@ -141,7 +141,6 @@ function closedShellOrbitals(basis: any, hf: any, wfn: any, molecule: Molecule):
     coefficients: Array.from({ length: C.cols() }, (_, k) => Array.from({ length: n }, (_, mu) => C.get(mu, k))),
     energies: Array.from({ length: C.cols() }, (_, k) => energies.get(k) * EV_PER_HARTREE),
     occupied: orbitals.numAlpha,
-    shells: shells as NonNullable<(typeof shells)[number]>[],
   };
   for (const matrix of [S, C, energies, orbitals]) matrix.delete?.();
   return space;
@@ -312,6 +311,7 @@ export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: stri
     vertexCount: soup.vertexCount,
   };
 
+  kept = { key: nextKey++, basis, atoms, fields: new Map() };
   return {
     energy,
     restricted,
@@ -321,9 +321,24 @@ export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: stri
     espFitted,
     chelpg,
     surface,
-    orbitals: restricted ? closedShellOrbitals(basis, hf, wfn, molecule) : null,
+    orbitals: restricted ? naturalSpace(molecule, closedShellOrbitals(basis, hf, wfn, molecule)) : null,
+    key: kept.key,
     seconds: (performance.now() - started) / 1000,
   };
+}
+
+/** The basis of the latest run, for `orbitalSurface`, and the orbital fields
+ *  already sampled in it. */
+let kept: { key: number; basis: any; atoms: Molecule['atoms']; fields: Map<string, OrbitalGrid> } | null = null;
+let nextKey = 1;
+
+/** One orbital's surface, its coefficients in the run's def2-SVP functions;
+ *  null when that run is no longer the latest. */
+export async function orbitalSurface(request: OrbitalSurfaceRequest): Promise<OrbitalSurface | null> {
+  const M = await loadHf();
+  if (!kept || kept.key !== request.key) return null;
+  const { basis, atoms, fields } = kept;
+  return traceOrbital(M, (points, c, gradient) => basis.orbitalValues(points, c, gradient ? 1 : 0), atoms, request, fields);
 }
 
 /** For a test: the density integrated over a box around the molecule
@@ -344,16 +359,17 @@ export async function electronsOnGrid(molecule: Molecule, locateFile: (path: str
   return densityAt(M, wfn, points).reduce((sum, rho) => sum + rho, 0) * step ** 3;
 }
 
-type Task = 'load' | 'single-point' | 'seconds';
+type Task = 'load' | 'single-point' | 'seconds' | 'surface';
 
-self.onmessage = async (e: MessageEvent<{ id: number; task: Task; molecule?: Molecule }>) => {
-  const { id, task, molecule } = e.data;
+self.onmessage = async (e: MessageEvent<{ id: number; task: Task; molecule?: Molecule; surface?: OrbitalSurfaceRequest }>) => {
+  const { id, task, molecule, surface } = e.data;
   try {
     const result = task === 'load' ? (await loadHf(), true)
       : task === 'seconds' ? await hfSeconds(molecule!)
+      : task === 'surface' ? await orbitalSurface(surface!)
       : await hfSinglePoint(molecule!);
     // the surface's arrays move, not copy: a large molecule's are megabytes
-    const transfer = result && typeof result === 'object' && result.surface
+    const transfer = result && typeof result === 'object' && 'surface' in result && result.surface
       ? [result.surface.positions.buffer, result.surface.normals.buffer, result.surface.potentials.buffer] : [];
     self.postMessage({ id, result }, { transfer });
   } catch (err) {

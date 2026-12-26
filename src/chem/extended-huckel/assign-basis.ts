@@ -24,8 +24,9 @@ export type DFunction = (typeof D_FUNCTIONS)[number];
 export interface BasisFunction {
   /** Index into the molecule's atom list. */
   atomIndex: number;
-  /** 's', 'p' or 'd'. */
-  angular: 's' | 'p' | 'd';
+  /** 's', 'p' or 'd' — or 'f', in def2-SVP's polarization shells on xenon,
+   *  barium and radon alone. */
+  angular: 's' | 'p' | 'd' | 'f';
   /** Unit vector along the p orbital's axis, in the *calculation frame* —
    *  the same coordinates the integrals are built in (see solve.ts), which
    *  are the molecule's own axes only when the two happen to coincide.

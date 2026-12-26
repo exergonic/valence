@@ -645,6 +645,52 @@ async function lewisStructureDonation(b: Browser) {
 }
 
 /**
+ * The Localized view's other calculation: "HF/def2-SVP" runs unasked for a
+ * small molecule, its list replaces GFN2-xTB's with the same orbital drawn,
+ * the amide's donation larger, and the picture is its own. Then an open shell,
+ * which it does not cover: GFN2-xTB's list stands in, and says so.
+ */
+async function hartreeFockOrbitals(b: Browser) {
+  await b.open(url);
+  await build(b, 'NC=O');
+  await view(b, 'localized');
+  await orbitalsReady(b);
+  const read = () => b.run(`return {
+    rows: document.querySelectorAll('#mo-list button.orb-item').length,
+    selected: document.querySelector('#mo-list button.orb-item.selected .orb-type')?.textContent ?? '',
+    top: parseFloat(document.querySelector('#mo-e2 .e2-entry .e2-value')?.textContent ?? '0'),
+    from: document.querySelector('#mo-source-row .active')?.dataset.localizedFrom,
+    status: document.getElementById('mo-hf-status').textContent,
+    note: document.getElementById('mo-note').textContent,
+  };`);
+  await b.run(`
+    for (const row of document.querySelectorAll('#mo-list button.orb-item.selected')) row.click();
+    [...document.querySelectorAll('#mo-list button.orb-item')].find((row) => /^N\\d+\\(LP\\)/.test(row.textContent)).click();`);
+  const gfn2 = await read();
+  await b.run(`document.querySelector('[data-localized-from="hf"]').click();`);
+  let hf = await read();
+  for (let waited = 0; waited < 60_000 && hf.rows === 0 && !hf.note; waited += 500) {
+    await sleep(500);
+    hf = await read();
+  }
+  check('Localized: HF/def2-SVP runs unasked, and its orbitals are listed', hf.from === 'hf' && hf.rows > 10 && hf.status === '',
+    `${hf.rows} rows, ${hf.status || hf.note || 'no message'}`);
+  check('Localized: the orbital drawn from GFN2 is drawn from Hartree–Fock', hf.selected !== '' && hf.selected === gfn2.selected,
+    `${gfn2.selected} → ${hf.selected}`);
+  check('Localized: Hartree–Fock’s amide donation is the larger', hf.top > gfn2.top + 10, `${gfn2.top} → ${hf.top} kcal/mol`);
+  await settle(b, 1500);
+  const coverage = await sceneCoverage(b);
+  const drawn = await b.run(`return document.querySelector('#mo-list button.orb-item.selected') !== null;`);
+  check('Localized: its orbital is on screen', drawn && coverage > 0.02, `${(coverage * 100).toFixed(1)}% of the scene`);
+
+  await pickExample(b, 'Tetrachloronickelate(II) ([NiCl₄]²⁻, triplet)');
+  await orbitalsReady(b);
+  const open = await read();
+  check('Localized: an open shell keeps GFN2-xTB’s orbitals and says why', open.from === 'gfn2' && /open shell/.test(open.note),
+    open.note.slice(0, 110) || 'no note');
+}
+
+/**
  * A clean console on load, in a narrow window — so a real error is never
  * buried in noise. A sketcher under ~300 px is where JSME's menu icons logged
  * dozens of invalid-SVG errors (index.html corrects their markup); the main
@@ -739,7 +785,7 @@ try {
 // first atom where it is clicked, and the CH4 bug of 2026-10-06 did not show.
 const b = await launchBrowser(1600, 1000, 1.5);
 try {
-  for (const part of [examplesInEveryView, sketchedBuilds, sketcherFirstAtom, sketcherDragAndDrop, sketcherMoveAndClean, sketcherFunctionalGroup, sketcherRefusedCharges, sketcherRadicalKeepsYlide, sketcherCarbene, orbitalListStaysPut, lewisStructureDonation, thermoView, hartreeFockCharges]) {
+  for (const part of [examplesInEveryView, sketchedBuilds, sketcherFirstAtom, sketcherDragAndDrop, sketcherMoveAndClean, sketcherFunctionalGroup, sketcherRefusedCharges, sketcherRadicalKeepsYlide, sketcherCarbene, orbitalListStaysPut, lewisStructureDonation, thermoView, hartreeFockCharges, hartreeFockOrbitals]) {
     if (only && part.name !== only) continue;
     try {
       await part(b);
