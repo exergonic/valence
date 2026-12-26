@@ -482,7 +482,9 @@ Each module's header comment says what it does and why; this list says where.
   knob), each bond half in its atom's colour.
 - Every colour in the stylesheet is a theme token in `main.css`.
 - **A drawn wedge or hash is honored — the sketch is the specification, and the
-  refinement may not overrule it.** Drawn rings keep their stereochemistry.
+  refinement may not overrule it.** Drawn rings keep their stereochemistry, and
+  a centre that cannot be built as drawn is said to be so
+  (`tests/drawn-stereocentres.test.ts`).
 - Never ship a silently wrong structure: a fetch that fails validation falls
   through to the local pipeline, never to a wrong "PubChem 3D" render.
 - **Implicit hydrogens go on nonmetals and semimetals only** (H, B, C, N, O,

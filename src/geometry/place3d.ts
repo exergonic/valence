@@ -35,8 +35,8 @@ function sideOf(p: { x: number; y: number }, q: { x: number; y: number }, x: { x
   return (q.x - p.x) * (x.y - p.y) - (q.y - p.y) * (x.x - p.x);
 }
 
-/** Whether the sketch has x and y on opposite sides of the bond p–q. An added
- *  hydrogen is drawn on its own atom, so it is on neither. */
+/** Whether the sketch has x and y on opposite sides of the bond p–q. For heavy
+ *  atoms: nobody drew where an added hydrogen lies. */
 function drawnOpposite(molecule: Molecule, p: number, q: number, x: number, y: number): boolean {
   const [P, Q, X, Y] = [p, q, x, y].map((i) => molecule.atoms[i]);
   return sideOf(P, Q, X) * sideOf(P, Q, Y) < -1e-6;
@@ -458,13 +458,37 @@ export function place3D(molecule: Molecule): [number, number, number][] {
     });
   }
 
-  // Ring H placement: the vector matching cannot know the ring plane,
-  // so a flat ring's leftover "equatorial" vectors point INTO the ring
-  // and adjacent H's collide (0.62 Å on cyclooctane). Place ring H's
-  // chemically instead: the first H axial (along the ring normal), the
-  // second equatorial — outward, along the bisector of the atom's own two
-  // ring bonds, turned away from them. The axial H's of adjacent carbons
-  // are then parallel and the equatorial ones diverge — no collisions.
+  // Two rings sharing one atom stand at right angles there; drawn flat, that
+  // atom is a cross, with no handedness for a wedge to set (griseofulvin came
+  // out inverted either way it was drawn). The smaller side is turned a quarter
+  // round the line between its two bonds; which way, the wedges decide after.
+  const ringNeighbours = (i: number) => adj[i].filter((nb) => rings.has(`${Math.min(i, nb)}-${Math.max(i, nb)}`));
+  for (const spiro of ringAtoms) {
+    if (fromBondGraph.has(spiro) || ringNeighbours(spiro).length !== 4) continue;
+    const sides = ringNeighbours(spiro).map((nb) => {
+      const side = [nb];
+      for (const atom of side) {
+        for (const next of ringNeighbours(atom)) if (next !== spiro && !side.includes(next)) side.push(next);
+      }
+      return side;
+    }).filter((side) => ringNeighbours(spiro).filter((nb) => side.includes(nb)).length === 2);
+    if (sides.length === 0) continue; // a cage's atom: its four bonds are one system
+    const turning = sides.reduce((small, side) => (side.length < small.length ? side : small));
+    const [u, v] = ringNeighbours(spiro).filter((nb) => turning.includes(nb)).map((nb) => vecNormalize(vecSub(pos[nb], pos[spiro])));
+    const between: Vec3 = [u[0] + v[0], u[1] + v[1], u[2] + v[2]];
+    if (Math.hypot(...between) < 1e-6) continue;
+    for (const i of turning) {
+      const turned = rotateRodrigues(vecSub(pos[i], pos[spiro]), vecNormalize(between), 0, 1);
+      pos[i] = [pos[spiro][0] + turned[0], pos[spiro][1] + turned[1], pos[spiro][2] + turned[2]];
+    }
+  }
+
+  // Ring H placement. A tetrahedral ring atom has two slots, one above the
+  // ring and one below, both leaning outward: away from the atom's own two
+  // ring bonds. (Until 2026-12-26 the first H went straight up the ring's
+  // normal, which at a puckered atom can lean in over the ring; a group a
+  // wedge then put in its place leaned in with it, and sucrose's CH₂OH began
+  // 1.25 Å from the OH across the ring.)
   // "Outward" is the atom's own ring's: it was taken from the centroid of
   // every ring atom, and with two rings on one carbon (1,1-diphenylethane)
   // that centroid lies between the rings, so the inner atoms' H's pointed
@@ -503,7 +527,10 @@ export function place3D(molecule: Molecule): [number, number, number][] {
       // A trigonal ring atom (three neighbours: an aromatic or vinylic CH)
       // has only the in-plane slot; axial first put benzene's H's straight up
       // out of the ring.
-      const slots = adj[i].length === 3 ? [eq] : [n, eq];
+      const HALF_TETRAHEDRAL = (109.47 / 2) * Math.PI / 180;
+      const leaning = (side: 1 | -1) => [0, 1, 2].map((c) =>
+        Math.cos(HALF_TETRAHEDRAL) * eq[c] + side * Math.sin(HALF_TETRAHEDRAL) * n[c]);
+      const slots = adj[i].length === 3 ? [eq] : [leaning(1), leaning(-1)];
       for (let k = 0; k < hNbs.length && k < slots.length; k++) {
         const h = hNbs[k];
         const length = bondLength(i, h);

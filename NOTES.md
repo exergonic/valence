@@ -7683,3 +7683,32 @@ now are the atom on the ring and those bonded to it: tert-butyl 4, isopropyl 3,
 an ethyl or OR 2, a methyl or OH 1. Sucrose takes the chair it has in its
 crystal, 8 kcal/mol lower by GFN2-xTB, in 48 steps for 82. Every chair pinned in
 `tests/ring-flip.test.ts` is as it was.
+
+## Drawn stereocentres that came out inverted (2026-12-26)
+
+Checking sucrose's chair in the app, its fructose carbon was S on the page and R
+in 3D, with nothing said. A centre was inverted by exchanging two ligands, one of
+them a lone atom; a centre with none kept what the embedder gave it, right or
+wrong by luck. Counted with OpenChemLib reading both the drawing and the start,
+over JSME's drawings and its own of some forty molecules: 29 of 282 drawn centres
+inverted, in linalool, vitamin E, fructose, sucrose, raffinose, biotin,
+cholesterol, cortisol, tetracycline, taxol's core, strychnine and others. Now
+none. A structure from PubChem or CIR is fetched by its SMILES, stereochemistry
+included, and does not pass through this code: it is the
+local build's.
+
+What `stereo-wedge.ts` does now: any two branches that do not lead back to the
+centre are exchanged; a ring-fusion atom, with one such branch, is pushed through
+the plane of its ring neighbours, and its branch pointed away from them; a spiro
+atom has one ring turned half round. What cannot be done is a warning, never
+silence. Three heavy neighbours are read by the way round they are drawn, since
+one pair more than 180° apart reads backwards.
+
+Two starts were behind some of it (`place3d.ts`). A ring's first hydrogen stood
+on the ring's normal, which at a puckered atom leans in over the ring, and a
+group exchanged into its place leaned in too (sucrose's CH₂OH 1.25 Å from an OH
+across the ring): both slots now lean outward. Two rings sharing an atom were
+laid flat, a cross with no handedness (griseofulvin): they start at right angles.
+
+Morphine's start still fails the bonding guard's rule, though GFN2 optimises it to
+the molecule drawn.

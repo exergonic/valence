@@ -153,6 +153,168 @@ function applyAlleneStereo(molecule: Molecule, pos: Vec3[], adj: number[][], war
   }
 }
 
+/** A stereocentre as the sketch asks for it: the wedged atom must lie on the
+ *  `required` side of the plane through the centre, n1 and n2 (chiralitySign). */
+interface DrawnCentre { center: number; wedged: number; n1: number; n2: number; required: number; flag: 1 | 6 }
+
+/**
+ * What each wedge or hash asks for, read off the page. A wedge puts its atom in
+ * front of the page, a hash behind it, and the plain bonds lie in the page, so
+ * seen from in front the plain neighbours run round the centre as they are
+ * drawn: that order, with the wedged atom's side, is the configuration.
+ * Calibrated against PubChem's own 3D conformers of (R)- and (S)-2-bromobutane
+ * (CIDs 637147 and 12236140) and L-alanine — see tests/stereo-wedge.test.ts.
+ */
+function drawnCentres(molecule: Molecule, pos: Vec3[], adj: number[][]): DrawnCentre[] {
+  const centres: DrawnCentre[] = [];
+  for (const bond of molecule.bonds) {
+    const flag = bond.stereo;
+    if (flag !== 1 && flag !== 6) continue;
+    const center = bond.atom1Index; // the narrow end of the wedge
+    const wedged = bond.atom2Index;
+
+    // A tetrahedral center has exactly three other neighbors; anything else is
+    // out of scope — leave it alone.
+    const plain = adj[center].filter((nb) => nb !== wedged).sort((a, b) => a - b);
+    if (plain.length !== 3) continue;
+
+    // A hydrogen may be one the filler added, whose place on the page nobody
+    // drew: the heavy neighbors say how the centre is drawn.
+    const at = (i: number) => molecule.atoms[i];
+    const drawnTo = (i: number) => [at(i).x - at(center).x, at(i).y - at(center).y];
+    const drawn = plain.filter((nb) => at(nb).element !== 'H' && Math.hypot(...drawnTo(nb)) > 1e-6);
+    let n1 = -1;
+    let n2 = -1;
+    let reference = 0;
+    if (drawn.length === 3) {
+      // All three are drawn: which way round they run. One pair's own angle will
+      // not do — two neighbours more than 180° apart, with the wedge between
+      // them, read the wrong way (linalool).
+      const angle = (i: number) => Math.atan2(drawnTo(i)[1], drawnTo(i)[0]);
+      const turn = (i: number) => (angle(i) - angle(drawn[0]) + 4 * Math.PI) % (2 * Math.PI);
+      [n1, n2] = drawn;
+      reference = sign(turn(drawn[2]) - turn(drawn[1]));
+    } else {
+      // Two drawn, or one (a CH₂ or CH₃ end: no stereocentre, but the wedge still
+      // says its atom leaves the plane, and lifts the 2-bromoethyl cation's Br):
+      // then a hydrogen where the filler put it stands in.
+      const known = [...drawn, ...plain.filter((nb) => !drawn.includes(nb))];
+      const second = known.slice(1).find((nb) => {
+        const [p, q] = [drawnTo(known[0]), drawnTo(nb)];
+        return Math.abs(p[0] * q[1] - p[1] * q[0]) > 1e-9;
+      });
+      if (second === undefined) continue; // all in line: the drawing does not say
+      [n1, n2] = [known[0], second];
+      const [p, q] = [drawnTo(n1), drawnTo(n2)];
+      reference = sign(p[0] * q[1] - p[1] * q[0]);
+    }
+    // Skip anything the embedder never placed.
+    if ([center, wedged, n1, n2].some((i) => !pos[i])) continue;
+    centres.push({ center, wedged, n1, n2, required: flag === 1 ? reference : -reference, flag });
+  }
+  return centres;
+}
+
+/** Turn a branch rigidly about the centre so that its first atom points along `to`. */
+function pointBranch(pos: Vec3[], center: number, branch: number[], to: Vec3): void {
+  const c = pos[center];
+  const from = vecSub(pos[branch[0]], c);
+  let axis = crossProduct(from, to);
+  let angle = Math.atan2(length(axis), vecDot(from, to));
+  if (length(axis) < 1e-9) {
+    axis = findPerpendicular(from);
+    angle = vecDot(from, to) < 0 ? Math.PI : 0;
+  }
+  const unit = vecNormalize(axis);
+  for (const i of branch) pos[i] = add(c, rotateRodrigues(vecSub(pos[i], c), unit, Math.cos(angle), Math.sin(angle)));
+}
+
+/** The branches at a centre that do not lead back to it through a ring, each
+ *  from the atom on the centre outwards. */
+function ownBranches(adj: number[][], center: number): number[][] {
+  return adj[center].map((nb) => collect(adj, nb, center))
+    .filter((branch) => adj[center].filter((nb) => branch.includes(nb)).length === 1);
+}
+
+/** Away from a ring-fusion atom's three ring bonds, where its one branch belongs. */
+function awayFromRing(pos: Vec3[], adj: number[][], center: number, branch: number[]): Vec3 {
+  return adj[center].filter((nb) => nb !== branch[0])
+    .reduce((sum, nb) => vecSub(sum, vecNormalize(vecSub(pos[nb], pos[center]))), [0, 0, 0] as Vec3);
+}
+
+/** A ring-fusion atom whose branch lies in among its ring bonds: no tetrahedron,
+ *  and so no configuration, whatever the signs say. A neighbor pushed through
+ *  its own plane leaves one so (cholesterol's C17). */
+function isFoldedIn(pos: Vec3[], adj: number[][], center: number): boolean {
+  const branches = ownBranches(adj, center);
+  if (branches.length !== 1 || adj[center].length !== 4) return false;
+  const [branch] = branches;
+  return vecDot(vecSub(pos[branch[0]], pos[center]), awayFromRing(pos, adj, center, branch)) < 0;
+}
+
+/**
+ * Invert a centre, moving as little as possible; false when it cannot be done.
+ *
+ * Exchanging two ligands is what inverts a tetrahedral centre: each takes the
+ * other's direction, so the two can never end up in the same slot. (Turning
+ * the wedged branch onto the mirror of its direction also flips the sign
+ * exactly, but with no idea that something is already sitting there: a drawn
+ * all-cis hexamethylcyclohexane came back with a ring hydrogen and its methyl
+ * 0.46 Å apart, sharing one axial slot.) Only a branch that does not lead back
+ * to the centre can be exchanged: through a ring, "the branch" is the rest of
+ * the molecule, and a drawn all-cis hexol came back with 5.06 Å ring bonds.
+ *
+ * A ring-fusion atom has one such branch, and three ring bonds that stay. Its
+ * configuration is the face of the ring the branch is on, so the centre is
+ * pushed through the plane of its three ring neighbours, and the branch with it.
+ */
+function invert(pos: Vec3[], adj: number[][], center: number, wedged: number): boolean {
+  const branches = ownBranches(adj, center)
+    // the wedged atom's, then the smallest: a hydrogen, a methyl
+    .sort((a, b) => Number(b[0] === wedged) - Number(a[0] === wedged) || a.length - b.length);
+  if (branches.length >= 2) {
+    const [one, other] = branches;
+    const c = pos[center];
+    const [v, w] = [vecSub(pos[one[0]], c), vecSub(pos[other[0]], c)];
+    if (length(v) < 1e-6 || length(w) < 1e-6) return false;
+    // two that already point the same way are the collision the exchange
+    // exists to prevent: the first is turned away instead
+    const together = vecDot(vecNormalize(v), vecNormalize(w)) > 1 - 1e-9;
+    pointBranch(pos, center, one, together ? scale(v, -1) : w);
+    pointBranch(pos, center, other, v);
+    return true;
+  }
+  if (branches.length === 1) {
+    const [branch] = branches;
+    const c = pos[center];
+    const [p, q, r] = adj[center].filter((nb) => nb !== branch[0]).map((nb) => pos[nb]);
+    const across = crossProduct(vecSub(q, p), vecSub(r, p));
+    if (length(across) < 1e-6) return false;
+    const normal = vecNormalize(across);
+    const height = vecDot(vecSub(c, p), normal);
+    const branchSide = sign(vecDot(vecSub(pos[branch[0]], c), normal));
+    if (branchSide === 0) return false;
+    const moved = scale(normal, -2 * height);
+    pos[center] = add(c, moved);
+    for (const i of branch) pos[i] = add(pos[i], moved);
+    pointBranch(pos, center, branch, scale(normal, -branchSide));
+    return true;
+  }
+  // A spiro centre: two of its ligands are one ring. Half a turn of that ring
+  // about the line between its two bonds exchanges them.
+  const ring = adj[center].map((nb) => collect(adj, nb, center))
+    .filter((side) => adj[center].filter((nb) => side.includes(nb)).length === 2)
+    .sort((a, b) => a.length - b.length)[0];
+  if (!ring) return false; // three or four ligands in one cage
+  const c = pos[center];
+  const between = adj[center].filter((nb) => ring.includes(nb))
+    .reduce((sum, nb) => add(sum, vecNormalize(vecSub(pos[nb], c))), [0, 0, 0] as Vec3);
+  if (length(between) < 1e-6) return false;
+  const axis = vecNormalize(between);
+  for (const i of ring) pos[i] = add(c, rotateRodrigues(vecSub(pos[i], c), axis, -1, 0));
+  return true;
+}
+
 /**
  * Put the drawn wedge and hash bonds onto a 3D seed.
  *
@@ -163,18 +325,11 @@ function applyAlleneStereo(molecule: Molecule, pos: Vec3[], adj: number[][], war
  * drawing, both of them (R). This runs after placement and inverts any center
  * whose configuration disagrees with the sketch.
  *
- * The required configuration is read off the drawing: the 2D cross product of
- * two plain neighbors around the center is the page-plane reference, and the
- * wedge flag says which side the wedged atom is on. Calibrated against
- * PubChem's own 3D conformers of (R)- and (S)-2-bromobutane (CIDs 637147 and
- * 12236140) and L-alanine — see tests/stereo-wedge.test.ts.
- *
- * Returns warning strings: one per center whose configuration the sketch
- * asked for but the geometry was too distorted to enforce. The invert swap
- * flips the chirality sign exactly only while the two swapped ligands sit on
- * opposite sides of the (n1, n2) plane, so after the move the sign is
- * re-checked; a failure undoes the swap and reports instead of leaving a
- * silently wrong structure.
+ * Returns a warning for each center left other than as drawn, because it cannot
+ * be inverted or is too distorted for the move to do it (the move is then
+ * undone). Until 2026-12-26 a center with no terminal ligand was left as it
+ * was, right or wrong, and nothing said so: drawn sucrose came out with its
+ * fructose carbon inverted or not by the luck of the drawing.
  *
  * A wedge at the end of an allene is read by applyAlleneStereo.
  */
@@ -183,119 +338,27 @@ export function applyWedgeStereo(molecule: Molecule, pos: Vec3[]): string[] {
   const adj = adjacency(molecule);
   applyAlleneStereo(molecule, pos, adj, warnings);
 
-  for (const bond of molecule.bonds) {
-    const flag = bond.stereo;
-    if (flag !== 1 && flag !== 6) continue;
-    const center = bond.atom1Index; // the narrow end of the wedge
-    const wedged = bond.atom2Index;
-
-    // A tetrahedral center has exactly three other neighbors. Two wedges on one
-    // center, or a non-tetrahedral center, is out of scope — leave it alone.
-    const plain = adj[center].filter((nb) => nb !== wedged).sort((a, b) => a - b);
-    if (plain.length !== 3) continue;
-
-    // The page-plane reference comes from two neighbors whose sketched
-    // positions are non-degenerate. Hydrogens added by fillMissingHydrogens sit
-    // on top of their parent, so their drawn position carries no direction —
-    // skip such pairs. Index order keeps the choice deterministic, which is
-    // what the calibration above assumed.
-    const at = (i: number) => molecule.atoms[i];
-    const c2d = at(center);
-    const cross2d = (i: number, j: number) =>
-      (at(i).x - c2d.x) * (at(j).y - c2d.y) - (at(i).y - c2d.y) * (at(j).x - c2d.x);
-    let n1 = -1;
-    let n2 = -1;
-    outer: for (let i = 0; i < plain.length; i++) {
-      for (let j = i + 1; j < plain.length; j++) {
-        if (cross2d(plain[i], plain[j]) !== 0) {
-          n1 = plain[i];
-          n2 = plain[j];
-          break outer;
-        }
+  const centres = drawnCentres(molecule, pos, adj);
+  const signIsRight = ({ center, n1, n2, wedged, required }: DrawnCentre) => chiralitySign(pos, center, n1, n2, wedged) === required;
+  const asDrawn = (drawn: DrawnCentre) => signIsRight(drawn) && !isFoldedIn(pos, adj, drawn.center);
+  // Pushing one ring-fusion atom through its plane can tip its neighbour, so
+  // the pass repeats while anything is left to put right.
+  for (let pass = 0; pass < 4 && !centres.every(asDrawn); pass++) {
+    for (const drawn of centres) {
+      if (asDrawn(drawn)) continue;
+      const before = pos.map((p) => p && ([...p] as Vec3));
+      if (isFoldedIn(pos, adj, drawn.center)) {
+        const [branch] = ownBranches(adj, drawn.center);
+        pointBranch(pos, drawn.center, branch, awayFromRing(pos, adj, drawn.center, branch));
       }
+      if (asDrawn(drawn)) continue;
+      if (!invert(pos, adj, drawn.center, drawn.wedged) || !signIsRight(drawn)) before.forEach((p, i) => { pos[i] = p; });
     }
-    if (n1 < 0 || n2 < 0) continue;
-
-    // Skip anything the embedder never placed.
-    if ([center, wedged, n1, n2].some((i) => !pos[i])) continue;
-
-    const reference = sign(cross2d(n1, n2));
-    // A wedge puts the wedged atom in front of the page, a hash behind it; that
-    // sign flip is what makes (R) and (S) differ. The polarity is calibrated
-    // against PubChem's 3D conformers — a wedge requires +reference, a hash
-    // -reference (see tests/stereo-wedge.test.ts).
-    const required = flag === 1 ? reference : -reference;
-    if (chiralitySign(pos, center, n1, n2, wedged) === required) continue;
-
-    // Invert the center by swapping the wedged atom with a terminal plain
-    // neighbor — exchanging two ligands is what inverts a tetrahedral center.
-    // The wedged atom takes the neighbor's direction and the neighbor takes its
-    // old one, so the two can never end up in the same slot. (Turning the
-    // wedged branch onto the mirror of its direction also flips the sign
-    // exactly, but the mirror is chosen from geometry alone, with no idea that
-    // something is already sitting there: a drawn all-cis
-    // hexamethylcyclohexane came back with a ring hydrogen and its methyl 6
-    // degrees apart — 0.46 A — sharing one axial slot.)
-    const branch = collect(adj, wedged, center);
-    // The inversion is a local operation only while the wedged atom is
-    // terminal. If a plain neighbor sits inside the branch, turning the branch
-    // would carry that neighbor along — a rigid motion of everything but the
-    // center, which leaves the configuration exactly as it was. A wedge drawn
-    // on a ring bond is such a center; it is left alone rather than mangled.
-    // (Swapping whole branches instead is worse: in a ring "the branch on the
-    // other side" is reachable the long way round, so it is the rest of the
-    // molecule, and a drawn all-cis hexol came back with 5.06 A ring bonds.)
-    if (plain.some((nb) => branch.includes(nb))) continue;
-
-    // The partner must be terminal too: moving a neighbor that carries its own
-    // substituents would either stretch its bonds or drag its branch. A center
-    // with no terminal plain neighbor keeps the configuration it was given.
-    const swap =
-      plain.find((nb) => adj[nb].length === 1 && molecule.atoms[nb].element === 'H') ??
-      plain.find((nb) => adj[nb].length === 1);
-    if (swap === undefined) continue;
-
-    const c = pos[center];
-    const vW = vecSub(pos[wedged], c);
-    const vS = vecSub(pos[swap], c);
-    const lenS = length(vS);
-    if (length(vW) < 1e-6 || lenS < 1e-6) continue;
-
-    // Snapshots for the re-check below: a failed inversion is undone, leaving
-    // the geometry exactly as the embedder handed it over.
-    const branchBefore = branch.map((i) => [pos[i][0], pos[i][1], pos[i][2]] as Vec3);
-    const swapBefore: Vec3 = [pos[swap][0], pos[swap][1], pos[swap][2]];
-
-    let axis = crossProduct(vW, vS);
-    let angle = Math.atan2(length(axis), vecDot(vW, vS));
-    if (length(axis) < 1e-9) {
-      // Wedged atom and partner already point the same way — the collision this
-      // swap exists to prevent. Turn the branch half a turn so they separate.
-      axis = findPerpendicular(vW);
-      angle = Math.PI;
-    }
-    const axisHat = vecNormalize(axis);
-    const cosA = Math.cos(angle);
-    const sinA = Math.sin(angle);
-    for (const i of branch) {
-      pos[i] = add(c, rotateRodrigues(vecSub(pos[i], c), axisHat, cosA, sinA));
-    }
-    // The partner takes the wedged atom's old direction, at its own bond length.
-    pos[swap] = add(c, scale(vecNormalize(vW), lenS));
-
-    // The flip above is exact only while the two swapped ligands sit on
-    // opposite sides of the (n1, n2) plane — guaranteed near a regular
-    // tetrahedron, not for a badly distorted center. Re-check the label
-    // instead of trusting the geometry: on a failure the move is undone and
-    // the center keeps the configuration the embedder gave it, reported
-    // rather than silently wrong.
-    if (chiralitySign(pos, center, n1, n2, wedged) !== required) {
-      for (let k = 0; k < branch.length; k++) pos[branch[k]] = branchBefore[k];
-      pos[swap] = swapBefore;
-      warnings.push(
-        `C${center + 1}: drawn ${flag === 1 ? 'wedge' : 'hash'} not honored — center too distorted to invert by swapping substituents; configuration may not match the sketch`,
-      );
-    }
+  }
+  for (const drawn of centres) {
+    if (asDrawn(drawn)) continue;
+    warnings.push(`${molecule.atoms[drawn.center].element}${drawn.center + 1}: drawn ${drawn.flag === 1 ? 'wedge' : 'hash'} not honored — `
+      + 'the center could not be inverted; its configuration does not match the sketch');
   }
   return warnings;
 }
