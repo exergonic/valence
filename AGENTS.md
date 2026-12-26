@@ -98,10 +98,10 @@ This code is written for **chemists who code**, not software engineers.
    - **Every structure on screen**, wherever it came from, gets one background
      GFN2 single point in its principal-axis frame — charges, Wiberg orders,
      spin, the full dipole, the MOs — which the views read.
-   - **Hartree–Fock/def2-SVP, on request** (2026-11-11): a second OCC
-     engine, HF and nothing else, fetched the first time an HF charge set, or
-     Hartree–Fock's localized orbitals (2026-12-25), are
-     chosen — never at startup, never a geometry engine. One single point at
+   - **Hartree–Fock/def2-SVP, on request** (2026-11-11): run when an HF
+     charge set, or Hartree–Fock's localized orbitals (2026-12-25), are
+     chosen — never unasked at startup, never a geometry engine — in a worker
+     of its own, so it does not hold up GFN2. One single point at
      the structure on screen, kept for its life, serves both: the ESP
      surface, the ESP-fitted and CHELPG charges, the dipole, and the
      orbitals. RHF for a singlet, UHF
@@ -372,7 +372,8 @@ Each module's header comment says what it does and why; this list says where.
   `hf-single-point.ts` + `.worker.ts` (the on-demand Hartree–Fock engine),
   `esp-surface.ts` (the 0.001 au surface either engine's density gives),
   `orbital-surface.ts` (an orbital's surface, from either engine),
-  `worker-client.ts` (the two engines' worker plumbing),
+  `load-occ.ts` (the one engine, loaded by each worker), `worker-client.ts`
+  (the two workers' plumbing),
   `mmff94-molecule.ts`, `parameter-warnings.ts`, `stereo-wedge.ts`,
   `drawn-positions.ts` (where each atom was drawn, for the first view),
   `bond-integrity.ts`, `ring-pucker.ts`, `symmetrize.ts`, `symmetry-elements.ts` (the
@@ -396,12 +397,11 @@ Each module's header comment says what it does and why; this list says where.
   `eigen.ts`, `superpose.ts`, `march-tetrahedra.ts`
 - `vendor/mmff94-ts-0.1.0-alpha.2.tgz` — the MMFF94 engine; Vite embeds it in
   the worker chunk, so after updating it rebuild/restart the app
-- `vendor/occ-wasm/` — the GFN2-xTB engine (OCC v0.10.1, LGPL-3); its
+- `vendor/occ-wasm/` — the one quantum-chemistry engine (2026-12-26): OCC
+  v0.10.1 (LGPL-3) with GFN2-xTB, Hartree–Fock and ωB97X-D (in the engine and
+  checked, not yet used by a view), downloaded once, at startup; its
   `README.md` is the build recipe, `occ-valence.patch` the complete source
   modification. Vite emits the wasm and data as hashed assets.
-- `vendor/occ-hf-wasm/` — the Hartree–Fock engine (OCC 5644eaf, its
-  `occ-hf.patch` on top; def2-SVP its only data); its `README.md` is the
-  recipe.
 
 ## JSME integration
 - `jsme-editor` from npm: `index.html` loads `jsme.nocache.js` from

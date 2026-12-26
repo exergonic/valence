@@ -240,7 +240,7 @@ sketch (JSME) ─► PubChem ─► CACTUS ─► local: embed ─► GFN2-xTB o
 | `src/geometry/` | Fetch and validate, the embedder, the GFN2-xTB and Hartree–Fock workers, bond turning, ring flips, symmetry |
 | `src/render/` | The Three.js scene: atoms, bonds, lobes, orbital surfaces |
 | `src/ui/` | Sketcher toolbar, model views and inspector, examples, themes, export |
-| `vendor/` | The two WebAssembly engines, with their build recipes, and mmff94-ts |
+| `vendor/` | The WebAssembly quantum-chemistry engine, with its build recipe, and mmff94-ts |
 
 The rules the code keeps are in [AGENTS.md](./AGENTS.md); the reasons and measurements behind them are in [NOTES.md](./NOTES.md).
 
@@ -249,7 +249,7 @@ The rules the code keeps are in [AGENTS.md](./AGENTS.md); the reasons and measur
 ## Standing on the shoulders of
 
 - **GFN2-xTB:** C. Bannwarth, S. Ehlert, S. Grimme, *J. Chem. Theory Comput.* **2019**, 15, 1652. [Article](https://doi.org/10.1021/acs.jctc.8b01176).
-- **[OCC](https://github.com/peterspackman/occ)**, Peter Spackman's quantum chemistry library, whose GFN2-xTB, geometry optimiser and Hartree–Fock run here as WebAssembly (LGPL-3, vendored in `vendor/occ-wasm/` and `vendor/occ-hf-wasm/`).
+- **[OCC](https://github.com/peterspackman/occ)**, Peter Spackman's quantum chemistry library, whose GFN2-xTB, geometry optimiser and Hartree–Fock run here as WebAssembly (LGPL-3, vendored in `vendor/occ-wasm/`).
 - **Pipek–Mezey localization:** J. Pipek, P. G. Mezey, *J. Chem. Phys.* **1989**, 90, 4916. [Article](https://doi.org/10.1063/1.456588).
 - **Quasi-RRHO entropies:** S. Grimme, *Chem. Eur. J.* **2012**, 18, 9955. [Article](https://doi.org/10.1002/chem.201200497).
 - **Extended Hückel parameters:** Santiago Alvarez's tables, with the ICON8 set for Si, P, S and Cl, checked against YAeHMOP.

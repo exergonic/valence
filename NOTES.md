@@ -7500,3 +7500,26 @@ the MP2/aug-cc-pVTZ density, water, ammonia, formaldehyde and methanol:
   lone pair holds 1.806 e under HF and 1.755 under ωB97X-D, its π* 0.186 and
   0.238. The coupling is a matrix element of the same operator as the gap, so
   both shrink and F²/Δε stays; the electrons moved go as F²/Δε² and grow.
+
+## One engine, not two (2026-12-26)
+
+The user's decision: stop keeping Hartree–Fock in a download of its own. It
+doubled the build work, and a few megabytes arrive unnoticed while the student
+draws. The expectation was about 5 MB with ωB97X-D in it.
+
+**It came to 2.1 MB gzip**, less than the two engines together (2.8), because
+of libxc. With all of libxc the one engine was 5.15 MB; with ωB97X-D its only
+functional, 2.1. libxc's code is reached through its tables of functionals, so
+the linker drops whatever the tables no longer name (`vendor/occ-wasm/README.md`,
+step 3f). What a visitor waits for at startup rises from 1.3 to 2.1 MB.
+
+**The numbers did not move**: the comparison with the old engines is in that
+README. HF also moved from OCC 5644eaf to v0.10.1, the version GFN2 already
+used; the two had drifted apart on 2026-12-17.
+
+**Still two workers.** Each runs its own instance of the one file, so an HF run
+does not hold up GFN2 and is cancelled by stopping its worker.
+
+**Decided with it, not built yet:** the charge sets come down to CHELPG and CM5
+for each method; ωB97X-D joins as the third method; and the method is one
+choice, shared by the Charge Model and Localized views.
