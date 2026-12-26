@@ -25,7 +25,9 @@
  */
 import type { Method, SceneContext } from '../render';
 import { activeIsoValue, setActiveIsoValue, ladderOnScreen, methodOnScreen, gfn2PropertiesOnScreen, def2OnScreen, orbitalsRefusal, localizedOnScreen, singlePointPending, type LocalizedList } from '../render';
+import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
 import { CORE_BELOW_EV, valenceEmpties } from '../chem/canonical-orbitals';
+import { canHavePi, piCharacter } from '../chem/sigma-pi';
 import { MO_SURFACE_ISOVALUES, MO_SURFACE_PERCENTILES } from '../chem/extended-huckel/mo-surface';
 import { shellPopulations } from '../chem/localized-orbitals/mulliken-populations';
 import type { Molecule } from '../mol-parser';
@@ -42,7 +44,7 @@ import {
 } from './donation-table';
 import { computeFormula } from '../geometry/resolve3d';
 import { GFN2_NOTE } from '../geometry/gfn2-refine';
-import { DEF2_METHOD } from '../geometry/def2-single-point';
+import { DEF2_METHOD, WB97XD_LINK } from '../geometry/def2-single-point';
 import { writeNote, writeViewNotes, type ViewNotes } from './info-note';
 
 const PIPEK_MEZEY_LINK = {
@@ -144,11 +146,17 @@ function lewisNotes(list: LocalizedList): ViewNotes {
 /** The orbitals' phase colours: said in each orbital view's reading fold. */
 const PHASES = 'Blue and orange are the orbital’s two phases.';
 
+/** How the σ and π buttons sort a ladder. */
+const SIGMA_PI = 'The σ and π buttons narrow the list. In a flat molecule the two are exact: a π changes sign through the plane. '
+  + 'In any other, canonical orbitals can be part of each, so the π list says how much: the share of the p orbitals that '
+  + 'stand at right angles to their atoms’ bonds.';
+
 const GFN2_ORBITAL_NOTES: ViewNotes = {
   reading: [
     PHASES,
     'Read the order and the gaps, not the absolute energies: GFN2-xTB’s empty orbitals sit low (formaldehyde’s '
       + 'LUMO near −8 eV). Where it and extended Hückel disagree on the order, trust GFN2-xTB’s.',
+    SIGMA_PI,
     'The Localized view localizes these orbitals.',
   ],
   computed: [
@@ -174,6 +182,7 @@ const LADDER_NOTES: Record<Method, ViewNotes> = {
         + 'all the others, so they sit high, most of them above zero, and the HOMO–LUMO gap is far too wide to be '
         + 'read as an excitation.',
       DEF2_LADDER,
+      SIGMA_PI,
     ],
     computed: [
       'Hartree–Fock/def2-SVP (ab initio): one self-consistent single point at this geometry. Each electron feels the '
@@ -187,11 +196,13 @@ const LADDER_NOTES: Record<Method, ViewNotes> = {
         + 'sign changed estimates the ionization energy. Exact exchange at long range keeps the empty ones high, '
         + 'though lower than Hartree–Fock’s, so the HOMO–LUMO gap is still much wider than an excitation.',
       DEF2_LADDER,
+      SIGMA_PI,
     ],
     computed: [
       'ωB97X-D/def2-SVP (density functional theory): one self-consistent single point at this geometry. Its exchange '
         + 'is part Hartree–Fock’s, all of it at long range, and it has the electron correlation Hartree–Fock leaves out.',
     ],
+    link: WB97XD_LINK,
   },
 };
 
@@ -200,11 +211,28 @@ const EH_ORBITAL_NOTES: ViewNotes = {
     PHASES,
     'The textbook orbital picture: fixed atomic parameters, no self-consistency. Where it and GFN2-xTB disagree on '
       + 'the order, trust GFN2-xTB’s.',
+    SIGMA_PI,
   ],
   computed: [
     'Extended Hückel (semiempirical): Alvarez’s parameters, ICON8’s for Si–Cl (s, p and d), Wolfsberg–Helmholz '
       + 'K = 1.75, no self-consistency.',
   ],
+};
+
+/** What the lists can be narrowed to. A localized orbital is one kind or
+ *  another; a canonical one is σ or π, or part of each (chem/sigma-pi.ts), and
+ *  has no lone pairs. */
+type OrbitalType = 'all' | 'sigma' | 'pi' | 'lone-pair';
+
+/** The π list takes an orbital with this share of π, its percentage beside it,
+ *  and the σ list one that is mostly σ: an orbital between is in both. */
+const PI_FROM = 0.2;
+const SIGMA_BELOW = 0.5;
+
+const TYPE_OF: Partial<Record<LocalizedCharacter, OrbitalType>> = {
+  sigma: 'sigma', 'sigma antibond': 'sigma', antibond: 'sigma',
+  pi: 'pi', 'pi antibond': 'pi',
+  'lone pair': 'lone-pair', 'lone pair s': 'lone-pair',
 };
 
 /** One delocalized ladder, from whichever calculation the method row picks:
@@ -215,6 +243,8 @@ interface Ladder {
   energies: number[];
   occupations: number[] | null;
   labels: (string | null)[];
+  /** How much of a π each orbital is (chem/sigma-pi.ts); null where none is. */
+  piCharacter: () => { exact: boolean; shares: number[] } | null;
   /** What an orbital is made of, in a line. */
   composition: (index: number) => string;
   /** How many of the empty levels to list before the reader asks for more. */
@@ -600,6 +630,30 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     ctx.display.ladderFrom = 'eh';
     panelApi.selectRemembered();
   });
+  // Which kind of orbital each list shows, kept from molecule to molecule. A
+  // kind the molecule has none of is not on offer, and the list shows all.
+  const typeRow = document.getElementById('mo-type-row');
+  const typeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#mo-type-row [data-type]'));
+  const typeChosen: Record<'delocalized' | 'localized', OrbitalType> = { delocalized: 'all', localized: 'all' };
+  /** The kind on show, of those the list on screen has. */
+  const syncTypeRow = (view: 'delocalized' | 'localized', has: (type: OrbitalType) => boolean): OrbitalType => {
+    const shown = has(typeChosen[view]) ? typeChosen[view] : 'all';
+    typeRow?.classList.remove('hidden');
+    for (const b of typeButtons) {
+      const type = b.dataset.type as OrbitalType;
+      b.classList.toggle('active', type === shown);
+      b.classList.toggle('hidden', type === 'lone-pair' && view === 'delocalized');
+      b.disabled = !has(type);
+    }
+    return shown;
+  };
+  for (const button of typeButtons) {
+    button.addEventListener('click', () => {
+      typeChosen[ctx.display.orbitalView] = button.dataset.type as OrbitalType;
+      framed = null; // a shorter list, opened on its frontier
+      draw();
+    });
+  }
   for (const button of spinButtons) {
     button.addEventListener('click', () => {
       const spin = button.dataset.moSpin === 'beta' ? 'beta' : 'alpha';
@@ -687,6 +741,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       return;
     }
     const basis = shown.basis;
+    const type = syncTypeRow('localized', (t) => t === 'all' || orbitals.some((o) => TYPE_OF[o.character] === t));
 
     const selection = ctx.display.localizedSelection;
     const occupiedCount = orbitals.filter((o) => o.occupied).length;
@@ -763,10 +818,17 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     // four C–H of methane. A set never spans the occupied/empty split.
     const indices = orbitals.map((_, i) => i);
     const energyOf = (i: number) => orbitals[i].energy;
+    // an orbital that is drawn stays listed, whatever its kind
+    const isType = (i: number) => type === 'all' || TYPE_OF[orbitals[i].character] === type;
+    const listed = indices.filter((i) => isType(i) || selection.includes(i));
     const runs = [
-      ...degenerateRuns(indices.filter((i) => orbitals[i].occupied), energyOf),
-      ...degenerateRuns(indices.filter((i) => !orbitals[i].occupied), energyOf),
+      ...degenerateRuns(listed.filter((i) => orbitals[i].occupied), energyOf),
+      ...degenerateRuns(listed.filter((i) => !orbitals[i].occupied), energyOf),
     ];
+    const count = (occupied: boolean) => {
+      const all = occupied ? occupiedCount : orbitals.length - occupiedCount;
+      return type === 'all' ? `${all}` : `${listed.filter((i) => isType(i) && orbitals[i].occupied === occupied).length} of ${all}`;
+    };
     let section: 'occupied' | 'empty' | null = null;
     // bottom-up: the array ascends, the panel descends, so the highest-lying
     // orbital (the empties) sits at the top and the deepest at the bottom. The
@@ -780,8 +842,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
         const spin = shown.spin ? ` (${shown.spin === 'alpha' ? 'α' : 'β'})` : '';
         const lewis = shown.method === 'lewis';
         html += tag === 'occupied'
-          ? sectionHeader(`Filled${spin}`, `${lewis ? '(Lewis) ' : ''}· ${occupiedCount}`)
-          : sectionHeader(`Empty${spin}`, `${lewis ? '(non-Lewis)' : 'valence-virtual'} · ${orbitals.length - occupiedCount}`);
+          ? sectionHeader(`Filled${spin}`, `${lewis ? '(Lewis) ' : ''}· ${count(true)}`)
+          : sectionHeader(`Empty${spin}`, `${lewis ? '(non-Lewis)' : 'valence-virtual'} · ${count(false)}`);
       }
       const rows = [...run].reverse().map(row).join('');
       if (run.length === 1) return html + rows;
@@ -990,6 +1052,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     const entries = e2Panel?.querySelector('.e2-list');
     if (entries && e2Scroll) e2Scroll.top = entries.scrollTop;
     list.innerHTML = '';
+    typeRow?.classList.add('hidden'); // until there is a list to narrow
     if (e2Panel) {
       e2Panel.innerHTML = '';
       e2Panel.classList.add('hidden');
@@ -1062,16 +1125,26 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     // on purpose: two levels a few meV apart read as one set. The
     // canonicalization note below is gated on the solver's own tolerance, so a
     // near-miss is not described as a symmetry degeneracy.
-    const groups = degenerateRuns(levels, (level) => level.energy);
+    const molecule = ctx.currentMolecule!;
+    const type = syncTypeRow('delocalized', (t) => t === 'all'
+      || (t !== 'lone-pair' && ctx.atomOrbitals !== null && canHavePi(molecule, ctx.atomOrbitals)));
+    const character = type === 'all' ? null : ladder.piCharacter();
+    const share = (index: number) => character?.shares[index] ?? 0;
+    // an orbital that is drawn stays listed, whatever its kind
+    const isType = (index: number) => !character || (type === 'pi' ? share(index) >= PI_FROM : share(index) < SIGMA_BELOW);
+    const listed = levels.filter(({ index }) => isType(index) || index === selected);
+    const groups = degenerateRuns(listed, (level) => level.energy);
     const labels = ladder.labels;
     const rows: string[] = [];
     const emptyCount = occupations ? levels.filter((l) => !l.occupied).length : 0;
     let section: boolean | null = null;
+    let coreSaid = false;
     // Most levels of a large basis are not the ones a chemist looks for: the
     // cores below, and the empty ones above what the valence shells have room
     // for, each fold into one line until asked for, or drawn.
     const filled = levels.length - emptyCount;
-    const highFrom = groups.find((group) => group[0].index >= filled + ladder.emptiesShown)?.[0].index ?? levels.length;
+    const highFrom = degenerateRuns(levels, (level) => level.energy)
+      .find((group) => group[0].index >= filled + ladder.emptiesShown)?.[0].index ?? levels.length;
     const coreTo = levels.filter((l) => l.energy < CORE_BELOW_EV).length;
     const isHigh = (index: number) => occupations !== null && index >= highFrom;
     const isCore = (index: number) => occupations !== null && index < coreTo;
@@ -1081,7 +1154,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     const foldRow = (which: 'high' | 'core', text: string, open: boolean) =>
       `<button class="orb-fold" data-fold="${which}" aria-expanded="${open}">${open ? '▾' : '▸'} ${text}</button>`;
     // without a known filling there are no sections, but the unit still needs a header
-    if (!occupations) rows.push(sectionHeader('Levels', `· ${levels.length}`));
+    const count = (all: number, within: typeof levels) => `· ${type === 'all' ? all : `${within.filter((l) => isType(l.index)).length} of ${all}`}`;
+    if (!occupations) rows.push(sectionHeader('Levels', count(levels.length, listed)));
     for (const group of [...groups].reverse()) {
       // The occupied/empty split, as the localized list has it. Only when the
       // filling is known: an open shell (or a partly-filled degenerate set)
@@ -1090,12 +1164,15 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
         const occupied = group[0].occupied;
         if (occupied !== section) {
           section = occupied;
-          rows.push(occupied ? sectionHeader('Filled', `· ${filled}`) : sectionHeader('Empty', `· ${emptyCount}`));
-          if (!occupied && highFrom < levels.length) rows.push(foldRow('high', `${levels.length - highFrom} more above`, highOpen));
+          rows.push(occupied ? sectionHeader('Filled', count(filled, listed.filter((l) => l.occupied)))
+            : sectionHeader('Empty', count(emptyCount, listed.filter((l) => !l.occupied))));
+          const above = listed.filter((l) => isHigh(l.index)).length;
+          if (!occupied && above > 0) rows.push(foldRow('high', `${above} more above`, highOpen));
         }
       }
-      if (group[0].index === coreTo - 1 || (isCore(group[0].index) && !isCore(group[group.length - 1].index + 1))) {
-        rows.push(foldRow('core', `the core · ${coreTo}`, coreOpen));
+      if (isCore(group[0].index) && !coreSaid) {
+        rows.push(foldRow('core', `the core · ${listed.filter((l) => isCore(l.index)).length}`, coreOpen));
+        coreSaid = true;
       }
       if ((isHigh(group[0].index) && !highOpen) || (isCore(group[0].index) && !coreOpen)) continue;
       // the frontier can sit inside a degenerate set, so the tag belongs to the
@@ -1115,6 +1192,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
           + (irrep ? ` · ${irrep}` : '')
           + '</span>'
           + (tag ? `<span class="orb-tag">${tag}</span>` : '')
+          + (type === 'pi' && character && !character.exact
+            ? `<span class="orb-share" title="How much of this orbital is the π-type p orbitals’">${Math.round(100 * share(level.index))}% π</span>` : '')
           + `<span class="orb-energy">${formatEnergy(level.energy)}</span>`
           + '</button>';
       }).join('');
@@ -1144,7 +1223,8 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     } else {
       framed = { result: ladder.identity, view };
       const focus = list.querySelector('button.orb-item.selected')
-        ?? Array.from(list.querySelectorAll('button.orb-item')).find((b) => b.querySelector('.orb-tag'));
+        ?? Array.from(list.querySelectorAll('button.orb-item')).find((b) => b.querySelector('.orb-tag'))
+        ?? list.querySelectorAll('.orb-group')[1];
       focus?.scrollIntoView({ block: 'center' });
     }
 
@@ -1194,6 +1274,15 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
     ladder.notes();
   }
 
+  /** How much of a π each orbital of a ladder is, worked out once for it. */
+  const piKnown = new WeakMap<object, ReturnType<typeof piCharacter>>();
+  function piOf(ladder: { basis: BasisFunction[]; overlap: number[][]; coefficients: number[][] }): ReturnType<typeof piCharacter> | null {
+    if (!ctx.currentMolecule || !ctx.atomOrbitals) return null;
+    const character = piKnown.get(ladder) ?? piCharacter(ctx.currentMolecule, ctx.atomOrbitals, ladder);
+    piKnown.set(ladder, character);
+    return character;
+  }
+
   /** Extended Hückel's ladder, or null (with the reason in the note). */
   function ehLadder(): Ladder | null {
     const result = ctx.ehResult;
@@ -1209,6 +1298,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       energies: result.energies,
       occupations,
       labels: irreps(),
+      piCharacter: () => piOf(result),
       composition: (index) => compositionText(result.basis, result.coefficients[index]),
       emptiesShown: result.energies.length,
       notes: () => {
@@ -1264,6 +1354,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
       energies: ladder.energies,
       occupations: ladder.occupations,
       labels: ladder.labels,
+      piCharacter: () => piOf(ladder),
       composition: (index) => {
         const { basis, overlap, coefficients } = ladder.described(index);
         // def2-SVP's own functions, where there are no natural orbitals to

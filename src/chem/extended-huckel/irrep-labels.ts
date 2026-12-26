@@ -156,7 +156,7 @@ const D_NORMS = [
 ];
 
 /** χ(g) for one orbital, in the non-orthogonal AO basis: ψᵀ S D ψ. */
-function orbitalCharacter(
+export function orbitalCharacter(
   coefficients: number[],
   overlap: number[][],
   d: number[][],

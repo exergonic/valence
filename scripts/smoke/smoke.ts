@@ -838,6 +838,11 @@ async function hartreeFockLadder(b: Browser) {
     `${hf.levels} levels, ${hf.folds}`);
   const coverage = await sceneCoverage(b);
   check('Hartree–Fock ladder: its orbital is drawn', coverage > 0.1, `${(coverage * 100).toFixed(1)}% of the scene`);
+  // the π* and the filled π, out of twelve in the list
+  await b.run(`document.querySelector('#mo-type-row [data-type="pi"]').click();`);
+  const pi = await b.run(`return [...document.querySelectorAll('#mo-list .orb-item .orb-type')].map((r) => r.textContent).join(', ');`);
+  check('The π button leaves formaldehyde its π and π*', pi === 'MO 9 · b1, MO 7 · b1', pi);
+  await b.run(`document.querySelector('#mo-type-row [data-type="all"]').click();`);
   await b.run(`document.querySelector('#mo-source-row [data-ladder="eh"]').click();`);
   await settle(b, 600);
   const huckel = await list();

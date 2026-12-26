@@ -7772,3 +7772,15 @@ energy's. Measured first, that holds between isomers and not between conformers
 With the thermal correction ΔH is 9.7 and 4.7 for the first two. HF's 7.8 for
 cyclopropane is a cancellation: its butenes are the worst of the three. The readout says which comparison each
 method is for.
+
+## Narrowing the orbital lists to σ, π or lone pairs (2026-12-26)
+
+The user's wish: looking for one π among a hundred orbitals. The localized list
+only had to be sorted. For the canonical one the question is whether σ and π
+exist: exactly in a flat molecule (the mirror) and a linear one (the half turn),
+and otherwise only as a share of the p orbitals at right angles to each atom's
+bonds. Measured on GFN2-xTB's orbitals, that share is near 0 or 1 in styrene,
+toluene and biphenyl but for one to three orbitals each; in testosterone the two
+filled π of the enone are spread so far into the σ frame that the most π filled
+orbital is 40 %. A cut at half would have said testosterone has none, so the
+list shows the share instead of a verdict.

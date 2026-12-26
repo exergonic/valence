@@ -1067,6 +1067,9 @@ button.ledger-row:hover { background: var(--hover); }
   letter-spacing: 0.4px;
 }
 
+/* a method's name keeps its own letters: in capitals ωB97X-D was ΩB97X-D */
+.data-row[data-def2] dt { text-transform: none; }
+
 .data-row dd {
   margin: 0;
   color: var(--text);
@@ -1527,11 +1530,11 @@ html.projector #tooltip { font-size: 17px; padding: 6px 12px; }
 }
 
 /* the orbital panel's method row (delocalized view only) and spin row (open shell) */
-#mo-source-row.hidden, #mo-source-row .hidden, #mo-localize-row.hidden, #mo-spin-row.hidden { display: none; }
-#mo-source-row, #mo-localize-row, #mo-spin-row { margin: 0 0 6px; }
+#mo-source-row.hidden, #mo-source-row .hidden, #mo-localize-row.hidden, #mo-spin-row.hidden, #mo-type-row.hidden, #mo-type-row .hidden { display: none; }
+#mo-source-row, #mo-localize-row, #mo-spin-row, #mo-type-row { margin: 0 0 6px; }
 #ctrl-representation { margin: 0 0 8px; }
 #ctrl-representation .view-preset-btn { flex: 1; }
-#mo-source-row .view-preset-btn, #mo-localize-row .view-preset-btn, #mo-spin-row .view-preset-btn { flex: 1; }
+#mo-source-row .view-preset-btn, #mo-localize-row .view-preset-btn, #mo-spin-row .view-preset-btn, #mo-type-row .view-preset-btn { flex: 1; }
 
 /* ── Label Mode Select ── */
 
@@ -2717,6 +2720,9 @@ body .mosaic-WindowPanel button:first-of-type:hover { background: var(--accent-h
 #mo-list { padding-left: 12px; }
 
 /* the core below the ladder and the high empty levels above it, folded */
+/* how much of a π an orbital is, where it is part σ */
+.orb-share { flex: 0 0 auto; color: var(--text-muted); font-size: 10px; }
+
 .orb-fold {
   display: block;
   width: 100%;

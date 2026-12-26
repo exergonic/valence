@@ -149,6 +149,12 @@ Made with the user; the reasons are in NOTES.md under the date.
   distance from the HOMO. A degenerate set ωB97X-D's grid split, by **20 meV**
   at most and proven one by its characters, is shown as one; a level that is
   no whole representation gets no symmetry label.
+- **σ, π and lone pairs** (2026-12-26): buttons above either orbital list
+  narrow it to one kind, a drawn orbital staying listed. A localized orbital is
+  the kind its name says. A canonical one is σ or π exactly in a flat or linear
+  molecule; in any other it is listed as π from a **20 %** share of the π-type
+  p orbitals, the share beside it, and as σ below **50 %**, for canonical
+  orbitals can be part of each (`tests/sigma-pi.test.ts`).
 - **The Localized view** (2026-10-19): defaults to "Lewis structure" — the
   drawing as NBO-style orbitals and their E(2); closed shell, main group,
   two-centre bonds, anything else refused with the reason, and Pipek–Mezey
@@ -385,7 +391,8 @@ Each module's header comment says what it does and why; this list says where.
     `kekulize-smiles.ts`, `kekulize-bonds.ts` (a molfile's aromatic bonds,
     order 4), `fill-hydrogens.ts`, `valence-electrons.ts`,
     `elements.ts`, `canonical-orbitals.ts` (Hartree–Fock's and ωB97X-D's as the
-    Delocalized ladder), `real-harmonics.ts` (how a shell's functions turn),
+    Delocalized ladder), `real-harmonics.ts` (how a shell's functions turn), `sigma-pi.ts` (which
+    canonical orbitals are π),
     `dispersion.ts` (ωB97X-D's own term), `d-electron-count.ts`, `read-openchemlib.ts` (the
     structure on screen as OpenChemLib reads it), `nmr-environments.ts` (the
     ¹H and ¹³C environments), `stereodescriptors.ts` (R/S, E/Z)
