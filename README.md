@@ -115,7 +115,7 @@ Two more views stand on either side of these four. **Structure**, where the app 
 **Get a real 3D structure.** Valence first asks PubChem, then NIH CACTUS, and accepts a structure only if its bonds, hydrogens and charge match your sketch. Failing both, or whenever you ask, it builds the molecule itself:
 - it embeds the sketch in 3D, with every centre in its VSEPR shape, rings in their chairs, and square-planar d⁸ metals;
 - it optimises with GFN2-xTB, in a background worker, so the page stays live;
-- below 16 atoms it checks the result's vibrations, so a saddle point is pushed off and re-optimised instead of being called a minimum.
+- it checks the result's vibrations, unless that would take your computer more than 2 seconds, so a saddle point is pushed off and re-optimised instead of being called a minimum.
 
 The structure appears lying as you drew it, wedges toward you.
 

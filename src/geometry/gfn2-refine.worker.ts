@@ -109,11 +109,19 @@ const OPTIMISER_MAX_STEPS = 100;
 /** An unconverged step in which no coordinate moves this far is no step: the
  *  optimiser's own least trust radius is 1e-4 Å. */
 const STALLED_STEP_ANGSTROM = 1e-6;
-/** Above this atom count the Hessian verdict is skipped: the cost is 6N
- *  gradient evaluations (measured on the vendored engine, 2026-10-02: 45 ms at
- *  N=3, 182 ms at N=8, 653 ms at N=13, 3.1 s at N=21), and the verdict is a
- *  convenience, not the geometry. */
-const MAX_HESSIAN_ATOMS = 16;
+/** Up to this many atoms the Hessian verdict is always given: it is quick on
+ *  any machine, and a small molecule's verdict must not hang on how busy one
+ *  is. */
+const ALWAYS_VERIFIED_ATOMS = 16;
+/** Above that it is given when the Hessian should take this long or less,
+ *  seconds (decided with the user 2026-12-26): the verdict is worth a short
+ *  wait on every build, not a long one. The Thermo view asks for the rest. */
+const VERDICT_SECONDS = 2;
+
+/** Whether an optimisation checks that its result is a minimum. */
+export function verdictIsGiven(atomCount: number, seconds: () => number): boolean {
+  return atomCount <= ALWAYS_VERIFIED_ATOMS || seconds() <= VERDICT_SECONDS;
+}
 /** Finite-difference step for the numerical Hessian, in bohr. */
 const HESSIAN_STEP_BOHR = 0.005;
 /** How far a saddle is pushed down its imaginary mode before re-optimising, in
@@ -171,7 +179,7 @@ export interface Gfn2Result {
   bondOrderMatrix: number[][] | null;
   /** The lowest harmonic vibration at the returned geometry (cm⁻¹, negative
    *  for an imaginary mode), or null when the check was skipped — the run did
-   *  not converge, the molecule is above the size gate, or the Hessian failed.
+   *  not converge, the Hessian would take too long here, or it failed.
    *  Below SADDLE_FREQUENCY_THRESHOLD the geometry is a saddle, not a minimum
    *  (a saddle has zero gradient too, so the stop criterion cannot tell them
    *  apart) — which, after the escapes, means the run could not get off it. */
@@ -182,8 +190,8 @@ export interface Gfn2Result {
    *  its electron count allows (singlet if even, doublet if odd). */
   multiplicity: number;
   /** The harmonic vibrations at the returned minimum, lowest first, indexed
-   *  like `molecule.atoms`; null when the Hessian check did not run (above
-   *  the size gate, not converged) or the point is a saddle. */
+   *  like `molecule.atoms`; null when the Hessian check did not run (too
+   *  long, not converged) or the point is a saddle. */
   vibrations: NormalMode[] | null;
   /** When the free result no longer has the drawn bonding (a drawn bond came
    *  apart, or a new one formed — bond-integrity.ts), the drawn molecule as
@@ -289,8 +297,8 @@ const energyComponents = (totalHartree: number) => ({
  * MAX_SADDLE_ESCAPES times.
  *
  * `vibrationsAtAnySize` is the Thermo view's run: there the vibrations are
- * what was asked for, not a convenience, so the Hessian runs above the size
- * gate, and its time is not taken from the optimisation's budget — a Hessian
+ * what was asked for, not a convenience, so the Hessian runs however long it
+ * takes, and its time is not taken from the optimisation's budget — a Hessian
  * of 30 s would otherwise leave no time to escape the saddle it found.
  */
 export async function optimizeWithGfn2(
@@ -617,7 +625,12 @@ export async function optimizeWithGfn2(
    *  other. */
   const curvature = (relaxed: Relaxed) => {
     if (!relaxed.converged || !relaxed.evaluates) return null;
-    if (count > MAX_HESSIAN_ATOMS && !vibrationsAtAnySize) return null;
+    const flat = relaxed.geometry.atoms.flatMap((a) => [a.x, a.y, a.z]);
+    try {
+      if (!vibrationsAtAnySize && !verdictIsGiven(count, () => hessianSecondsAt(M, relaxed.calc, flat))) return null;
+    } catch {
+      return null; // it cannot be evaluated a step away, so it has no Hessian
+    }
     stage = 'curvature';
     report();
     const hessianStarted = performance.now();
@@ -787,38 +800,47 @@ export async function optimizeWithGfn2(
 const HESSIAN_THREAD_GAIN = 0.55;
 
 /**
- * How long the Hessian of this structure will take on this machine, in
- * seconds — what the Thermo view weighs against its 15 s gate. The Hessian is
- * 6N gradients at geometries a finite-difference step from the structure, each
- * one's SCF starting from the structure's own charges, so two such gradients are
- * timed and scaled, and divided by what the threads gain. Atom count alone predicts it badly: an O or N carries s and
- * p functions where an H carries one s (NOTES.md, 2026-11-05: sucrose costs
- * twice tetradecane at the same N). Null when the engine cannot evaluate it.
+ * How long the Hessian at a structure (Å) will take on this machine, in
+ * seconds. The Hessian is 6N gradients at geometries a finite-difference step
+ * from the structure, each one's SCF starting from the structure's own
+ * charges, so two such gradients are timed and scaled, and divided by what the
+ * threads gain. Atom count alone predicts it badly: an O or N carries s and p
+ * functions where an H carries one s (NOTES.md, 2026-11-05: sucrose costs
+ * twice tetradecane at the same N). The calculator is left at the structure.
  */
+function hessianSecondsAt(M: any, calc: any, flatAngstrom: number[]): number {
+  evaluate(M, calc, flatAngstrom); // the converged density the displaced SCFs start from
+  const step = HESSIAN_STEP_BOHR * ANGSTROM_PER_BOHR;
+  const started = performance.now();
+  let perGradient: number;
+  try {
+    for (const sign of [1, -1]) {
+      const displaced = flatAngstrom.slice();
+      displaced[0] += sign * step;
+      evaluate(M, calc, displaced);
+    }
+    perGradient = (performance.now() - started) / 2 / 1000;
+  } finally {
+    evaluate(M, calc, flatAngstrom); // whatever is read from it next is this structure's
+  }
+  return 2 * flatAngstrom.length * perGradient / threadsRunning() ** HESSIAN_THREAD_GAIN;
+}
+
+/** `hessianSecondsAt` for a structure on screen — what the Thermo view weighs
+ *  against its 15 s gate. Null when the engine cannot evaluate it. */
 export async function hessianSeconds(
   input: Molecule,
   locateFile?: (path: string) => string,
 ): Promise<number | null> {
   const molecule = fillMissingHydrogens(input);
-  const count = molecule.atoms.length;
-  if (count < 2) return null;
+  if (molecule.atoms.length < 2) return null;
   const M = await loadOcc(locateFile);
   const flat = molecule.atoms.flatMap((a) => [a.x, a.y, a.z]);
   const calc = M.XtbCalculator.fromMolecule(occMolecule(M, molecule.atoms, flat));
   try {
     calc.charge = molecule.atoms.reduce((sum, a) => sum + (a.charge ?? 0), 0);
     calc.numUnpairedElectrons = (molecule.multiplicity ?? lowestMultiplicity(molecule.atoms)) - 1;
-    evaluate(M, calc, flat); // the converged density the displaced SCFs start from
-    const step = HESSIAN_STEP_BOHR * ANGSTROM_PER_BOHR;
-    const started = performance.now();
-    for (const sign of [1, -1]) {
-      const displaced = flat.slice();
-      displaced[0] += sign * step;
-      evaluate(M, calc, displaced);
-    }
-    // a little high (hexane: 1.7 s for 1.3 s), which errs toward asking
-    const perGradient = (performance.now() - started) / 2 / 1000;
-    return 6 * count * perGradient / threadsRunning() ** HESSIAN_THREAD_GAIN;
+    return hessianSecondsAt(M, calc, flat);
   } catch {
     return null;
   } finally {

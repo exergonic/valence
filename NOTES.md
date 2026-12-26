@@ -7636,3 +7636,16 @@ make methanol slower on 16 threads than on one.
 **Memory.** Sixteen idle threads add some 50 MB of working set to an engine.
 Windows reserves far more for their stacks (500 MB an engine), which is not
 memory in use.
+
+**The 16-atom limit on the minimum check became a time** (the user's decision,
+the same day): above 16 atoms an optimisation verifies its minimum when the
+Hessian is estimated at 2 s or less; up to 16 it always does, so that a small
+molecule's verdict does not depend on the machine. Built locally in the app,
+from the click: on 16 threads hexane 1.1 s, methylcyclohexane 1.2, naphthalene
+1.0, decane 1.9 and ibuprofen 4.3, every one verified; on one thread the first
+three in 1.7 to 2.5 s, and decane (0.7) and ibuprofen (2.4) skipped, the card
+saying so. The estimate costs four gradients.
+
+**Sucrose, sketched without stereochemistry and built locally, gives nothing**:
+the run spends its 30 s and the embedder's start is shown. Found while timing
+the above; the site as deployed before it does the same. Not looked into.

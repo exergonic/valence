@@ -105,7 +105,7 @@ export function syncVibration(ctx: SceneContext, properties: Gfn2Properties | nu
 
 /**
  * The structure's thermochemistry at 298.15 K, 1 atm — when it has vibrations
- * (a GFN2 minimum below 16 atoms) and GFN2's single point has given its
+ * (a GFN2 minimum) and GFN2's single point has given its
  * energy; null otherwise. The symmetry number comes from the point group the
  * structure has; the spin, from the single point.
  */

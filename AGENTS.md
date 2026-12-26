@@ -77,8 +77,9 @@ This code is written for **chemists who code**, not software engineers.
      gradient at most 3e-4 Eh/bohr); when it cannot finish,
      mmff94-ts's L-BFGS and bounded steepest descent take over through its
      `EnergyGradientFn` oracle. Never hand-roll a minimiser again (NOTES.md).
-   - **Never silently a minimum**: a converged run below 16 atoms gets a
-     Hessian verdict, and a saddle is pushed down its imaginary mode and
+   - **Never silently a minimum**: a converged run gets a Hessian verdict —
+     always up to 16 atoms, above that when the Hessian is estimated at **2 s**
+     or less on this machine (2026-12-26) — and a saddle is pushed down its imaginary mode and
      re-optimised.
    - **A 30 s budget** for the whole run. A run that stops short shows the
      lowest structure it reached, labelled not fully converged — wherever it
@@ -548,9 +549,9 @@ Deliberate; the evidence is in NOTES.md or the test named.
 - A fetched MMFF94 conformer can pucker a trigonal 3-ring centre's substituent
   well out of the ring plane (`tests/ring-pucker.test.ts`): reported, never
   repaired.
-- During an optimisation, the Hessian verdict and the saddle escape run below
-  16 atoms only; the Thermo view runs them at any size. Above, until then, a
-  converged structure is a stationary point, not a verified minimum.
+- Where an optimisation skips the Hessian verdict as too long, the converged
+  structure is a stationary point, not a verified minimum, and the structure
+  card says so; the Thermo view gives the verdict at any size.
 - The optimiser settles a free rotor (an OH, an NH₂) in the minimum nearest
   its start, which can lie a kcal/mol above another.
 - The embedder knows little of metal bonding beyond d⁸ square planar: η⁵

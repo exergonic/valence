@@ -722,8 +722,8 @@ async function hartreeFockOrbitals(b: Browser) {
  * run's wide window never showed them. Its own browser, at its own size.
  */
 /**
- * The Thermo view (2026-11-05): a fetched structure above the optimiser's
- * 16-atom gate is optimised, vibrated and replaced unasked when the estimate
+ * The Thermo view (2026-11-05): a fetched structure, which has no
+ * vibrations of its own, is optimised, vibrated and replaced unasked when the estimate
  * is short (hexane, 20 atoms), and waits with its estimate on the button when
  * it is long (octadecane, 56 atoms: about 30 s on the user's machine).
  */

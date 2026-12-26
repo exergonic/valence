@@ -3,8 +3,8 @@
  * vibrating, and its ideal-gas thermochemistry from those vibrations.
  *
  * The vibrations need a GFN2 minimum, so a structure without them — a fetched
- * conformer, a run that stopped short, anything above the optimiser's 16-atom
- * Hessian gate — is optimised and its Hessian computed, whatever its size
+ * conformer, a run that stopped short, one whose Hessian the optimiser skipped
+ * as too long — is optimised and its Hessian computed, whatever its size
  * (jsme-panel's refineForVibrations: the minimum replaces the structure on
  * screen). Before that, the Hessian's time is estimated on this machine; at
  * 15 s or less it simply runs, and above it waits for the user's go-ahead,

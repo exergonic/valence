@@ -2,8 +2,8 @@
  * The Thermo view's run (decided with the user 2026-11-05): GFN2-xTB's Hessian
  * at any size, and the estimate of its time that the view weighs against its
  * 15 s gate. Hexane is PubChem's 3D record (CID 8058, kept in
- * tests/references/pubchem/) — 20 atoms, above the optimiser's own 16-atom gate,
- * and a fetched structure, the kind the view must optimise before it can
+ * tests/references/pubchem/) — 20 atoms, a size whose vibrations the optimiser's
+ * own run computes only where they are quick, and a fetched structure, the kind the view must optimise before it can
  * vibrate it.
  */
 import { readFileSync } from 'node:fs';
@@ -23,18 +23,22 @@ const vendorFile = (name: string) =>
 const hexane = parseMolBlock(readFileSync(fileURLToPath(new URL('./references/pubchem/hexane.sdf', import.meta.url)), 'utf-8'));
 
 describe('the Thermo view\'s run', () => {
-  it('vibrates a structure above the optimiser\'s 16-atom gate, at a minimum', async () => {
+  it('vibrates a structure of any size, at a minimum', async () => {
     const { optimizeWithGfn2 } = await import('../src/geometry/gfn2-refine.worker');
     expect(hexane.atoms).toHaveLength(20);
-    const plain = await optimizeWithGfn2(hexane, vendorFile);
-    expect(plain?.vibrations).toBeNull(); // the optimiser's own run: no Hessian above 16 atoms
-
     const run = await optimizeWithGfn2(hexane, vendorFile, undefined, true);
     expect(run?.converged).toBe(true);
     // 3N − 6 real modes: a minimum, not a saddle
     expect(run?.vibrations).toHaveLength(3 * 20 - 6);
     expect(run!.lowestFrequency!).toBeGreaterThan(0);
   }, 120_000);
+
+  it('is not needed for a minimum the optimiser could verify in 2 s, or any up to 16 atoms', async () => {
+    const { verdictIsGiven } = await import('../src/geometry/gfn2-refine.worker');
+    expect(verdictIsGiven(16, () => 60)).toBe(true);
+    expect(verdictIsGiven(17, () => 2)).toBe(true);
+    expect(verdictIsGiven(17, () => 2.1)).toBe(false);
+  });
 
   it('estimates the Hessian’s time in seconds', async () => {
     const { hessianSeconds } = await import('../src/geometry/gfn2-refine.worker');

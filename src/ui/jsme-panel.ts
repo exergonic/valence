@@ -214,8 +214,8 @@ function gfn2RunNotes(run: Gfn2Result): StructureNotes {
   const converged = `GFN2-xTB converged in ${run.iterations} steps to ${run.energyHartree.toFixed(6)} Eh (${seconds} s).`;
   const escapes = run.saddleEscapes === 1 ? 'once' : `${run.saddleEscapes} times`;
   if (run.lowestFrequency === null) {
-    return joinNotes({ info: [converged, 'The Hessian check was skipped above 16 atoms, where it costs more than the '
-      + 'optimisation: a converged stationary point, not verified to be a minimum. The Thermo view computes it.'] });
+    return joinNotes({ info: [converged, 'The Hessian check was skipped, since it would take more than 2 s on this '
+      + 'machine: a converged stationary point, not verified to be a minimum. The Thermo view computes it.'] });
   }
   if (run.lowestFrequency < SADDLE_FREQUENCY_THRESHOLD) {
     return joinNotes({
@@ -281,7 +281,7 @@ export function showMolecule(
   ctx.currentMolecule = molecule;
   // the snap moved atoms by under a milliångström, so the minimum's modes still describe it.
   // A structure that is not the molecule drawn keeps none, at any size: GFN2's
-  // set-aside result below 16 atoms arrives with the Hessian verdict's modes,
+  // set-aside result can arrive with the Hessian verdict's modes,
   // but its thermochemistry would be another molecule's — redraw that one
   // (decided with the user 2026-11-09)
   ctx.vibrations = vibrations && vibrations.length > 0 && !noMinimum ? { molecule, modes: vibrations } : null;
