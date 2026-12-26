@@ -43,7 +43,7 @@ export function setupThermoPanel(ctx: SceneContext): ThermoPanel {
   let active = false;
   let running = false;
   const tried = new WeakSet<Molecule>();
-  const estimates = new WeakMap<Molecule, Promise<number | null>>();
+  let estimates = new WeakMap<Molecule, Promise<number | null>>();
 
   const say = (text: string) => {
     status.textContent = text;
@@ -148,6 +148,12 @@ export function setupThermoPanel(ctx: SceneContext): ThermoPanel {
     }
     markPlayingMode(readout, ctx.display.vibrationIndex);
   };
+
+  // another number of threads is another time: what was estimated is dropped
+  document.getElementById('ctrl-threads')!.addEventListener('change', () => {
+    estimates = new WeakMap();
+    if (active) void update();
+  });
 
   // a new structure while the view is open is entered afresh
   const sceneBuilt = ctx.onSceneBuilt;

@@ -61,7 +61,7 @@ index 6edb00936..0b93bbe30 100644
  add_subdirectory(src)
  
 diff --git a/include/occ/xtb/xtb_calculator.h b/include/occ/xtb/xtb_calculator.h
-index aa4f9966c..9039f176c 100644
+index aa4f9966c..65e758159 100644
 --- a/include/occ/xtb/xtb_calculator.h
 +++ b/include/occ/xtb/xtb_calculator.h
 @@ -190,6 +190,30 @@ public:
@@ -95,6 +95,19 @@ index aa4f9966c..9039f176c 100644
    /// Total energy from the most recent SCC (Hartree).
    double total_energy() const { return m_last_result.total_energy; }
    /// Electronic + isotropic-Coulomb + (multipole AES if on) energy (Hartree).
+@@ -279,7 +303,12 @@ public:
+   Mat3N compute_gradient_analytical() { return gradient(); }
+ 
+ private:
++  XtbCalculator() = default;
+   void initialize_calculator();
++  // Valence: a calculator of its own for the same molecule and settings, for a
++  // thread of the Hessian. The parameters are copied: a thread cannot read
++  // their file while the module's own thread is busy.
++  std::unique_ptr<XtbCalculator> same_molecule() const;
+ 
+   Mat3N m_positions_bohr;
+   IVec m_atomic_numbers;
 diff --git a/src/3rdparty/CMakeLists.txt b/src/3rdparty/CMakeLists.txt
 index 1d112b048..9dee3d03b 100644
 --- a/src/3rdparty/CMakeLists.txt
@@ -935,10 +948,12 @@ index 42a07cf09..e9f17c151 100644
        break;
      default:
 diff --git a/src/xtb/xtb_calculator.cpp b/src/xtb/xtb_calculator.cpp
-index a2491381f..d657c4e64 100644
+index a2491381f..8f91e1933 100644
 --- a/src/xtb/xtb_calculator.cpp
 +++ b/src/xtb/xtb_calculator.cpp
-@@ -1,7 +1,9 @@
+@@ -1,7 +1,11 @@
++#include <atomic>
++#include <memory>
  #include <occ/core/log.h>
 +#include <occ/core/parallel.h>
  #include <occ/core/units.h>
@@ -948,7 +963,7 @@ index a2491381f..d657c4e64 100644
  #include <occ/xtb/anisotropic.h>
  #include <occ/xtb/basis.h>
  #include <occ/xtb/camm.h>
-@@ -240,6 +242,114 @@ Mat XtbCalculator::bond_orders() const {
+@@ -240,6 +244,114 @@ Mat XtbCalculator::bond_orders() const {
                                      static_cast<int>(num_atoms()));
  }
  
@@ -1063,6 +1078,107 @@ index a2491381f..d657c4e64 100644
  void XtbCalculator::set_charge(double c) { m_charge = c; }
  void XtbCalculator::set_max_iterations(int n) {
    m_opts.max_iterations = n;
+@@ -575,6 +687,19 @@ Mat3N XtbCalculator::gradient() {
+   return grad;
+ }
+ 
++std::unique_ptr<XtbCalculator> XtbCalculator::same_molecule() const {
++  std::unique_ptr<XtbCalculator> calc(new XtbCalculator());
++  calc->m_positions_bohr = m_positions_bohr;
++  calc->m_atomic_numbers = m_atomic_numbers;
++  calc->m_charge = m_charge;
++  calc->m_opts = m_opts;
++  calc->m_periodic_opts = m_periodic_opts; // holds the multipole switch
++  calc->m_params = m_params;
++  calc->m_calc.emplace(make_atoms(m_positions_bohr, m_atomic_numbers), m_params);
++  calc->set_solvation_model(solvation_model());
++  return calc;
++}
++
+ Mat XtbCalculator::compute_hessian_numerical(double step) {
+   if (m_periodic) {
+     throw std::runtime_error(
+@@ -585,45 +710,47 @@ Mat XtbCalculator::compute_hessian_numerical(double step) {
+   const int ndof = 3 * n;
+   Mat H = Mat::Zero(ndof, ndof);
+ 
+-  // Snapshot the input geometry so we can restore exactly.
+-  Mat3N original = m_positions_bohr;
+-
+-  // Tighten SCC limits for the displaced calculations — the per-iter SCC
+-  // residuals carry into the gradient, and a loose SCC at displaced points
+-  // shows up as ragged Hessian columns.
+-  auto prev_max_iter = m_opts.max_iterations;
+-  m_opts.max_iterations = std::max(prev_max_iter, 250);
+-
+-  // Loop over each Cartesian DOF; FD of the analytical gradient gives a
+-  // column of the Hessian.
+-  for (int B = 0; B < n; ++B) {
+-    for (int j = 0; j < 3; ++j) {
+-      Mat3N pos_p = original;
+-      pos_p(j, B) += step;
+-      update_structure(pos_p);
+-      Mat3N g_plus = gradient();
+-
+-      Mat3N pos_m = original;
+-      pos_m(j, B) -= step;
+-      update_structure(pos_m);
+-      Mat3N g_minus = gradient();
+-
+-      // Central difference: ∂g_iA/∂R_jB = (g+(i,A) − g−(i,A)) / (2h).
+-      // That fills column 3B+j with the gradient response.
+-      const int col = 3 * B + j;
++  // Valence: the columns are independent, so they are shared out among the
++  // threads. The input geometry's own state is computed first and left alone:
++  // every displaced SCC starts from its charges, so a column does not depend
++  // on which was computed before it, nor the matrix on the number of threads.
++  (void)single_point();
++  const Vec charges_here = m_last_result.shell_charges;
++
++  // A calculator per task, not per thread: the gradient's own parallel loops
++  // (D4) let a waiting thread pick up another task, which must not find this
++  // one's calculator half used. A solvation model holds its geometry's state,
++  // so with one there is one task.
++  const int tasks =
++      solvation_model() ? 1 : std::min(occ::parallel::get_num_threads(), ndof);
++  std::atomic<int> next_column{0};
++  occ::parallel::parallel_for(size_t(0), size_t(tasks), [&](size_t) {
++    int col = next_column++;
++    if (col >= ndof)
++      return; // the others had taken them all before this task began
++    const auto calculator = same_molecule();
++    XtbCalculator &calc = *calculator;
++    // A loose SCC at displaced points shows up as ragged Hessian columns.
++    calc.m_opts.max_iterations = std::max(m_opts.max_iterations, 250);
++    auto gradient_at = [&](int col, double displacement) {
++      Mat3N positions = m_positions_bohr;
++      positions(col % 3, col / 3) += displacement;
++      calc.update_structure(positions);
++      calc.m_calc->set_initial_shell_charges(charges_here);
++      return calc.gradient();
++    };
++    for (; col < ndof; col = next_column++) {
++      const Mat3N g_plus = gradient_at(col, step);
++      const Mat3N g_minus = gradient_at(col, -step);
++      // Central difference: ∂g_iA/∂R_jB = (g+(i,A) − g−(i,A)) / (2h), rows
++      // atom by atom.
+       for (int A = 0; A < n; ++A) {
+         for (int i = 0; i < 3; ++i) {
+           H(3 * A + i, col) = (g_plus(i, A) - g_minus(i, A)) / (2.0 * step);
+         }
+       }
+     }
+-  }
+-
+-  // Restore the input geometry and recompute so subsequent queries see
+-  // the reference geometry's state.
+-  update_structure(original);
+-  (void)single_point();
+-  m_opts.max_iterations = prev_max_iter;
++  });
+ 
+   // Symmetrise — FD residuals make the raw matrix slightly non-symmetric.
+   H = (0.5 * (H + H.transpose())).eval();
 diff --git a/share/methods/dft_methods.json b/share/methods/dft_methods.json
 index f89882b88..044499950 100644
 --- a/share/methods/dft_methods.json

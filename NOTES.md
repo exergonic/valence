@@ -7608,10 +7608,30 @@ event loop, and oneTBB has its workers start one another, so inside one long
 call the first of them waits for a turn that never comes. `wakeThreads()` is
 called between turns until every thread has answered.
 
-**GFN2 gains little.** Its energy and gradient are serial in OCC, so an
-optimisation and the Thermo view's Hessian take as long as before; only its ESP
-and CHELPG are quicker. The Hessian is a set of separate gradients, and could be
-shared out among threads: not done.
+**GFN2's optimiser gains nothing.** One energy or gradient is serial in OCC, and
+each step needs the last; only the ESP, CHELPG and the Hessian are quicker.
+
+**The Hessian** (the same day, on the user's word) is 6N gradients, none needing
+another, so they are shared out. Node, i5-14400F, seconds:
+
+| | N | before | 4 threads | 8 | 16 |
+|---|---|---|---|---|---|
+| methanol | 6 | 0.08 | 0.04 | 0.04 | 0.07 |
+| naphthalene | 18 | 1.5 | 0.64 | 0.47 | 0.37 |
+| hexane | 20 | 1.2 | 0.51 | 0.36 | 0.28 |
+| decane | 32 | 4.8 | 2.1 | 1.3 | 1.1 |
+| ibuprofen | 33 | 9.2 | 3.7 | 2.5 | 1.9 |
+| sucrose | 45 | 24.0 | 10.6 | 7.0 | 5.2 |
+| octadecane | 56 | 26.8 | 11.1 | 7.5 | 5.6 |
+
+The gain is near t^0.55, less than the SCF's; why was not looked into. The estimate
+divides by that and lands close (octadecane 5.6 s on 16, 11.3 on 4, 27.3 on 1).
+In the app octadecane's vibrations come unasked, 8 s after the click with the
+optimisation, where they took 32 s behind the button. Each displaced SCC now
+starts from the undisplaced charges, not from the column before it, which costs
+nothing and makes the matrix independent of the threads. The first try gave each
+task a calculator that read the parameter file for itself: 8 ms each, enough to
+make methanol slower on 16 threads than on one.
 
 **Memory.** Sixteen idle threads add some 50 MB of working set to an engine.
 Windows reserves far more for their stacks (500 MB an engine), which is not

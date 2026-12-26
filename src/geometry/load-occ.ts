@@ -37,6 +37,11 @@ export function allowThreads(count: number): void {
   threads = count;
 }
 
+/** The threads the engine is running with, for an estimate of its time. */
+export function threadsRunning(): number {
+  return running;
+}
+
 async function start(create: typeof createOccModule, locateFile: LocateFile, threadPool: number): Promise<any> {
   // The SCF prints its table for every energy evaluation straight to
   // stdout — outside OCC's logger, so no log level silences it — and an

@@ -749,6 +749,8 @@ async function thermoView(b: Browser) {
   }
   check('Thermo: the ledger builds G from E', await b.run(`return /U = E \\+ ZPE/.test(document.getElementById('thermo-readout').textContent);`));
 
+  // on one thread, so that it is long on any machine
+  await b.run(`const t = document.getElementById('ctrl-threads'); t.value = 1; t.dispatchEvent(new Event('input')); t.dispatchEvent(new Event('change'));`);
   await build(b, 'CCCCCCCCCCCCCCCCCC');
   let button = '';
   for (let waited = 0; waited < 20_000 && !button; waited += 500) {
@@ -823,6 +825,23 @@ async function engineThreads(b: Browser) {
   const all = await runWith('t.max');
   check('Threads: ωB97X-D gives the same energy with one as with all', !!one.energy && one.energy === all.energy, `${one.energy}, ${all.energy}`);
   check('Threads: all are faster than one', cores === 1 || all.seconds < 0.8 * one.seconds, `${one.seconds.toFixed(1)} s, ${all.seconds.toFixed(1)} s`);
+
+  // the Hessian's gradients are shared among them; what each gives must not
+  // depend on which thread had it
+  const thermoWith = async (threads: string) => {
+    await b.open(url);
+    await b.run(`const t = document.getElementById('ctrl-threads'); t.value = ${threads}; t.dispatchEvent(new Event('input'));`);
+    await pickExample(b, 'Benzene (C₆H₆)');
+    await view(b, 'thermo');
+    let readout = '';
+    for (let waited = 0; waited < 30_000 && !/U = E \+ ZPE/.test(readout); waited += 250) {
+      await sleep(250);
+      readout = await b.run(`return document.getElementById('thermo-readout').textContent;`);
+    }
+    return readout;
+  };
+  const ledger = await thermoWith('1');
+  check('Threads: the Thermo readout is the same with one as with all', ledger !== '' && ledger === await thermoWith('t.max'), `${ledger.length} characters`);
 }
 
 async function loadsCleanWhenNarrow() {

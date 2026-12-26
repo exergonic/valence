@@ -16,9 +16,9 @@
  *     and positions() take and return BOHR. Mixing them inflates a structure
  *     by 0.529^-1 and the optimiser walks off to garbage.
  *   - the gradient is Eh/bohr, coordinate-major: Mat3N.get(coordinate, atom).
- *   - GFN2's energy and gradient run on one thread whichever build is loaded
- *     (load-occ.ts); only its potential, density and orbitals at points are
- *     shared among them.
+ *   - one GFN2 energy or gradient runs on one thread whichever build is loaded
+ *     (load-occ.ts); the Hessian's many gradients are shared among them, and so
+ *     are the potential, the density and the orbitals at points.
  *   - the preloaded share/ tree is mounted at '/'.
  */
 import { fillMissingHydrogens } from '../chem/fill-hydrogens';
@@ -40,7 +40,7 @@ import {
   type OptimizationResult,
 } from 'mmff94-ts';
 import { toMMFFMol } from './mmff94-molecule';
-import { allowThreads, loadOcc } from './load-occ';
+import { allowThreads, loadOcc, threadsRunning } from './load-occ';
 import type { Molecule } from '../mol-parser';
 
 // The library is only the stepper here — the energy and gradient are GFN2's —
@@ -782,12 +782,16 @@ export async function optimizeWithGfn2(
   };
 }
 
+/** The Hessian on t threads is t^0.55 times as fast: measured 1.5, 2.4, 3.6 and
+ *  4.7 times on 2, 4, 8 and 16 (NOTES.md, 2026-12-26). */
+const HESSIAN_THREAD_GAIN = 0.55;
+
 /**
  * How long the Hessian of this structure will take on this machine, in
  * seconds — what the Thermo view weighs against its 15 s gate. The Hessian is
  * 6N gradients at geometries a finite-difference step from the structure, each
- * one's SCF starting from its neighbour's density, so two such gradients are
- * timed and scaled. Atom count alone predicts it badly: an O or N carries s and
+ * one's SCF starting from the structure's own charges, so two such gradients are
+ * timed and scaled, and divided by what the threads gain. Atom count alone predicts it badly: an O or N carries s and
  * p functions where an H carries one s (NOTES.md, 2026-11-05: sucrose costs
  * twice tetradecane at the same N). Null when the engine cannot evaluate it.
  */
@@ -814,7 +818,7 @@ export async function hessianSeconds(
     }
     // a little high (hexane: 1.7 s for 1.3 s), which errs toward asking
     const perGradient = (performance.now() - started) / 2 / 1000;
-    return 6 * count * perGradient;
+    return 6 * count * perGradient / threadsRunning() ** HESSIAN_THREAD_GAIN;
   } catch {
     return null;
   } finally {

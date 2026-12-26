@@ -166,6 +166,13 @@ points, serial upstream, are shared out in blocks of 512 points
 (`valence_qm_bindings.cpp`, `xtb_calculator.cpp`), in both builds: smaller
 blocks are faster on one thread too.
 
+GFN2's Hessian, 6N separate gradients, shares its columns out
+(`xtb_calculator.cpp`, `compute_hessian_numerical`), in both builds. Each task
+has a calculator of its own, with the parameters copied: a thread cannot read
+their file while the module's own thread is busy. Every displaced SCC starts from
+the undisplaced charges, not its neighbour's, so the matrix is the same on any
+number of threads; it is within 2 × 10⁻⁵ Eh/bohr² of upstream's.
+
 The complete set of source modifications — steps 2–3g — is
 `occ-valence.patch` in this directory (`git diff` of the build tree against
 the pinned commit, `share/` excluded but for `share/methods`; `git add -N` the
@@ -238,11 +245,11 @@ GFN2 parameters (`share/xtb`), the D4 tables (`share/dftd4`), def2-SVP
 
 | file | raw | gzip | md5 |
 |---|---|---|---|
-| `occjs.wasm` | 8.20 MB | 1.96 MB | `778357e7bc39a8a14414007bb786e5e4` |
+| `occjs.wasm` | 8.23 MB | 1.97 MB | `f5660651b85e45e68e92fb9b00c0f081` |
 | `occjs.data` | 0.57 MB | 0.11 MB | `8327cc219e875c83236cc0061abe2193` |
 | `occjs.js` | 0.14 MB | 0.03 MB | `6149030fef98f5f27075944c63342b4b` |
-| `threads/occjs.wasm` | 8.46 MB | 2.07 MB | `22eee4819124e3a0c4dec40efc319369` |
-| `threads/occjs.js` | 0.16 MB | 0.04 MB | `d5185ae347b9f4c3f7fc7bf7518e46a7` |
+| `threads/occjs.wasm` | 8.47 MB | 2.08 MB | `7b85a0608fc00f787f761b2a526386af` |
+| `threads/occjs.js` | 0.16 MB | 0.04 MB | `e40b1013ce49f2df34b1e75f196332e2` |
 
 About **2.1 MB gzip** in total, either way, loaded at startup. The two engines before it came to 2.8 MB, 1.3 of them at startup.
 
