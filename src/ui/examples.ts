@@ -6,8 +6,8 @@ export interface Example {
   /**
    * The multiplicity of the reference calculation, when it is not a singlet.
    * A MOL block cannot say, so an example whose structure came from an
-   * open-shell calculation says here — the MO panel then shows the ladder
-   * without occupancies rather than a closed-shell filling it does not have.
+   * open-shell calculation says here, and every method runs it so. Left out, it
+   * is run as a singlet: O₂ was, until 2026-12-26.
    */
   multiplicity?: number;
   /** A fact the structure teaches that a student could mistake for an error,
@@ -215,7 +215,8 @@ const N2 = HEADER + `  2  1  0  0  0  0  0  0  0  0999 V2000
 M  END
 `;
 
-// Diatomic oxygen — sp², double bond
+// Diatomic oxygen — sp², double bond; a triplet, its two highest electrons one
+// to each π* orbital
 const O2 = HEADER + `  2  1  0  0  0  0  0  0  0  0999 V2000
    -0.5967    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
     0.5967    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
@@ -625,7 +626,7 @@ export const EXAMPLE_GROUPS: { label: string; examples: Example[] }[] = [
       { name: 'Formaldehyde (H₂CO)', mol: FORMALDEHYDE },
       { name: 'Methyl isocyanate (CH₃NCO)', mol: METHYL_ISOCYANATE, note: ISOCYANATE_BENT },
       { name: 'Nitrogen (N₂)', mol: N2 },
-      { name: 'Oxygen (O₂)', mol: O2 },
+      { name: 'Oxygen (O₂)', mol: O2, multiplicity: 3 },
       { name: 'Ozone (O₃)', mol: OZONE },
     ],
   },

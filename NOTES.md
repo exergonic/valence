@@ -7739,3 +7739,12 @@ ours are Mulliken's, the π orbitals b₁ and a₂.
 
 Formaldehyde's LUMO: 84 kcal/mol with Hartree–Fock, 24 with ωB97X-D, −183 with
 GFN2-xTB. None of the three gaps is an excitation energy.
+
+## The O₂ example is a triplet again (2026-12-26)
+
+Its geometry is a triplet's (ORCA's ωB97X-D3/def2-TZVP minimum, 0.5967 Å from
+the centre; run again, the same), but the example did not say so. Extended Hückel
+never needed it: it has no spin, and refuses the half-filled π* pair by itself.
+GFN2-xTB does need it, and ran the default singlet: both π* at
+occupation 1.00 with no spin to show for it, 16 kcal/mol above the triplet. O₂ sketched by the user is still a singlet until a triplet is chosen
+beside Refine, by the rule for every sketch.

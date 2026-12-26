@@ -26,6 +26,17 @@ describe('the spin multiplicity', () => {
     expect(example.multiplicity).toBe(3);
   });
 
+  it('is oxygen’s too: O₂ has an unpaired electron in each π*', async () => {
+    const oxygen = EXAMPLES.find((e) => e.name.startsWith('Oxygen'))!;
+    expect(oxygen.multiplicity).toBe(3);
+    const { propertiesAt } = await import('../src/geometry/gfn2-refine.worker');
+    const { alpha, beta, spin } = (await propertiesAt({ ...parseMolBlock(oxygen.mol), multiplicity: 3 }, vendorFile))!;
+    const electrons = (set: { occupations: number[] }) => set.occupations.reduce((sum, o) => sum + o, 0);
+    expect(electrons(alpha)).toBeCloseTo(7, 6);
+    expect(electrons(beta!)).toBeCloseTo(5, 6);
+    spin!.forEach((s) => expect(s).toBeCloseTo(1, 3));
+  });
+
   it('survives the symmetry kick, the hydrogen fill and the embedder', () => {
     expect(breakSymmetry(triplet).multiplicity).toBe(3);
     expect(fillMissingHydrogens(triplet).multiplicity).toBe(3);
