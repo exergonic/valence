@@ -511,6 +511,7 @@ Decided with the user 2026-10-26.
 | Lint | `bun run lint` |
 | Typecheck | `bunx tsc --noEmit` |
 | Smoke test (the app, end to end) | `bun run smoke [url]` — needs `bun run dev`, or a URL (the live site) |
+| Retake the README's pictures | `bun run screens [name]` — needs `bun run dev`; look at each before committing it |
 
 ## Known limitations
 Deliberate; the evidence is in NOTES.md or the test named.

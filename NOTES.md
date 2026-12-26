@@ -7344,8 +7344,9 @@ charges, 18 examples, faceted VSEPR lobes. It also said that no server sees
 your molecules, which was never so: a build asks PubChem, then CIR. Checked in
 the browser: "Build locally" makes no request off the site, through every view.
 
-The pictures were taken as on 2026-10-07 (above), through the smoke test's own
-`browser.ts`, with what is new since:
+The pictures are taken by `bun run screens` (`scripts/readme-screens/`), which
+keeps the method of 2026-10-07 (above) on the smoke test's own `browser.ts`:
+six browsers at once, 65 s for all twenty. What is new since:
 - A surface is not there when the view is. Wait for a mesh in the scene with
   `userData.lobeType` `'orbital'` or `'esp'`; it took 1 to 7 s with five
   browsers at once. The first pass photographed bare molecules.
