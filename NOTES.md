@@ -7581,3 +7581,38 @@ agree to its last digit. Past xenon QE's figures, rounded to bohr, are 0.1 % off
 those are solved from Gaussian's two separations, and come out as round
 numbers (Cs 315.275, 1.8018 Å). The lanthanides needed SDD there, Gaussian 09
 having no def2-SVP for them; the term does not depend on the basis.
+
+## Threads (2026-12-26)
+
+Cloudflare can send the two headers that let a page share memory between
+threads, GitHub Pages cannot, so the engine is built twice from one source and
+the browser loads the one it can run. The user asked for a setting like
+lichess's for Stockfish, defaulting to what the machine has.
+
+**What it gains**, ωB97X-D/def2-SVP, i5-14400F (10 cores, 16 threads):
+
+| | 1 thread | 4 | 8 | 16 |
+|---|---|---|---|---|
+| propene, SCF in Node | 4.2 s | 1.3 | 0.86 | 0.68 |
+| benzene, SCF in Node | 13.9 s | | 2.6 | 2.0 |
+| benzene, the whole run in the app | 19 s | 6 | | 3 |
+
+Energies agree to 1e-11 Eh. The last threads add little and take nothing: with
+all 16 at work the page still drew a frame every 7 ms, so the default is all of
+them. The estimate behind the 15 s gate needed no change, its probe being
+threaded too; benzene now runs unasked.
+
+**OCC past six threads ran on one**, silently: its own build file says so of its
+command-line program. A thread is started by the module's own thread, from its
+event loop, and oneTBB has its workers start one another, so inside one long
+call the first of them waits for a turn that never comes. `wakeThreads()` is
+called between turns until every thread has answered.
+
+**GFN2 gains little.** Its energy and gradient are serial in OCC, so an
+optimisation and the Thermo view's Hessian take as long as before; only its ESP
+and CHELPG are quicker. The Hessian is a set of separate gradients, and could be
+shared out among threads: not done.
+
+**Memory.** Sixteen idle threads add some 50 MB of working set to an engine.
+Windows reserves far more for their stacks (500 MB an engine), which is not
+memory in use.

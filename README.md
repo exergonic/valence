@@ -167,7 +167,7 @@ GFN2-xTB is a fast semiempirical method. It usually gets shapes right, across mo
 
 | Platform | Where | |
 |---|---|---|
-| 🌐 **Web** | [exergonic.github.io/valence](https://exergonic.github.io/valence)<br/>or [valence.thebillywayne.workers.dev](https://valence.thebillywayne.workers.dev/) | The same app at either address, always the latest. Nothing to install; it runs in any modern browser. |
+| 🌐 **Web** | [exergonic.github.io/valence](https://exergonic.github.io/valence)<br/>or [valence.thebillywayne.workers.dev](https://valence.thebillywayne.workers.dev/) | The same app at either address, always the latest. Nothing to install; it runs in any modern browser. The second is faster for Hartree–Fock and ωB97X-D: it can use every core of your computer, and GitHub's pages can use only one. |
 | 🪟 **Windows** | [Releases](https://github.com/exergonic/valence/releases) | An installer built with Tauri v2: the app in its own window, with no telemetry. The current one, 1.0.0-beta.2 of October 2026, is older than the web app and lacks much of what is shown here. |
 
 ### Keyboard
@@ -263,7 +263,7 @@ The rules the code keeps are in [AGENTS.md](./AGENTS.md); the reasons and measur
 
 ## License
 
-Valence is [MIT-licensed](./LICENSE). The two OCC engines in `vendor/` are LGPL-3.0-or-later; their READMEs say where the source is and how to rebuild them.
+Valence is [MIT-licensed](./LICENSE). The OCC engine in `vendor/` is LGPL-3.0-or-later; its README says where the source is and how to rebuild it.
 
 ---
 

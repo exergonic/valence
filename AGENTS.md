@@ -302,6 +302,11 @@ Made with the user; the reasons are in NOTES.md under the date.
   general-chemistry student needs; more is there the deeper one digs —
   behind a click, a fold, a hover — and every layer is exact, never a
   simplification that the next layer contradicts.
+- **Threads** (2026-12-26): the engine uses every thread the machine has,
+  unless the reader sets fewer under Settings, a slider of one to all of them,
+  remembered. Never more than the browser reports. Where the page may not
+  share memory (GitHub Pages) it runs on one, and the slider says so. The
+  results are the same on any number.
 - **Projector mode** (2026-11-16): the A+ button under Settings (or P), a
   toggle, remembered — the one global setting outside the drawer, so a
   lesson needs no detour. It enlarges what a class reads (the inspector, the
@@ -375,8 +380,8 @@ Each module's header comment says what it does and why; this list says where.
   `def2-single-point.ts` + `.worker.ts` (Hartree–Fock and ωB97X-D, on demand),
   `esp-surface.ts` (the 0.001 au surface any method's density gives),
   `orbital-surface.ts` (an orbital's surface, from any of them),
-  `load-occ.ts` (the one engine, loaded by each worker), `worker-client.ts`
-  (the workers' plumbing),
+  `load-occ.ts` (the one engine, loaded by each worker), `threads.ts` (how many
+  threads it may use), `worker-client.ts` (the workers' plumbing),
   `mmff94-molecule.ts`, `parameter-warnings.ts`, `stereo-wedge.ts`,
   `drawn-positions.ts` (where each atom was drawn, for the first view),
   `bond-integrity.ts`, `ring-pucker.ts`, `symmetrize.ts`, `symmetry-elements.ts` (the
@@ -401,7 +406,9 @@ Each module's header comment says what it does and why; this list says where.
 - `vendor/mmff94-ts-0.1.0-alpha.2.tgz` — the MMFF94 engine; Vite embeds it in
   the worker chunk, so after updating it rebuild/restart the app
 - `vendor/occ-wasm/` — the one quantum-chemistry engine (2026-12-26): OCC
-  v0.10.1 (LGPL-3) with GFN2-xTB, Hartree–Fock and ωB97X-D, downloaded once, at startup; its
+  v0.10.1 (LGPL-3) with GFN2-xTB, Hartree–Fock and ωB97X-D, downloaded once, at startup;
+  built twice from one source, without threads and with (`threads/`), always
+  both together; its
   `README.md` is the build recipe, `occ-valence.patch` the complete source
   modification. Vite emits the wasm and data as hashed assets.
 
@@ -451,6 +458,10 @@ Each module's header comment says what it does and why; this list says where.
   code. A push to `main` deploys to Cloudflare and GitHub Pages (2026-12-25).
   Cloudflare serves from the root of its domain, GitHub Pages from
   `/valence/`, so no path in the app may assume either.
+- **The page is cross-origin isolated** (2026-12-26), which threads need:
+  `public/_headers` has Cloudflare send the two headers, `vite.config.ts` the
+  dev and preview servers. Anything loaded from another site must therefore be
+  fetched with CORS, as PubChem and CIR are, or carry the header that allows it.
 - The render pipeline is state-driven: change a toggle → rebuild → one
   frame, drawn on demand (`src/render/rebuild.ts`); a single facade in
   `src/render/` with separate modules for atoms, bonds and orbitals (MolView's
