@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { parseMolBlock } from '../src/mol-parser';
 import { stereodescriptors } from '../src/chem/stereodescriptors';
 import { localGeometry, onCpuClock } from './helpers/local-geometry';
-import { BETA_LACTOSE, SUCROSE_NO_WEDGES } from './references/sketches';
+import { BETA_LACTOSE, SUCROSE, SUCROSE_NO_WEDGES } from './references/sketches';
 
 describe('a disaccharide, built locally', () => {
   it('sucrose without stereochemistry is optimised, not set aside', async () => {
@@ -19,11 +19,14 @@ describe('a disaccharide, built locally', () => {
     expect(built?.gfn2?.converged).toBe(true);
   }, 180_000);
 
-  it('lactose keeps its ten stereocentres as drawn', async () => {
-    const built = await onCpuClock(() => localGeometry(parseMolBlock(BETA_LACTOSE)));
+  it.each([
+    ['sucrose', 'nine', SUCROSE, 'RRRRSSSSS'],
+    ['lactose', 'ten', BETA_LACTOSE, 'RRRRRRRSSS'],
+  ])('%s keeps its %s stereocentres as drawn', async (_, _count, sketch, descriptors) => {
+    const built = await onCpuClock(() => localGeometry(parseMolBlock(sketch)));
     expect(built?.engine).toBe('gfn2');
     expect(built?.gfn2?.converged).toBe(true);
     // OpenChemLib's descriptors for the SMILES the sketch was drawn from
-    expect(stereodescriptors(built!.molecule)?.centres.map((c) => c.descriptor).sort().join('')).toBe('RRRRRRRSSS');
+    expect(stereodescriptors(built!.molecule)?.centres.map((c) => c.descriptor).sort().join('')).toBe(descriptors);
   }, 180_000);
 });

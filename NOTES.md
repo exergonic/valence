@@ -7675,10 +7675,11 @@ bicyclohexyl 34 → 11, menthol 22 → 16, sucrose fails → 28, maltose fails �
 lactose (wedged) → 18, sucrose (wedged) → 82. Cholesterol, 74 atoms, takes 17 s
 alone.
 
-**Open: the chair of a ring that carries another ring.** The rule weighs an
-axial group by all its heavy atoms, so sucrose's fructose (12) outweighs a CH₂OH
-and three OHs, and its glucose starts, and stays, in the chair with those four
-axial. Counting only the atom on the ring and those bonded to it (tert-butyl 4,
-isopropyl 3, OR 2, OH 1) takes the other chair, 8 kcal/mol lower and the
-one sucrose has in its crystal, in 48 steps for 82, and passes every ring-flip test. It changes a rule in AGENTS.md, so it
-waits for the user.
+**A group is as bulky as it is near the ring** (the user's decision, the same
+day). An axial group was weighed by all its heavy atoms, so sucrose's fructose
+(12) outweighed a CH₂OH and three OHs, and its glucose started, and stayed, in
+the chair with those four axial; a hexyl chain outweighed a tert-butyl. Counted
+now are the atom on the ring and those bonded to it: tert-butyl 4, isopropyl 3,
+an ethyl or OR 2, a methyl or OH 1. Sucrose takes the chair it has in its
+crystal, 8 kcal/mol lower by GFN2-xTB, in 48 steps for 82. Every chair pinned in
+`tests/ring-flip.test.ts` is as it was.

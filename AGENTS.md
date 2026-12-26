@@ -201,8 +201,9 @@ Made with the user; the reasons are in NOTES.md under the date.
   a cyclohexane starts as a chair. The wedges still fix each centre's
   configuration; the ring's conformation is chosen for it — a six-membered
   ring on its own in the chair with the fewer heavy atoms axial, each group
-  weighed by its heavy atoms (the textbook rule that bulky groups go
-  equatorial; `tests/ring-flip.test.ts`). Acyclic bonds keep the rule above.
+  weighed by those near the ring, the atom on it and the ones bonded to that
+  (2026-12-26: *tert*-butyl 4, OR 2, OH 1; the textbook rule that bulky groups
+  go equatorial; `tests/ring-flip.test.ts`). Acyclic bonds keep the rule above.
 - **Keep optimising** (2026-10-24): a free run that stops short offers it in
   the header — another run from the best structure reached, with a fresh
   budget, as often as the user likes; no unlimited mode.

@@ -21,6 +21,7 @@ import {
   METHYLCYCLOHEXANE, CIS_1_2_DIMETHYLCYCLOHEXANE, TRANS_1_2_DIMETHYLCYCLOHEXANE, CIS_1_3_DIMETHYLCYCLOHEXANE,
   TRANS_1_3_DIMETHYLCYCLOHEXANE, CIS_1_4_DIMETHYLCYCLOHEXANE, TRANS_1_4_DIMETHYLCYCLOHEXANE, MENTHOL,
   CIS_4_TERT_BUTYLCYCLOHEXANOL, BETA_D_GLUCOSE, ALPHA_D_GLUCOSE, TRANS_DECALIN, CYCLOHEXENE, NORBORNANE,
+  CIS_1_TERT_BUTYL_4_HEXYLCYCLOHEXANE, SUCROSE,
 } from './references/sketches';
 
 const KCAL_PER_HARTREE = 627.509474;
@@ -73,6 +74,26 @@ describe('the chair a local build starts in', () => {
     const positions = heavy(m);
     expect(positions.find((p) => m.atoms[p.substituent].element === 'C')!.axial).toBe(false);
     expect(positions.find((p) => m.atoms[p.substituent].element === 'O')!.axial).toBe(true);
+  });
+});
+
+describe('a group is as bulky as it is near the ring', () => {
+  /** The ring atoms' axial groups, by the atom on the ring and what it carries. */
+  const axial = (m: Molecule) => heavy(m).filter((p) => p.axial).map((p) => ({
+    element: m.atoms[p.substituent].element,
+    carbons: m.bonds.filter((b) => [b.atom1Index, b.atom2Index].includes(p.substituent))
+      .map((b) => (b.atom1Index === p.substituent ? b.atom2Index : b.atom1Index))
+      .filter((i) => m.atoms[i].element === 'C').length,
+  }));
+
+  it('a tert-butyl goes equatorial before a hexyl chain, which has more atoms', () => {
+    // the axial carbon has two carbon neighbours, a chain's CH₂: the tert-butyl's has four
+    expect(axial(start(CIS_1_TERT_BUTYL_4_HEXYLCYCLOHEXANE))).toEqual([{ element: 'C', carbons: 2 }]);
+  });
+
+  it('sucrose’s glucose has the fructose axial and its other four groups equatorial', () => {
+    // the one axial group is the oxygen between the rings: a carbon on either side
+    expect(axial(start(SUCROSE))).toEqual([{ element: 'O', carbons: 2 }]);
   });
 });
 

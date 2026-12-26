@@ -238,15 +238,18 @@ export function flipChair(molecule: Molecule, ring: number[]): Molecule {
   return { ...molecule, atoms: molecule.atoms.map((a, i) => ({ ...a, x: next[i][0], y: next[i][1], z: next[i][2] })) };
 }
 
-/** How much sits axial on the ring: each axial substituent's heavy atoms,
- *  its whole group's — a tert-butyl four, a methyl or an OH one, a hydrogen
- *  none. */
+/** How much sits axial on the ring: each axial substituent's heavy atoms, the
+ *  one on the ring and those bonded to it — a tert-butyl four, an isopropyl
+ *  three, an ethyl or an OR two, a methyl or an OH one, a hydrogen none. What
+ *  lies further out swings clear of the ring: counted, it made sucrose's
+ *  fructose the bulkiest group on its glucose, and put the other four axial
+ *  to spare it. */
 export function axialLoad(molecule: Molecule, ring: number[]): number {
   const adjacent = neighbours(molecule);
+  const heavy = (i: number) => molecule.atoms[i].element !== 'H';
   return chairPositions(molecule)
-    .filter((p) => p.axial && ring.includes(p.ringAtom) && !ring.includes(p.substituent))
-    .reduce((sum, p) => sum + group(adjacent, p.substituent, p.ringAtom)
-      .filter((g) => molecule.atoms[g].element !== 'H').length, 0);
+    .filter((p) => p.axial && ring.includes(p.ringAtom) && !ring.includes(p.substituent) && heavy(p.substituent))
+    .reduce((sum, p) => sum + 1 + adjacent[p.substituent].filter((nb) => nb !== p.ringAtom && heavy(nb)).length, 0);
 }
 
 /**
