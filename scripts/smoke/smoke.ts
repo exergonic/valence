@@ -792,6 +792,39 @@ async function hartreeFockCharges(b: Browser) {
   check('Hartree–Fock: the structure card lists the run', /HF\/def2-SVP single point/.test(card), card.slice(0, 120));
 }
 
+/** The engine's threads: where the page may have them, Settings offers every
+ *  one the machine has, and ωB97X-D gives the same energy with one as with all
+ *  of them, sooner. Where it may not (GitHub Pages), the slider says so. */
+async function engineThreads(b: Browser) {
+  const runWith = async (threads: string) => {
+    await b.open(url);
+    await b.run(`const t = document.getElementById('ctrl-threads'); t.value = ${threads}; t.dispatchEvent(new Event('input'));`);
+    await pickExample(b, 'But-1-en-3-yne (H₂C=CH-C≡CH)');
+    await view(b, 'charge');
+    const clicked = Date.now();
+    await b.run(`document.querySelector('#charge-method-row [data-method="wb97xd"]').click();`);
+    let row = '';
+    for (; !row && Date.now() - clicked < 60_000; await sleep(100)) {
+      // a run over 15 s waits for the button
+      row = await b.run(`const go = document.getElementById('def2-compute'); if (/^Compute/.test(go.textContent)) go.click();
+        return document.querySelector('#structure-facts [data-def2]')?.textContent ?? '';`);
+    }
+    return { energy: /−[\d.]+ Eh/.exec(row)?.[0], seconds: (Date.now() - clicked) / 1000 };
+  };
+  await b.open(url);
+  const { isolated, cores, disabled, max } = await b.run(`const t = document.getElementById('ctrl-threads');
+    return { isolated: crossOriginIsolated, cores: navigator.hardwareConcurrency, disabled: t.disabled, max: Number(t.max) };`);
+  if (!isolated) {
+    check('Threads: a page that may not share memory offers one', disabled && max === 1, `max ${max}`);
+    return;
+  }
+  check('Threads: Settings offers all the machine has', max === cores && !disabled, `${max} of ${cores}`);
+  const one = await runWith('1');
+  const all = await runWith('t.max');
+  check('Threads: ωB97X-D gives the same energy with one as with all', !!one.energy && one.energy === all.energy, `${one.energy}, ${all.energy}`);
+  check('Threads: all are faster than one', cores === 1 || all.seconds < 0.8 * one.seconds, `${one.seconds.toFixed(1)} s, ${all.seconds.toFixed(1)} s`);
+}
+
 async function loadsCleanWhenNarrow() {
   const narrow = await launchBrowser(800, 870, 1);
   try {
@@ -816,7 +849,7 @@ try {
 // first atom where it is clicked, and the CH4 bug of 2026-10-06 did not show.
 const b = await launchBrowser(1600, 1000, 1.5);
 try {
-  for (const part of [examplesInEveryView, sketchedBuilds, sketcherFirstAtom, sketcherDragAndDrop, sketcherMoveAndClean, sketcherFunctionalGroup, sketcherRefusedCharges, sketcherRadicalKeepsYlide, sketcherCarbene, orbitalListStaysPut, lewisStructureDonation, thermoView, hartreeFockCharges, hartreeFockOrbitals]) {
+  for (const part of [examplesInEveryView, sketchedBuilds, sketcherFirstAtom, sketcherDragAndDrop, sketcherMoveAndClean, sketcherFunctionalGroup, sketcherRefusedCharges, sketcherRadicalKeepsYlide, sketcherCarbene, orbitalListStaysPut, lewisStructureDonation, thermoView, hartreeFockCharges, hartreeFockOrbitals, engineThreads]) {
     if (only && part.name !== only) continue;
     try {
       await part(b);

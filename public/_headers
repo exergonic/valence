@@ -1,0 +1,6 @@
+# Cloudflare sends these with every file (GitHub Pages reads no such file).
+# They set the page apart from other sites' windows and resources, which is a
+# browser's condition for letting the engine's threads share one memory.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

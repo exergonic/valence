@@ -27,7 +27,7 @@ import { cm5Corrections, cm5Covers, hirshfeldCharges, sphericalDensity, type Rad
 import { chelpgPoints, fitChargesToPotential } from '../chem/charge-model/esp-fit';
 import { alignToPrincipalAxes } from '../chem/extended-huckel/align-principal-axes';
 import { naturalSpace, type GaussianSpace, type NaturalSpace, type ShellFunction } from '../chem/localized-orbitals/natural-atomic-orbitals';
-import { loadOcc } from './load-occ';
+import { allowThreads, loadOcc } from './load-occ';
 import { densitySurface, occPoints, type DensityGrid } from './esp-surface';
 import { traceOrbital, type OrbitalGrid, type OrbitalSurface, type OrbitalSurfaceRequest } from './orbital-surface';
 
@@ -394,8 +394,9 @@ export async function electronsOnGrid(molecule: Molecule, locateFile: (path: str
 
 type Task = 'load' | 'single-point' | 'seconds' | 'surface';
 
-self.onmessage = async (e: MessageEvent<{ id: number; task: Task; method?: Def2Method; molecule?: Molecule; surface?: OrbitalSurfaceRequest }>) => {
-  const { id, task, method, molecule, surface } = e.data;
+self.onmessage = async (e: MessageEvent<{ id: number; threads: number; task: Task; method?: Def2Method; molecule?: Molecule; surface?: OrbitalSurfaceRequest }>) => {
+  const { id, threads, task, method, molecule, surface } = e.data;
+  allowThreads(threads);
   try {
     const result = task === 'load' ? (await loadOcc(), true)
       : task === 'seconds' ? await def2Seconds(method!, molecule!)

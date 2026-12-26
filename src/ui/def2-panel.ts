@@ -205,6 +205,11 @@ export function setupDef2Panel(ctx: SceneContext): void {
   for (const chooser of document.querySelectorAll('#model-views [data-model], #charge-method-row [data-method], #mo-source-row [data-method]')) {
     chooser.addEventListener('click', () => void update());
   }
+  // another number of threads is another time: what was estimated is dropped
+  document.getElementById('ctrl-threads')!.addEventListener('change', () => {
+    for (const method of METHODS) runs[method].estimates = new WeakMap();
+    void update();
+  });
   const sceneBuilt = ctx.onSceneBuilt;
   ctx.onSceneBuilt = () => {
     sceneBuilt();

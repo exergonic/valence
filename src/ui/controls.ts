@@ -5,6 +5,7 @@ import { hexToHsv, COLOR_PRESETS } from '../render/color-schemes';
 import { kekulizeSmiles } from '../chem/kekulize-smiles';
 import { espColor } from '../chem/charge-model/esp';
 import { lowestMultiplicity } from '../chem/elements';
+import { engineThreads, maxThreads, setEngineThreads } from '../geometry/threads';
 import type { Molecule } from '../mol-parser';
 import { collectSdfData, sdfDataFields, type SdfField } from './sdf-data';
 import { vecSub, vecDot, vecLength, dihedralAngle, type Vec3 } from '../utils/vec3';
@@ -140,6 +141,23 @@ export function setupControls(ctx: SceneContext): { measure: MeasureTool } {
   bondScale.addEventListener('input', () => {
     ctx.display.bondScale = parseFloat(bondScale.value);
     rerender();
+  });
+
+  // Threads — the engine's, from its next calculation on. Where the page may
+  // have only one, the slider says so instead of moving.
+  const threads = document.querySelector<HTMLInputElement>('#ctrl-threads')!;
+  const threadsShown = document.getElementById('threads-shown')!;
+  const showThreads = () => { threadsShown.textContent = `${threads.value} of ${threads.max}`; };
+  threads.max = String(maxThreads());
+  threads.value = String(engineThreads());
+  threads.disabled = maxThreads() === 1;
+  document.getElementById('threads-note')!.textContent = maxThreads() === 1
+    ? 'This site or browser allows the engine one thread.'
+    : 'Used from the next calculation on.';
+  showThreads();
+  threads.addEventListener('input', () => {
+    setEngineThreads(parseInt(threads.value, 10));
+    showThreads();
   });
 
   // Representation: ball and stick, stick, or space-filling

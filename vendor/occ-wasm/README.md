@@ -71,16 +71,16 @@ Only the `core`, `xtb`, `opt` and Valence's own binding sources are compiled —
 `JS_BINDING_SOURCES` lists `js/core_bindings.cpp`, `js/xtb_bindings.cpp`,
 `js/opt_bindings.cpp` and `js/valence_qm_bindings.cpp` (the rest still link ~0.5 MB of dead glue); the `fromXyzFile`/`fromXyzString` Molecule bindings are
 removed (the app builds molecules from atoms); the allocator is emscripten's
-default (no `MALLOC=mimalloc`, which costs size for no single-threaded gain).
+default (no `MALLOC=mimalloc`, which costs size for no single-threaded gain) but
+in the threaded build (step 3g).
 
-Thread support is removed at the link. TBB is linked by archive path
+Thread support is removed at the link unless asked for (step 3g). TBB is linked by archive path
 (`$<TARGET_FILE:TBB::tbb>`, headers stay available) instead of `TBB::tbb`,
 `Threads::Threads` is dropped from `occ_core`, `_subprocess` and
 `occ_isosurface`, and `spdlog`'s `Threads::Threads` interface is reduced to
 `fmt::fmt` — any `-pthread` on the link forces shared wasm memory, which needs
-COOP/COEP headers no static host serves, so without this the module cannot
-even instantiate in production browsers. The engine is single-threaded
-throughout.
+COOP/COEP headers GitHub Pages does not serve, so without this the module could
+not even instantiate there.
 
 **3. Prune `src/js/xtb_bindings.cpp`.** Drop the nine bindings that name types
 from the stubbed modules: `fromDimer`, `fromCrystal`, `toCrystal`,
@@ -154,7 +154,19 @@ off its second derivatives (`DISABLE_FXC`), which the SCF does not use.
 `share/methods/dft_methods.json` then defines `wb97x-d` and nothing else;
 another functional needs a line there and one in the tables.
 
-The complete set of source modifications — steps 2–3f — is
+**3g. Threads, as a second build (2026-12-26).** `-DVALENCE_THREADS=ON` compiles
+and links with `-pthread`, `MALLOC=mimalloc` (the default allocator's one lock
+serialises the grid code) and `PTHREAD_POOL_SIZE=Module.threadPool`. A thread can
+start only while the module's own thread is in its event loop, and oneTBB's
+workers start one another, so a long first call past about six threads ran on
+one, silently. Hence `wakeThreads()`, in this build alone: it returns how many
+threads answered, and the app calls it between turns of the loop until all have
+(`src/geometry/load-occ.ts`), some 65 ms for 16. The density and the orbitals at
+points, serial upstream, are shared out in blocks of 512 points
+(`valence_qm_bindings.cpp`, `xtb_calculator.cpp`), in both builds: smaller
+blocks are faster on one thread too.
+
+The complete set of source modifications — steps 2–3g — is
 `occ-valence.patch` in this directory (`git diff` of the build tree against
 the pinned commit, `share/` excluded but for `share/methods`; `git add -N` the
 new files first): `git apply occ-valence.patch` on a
@@ -175,6 +187,11 @@ emcmake cmake . -Bwasm -DCMAKE_BUILD_TYPE=Release -DUSE_OPENMP=OFF -GNinja \
   -DCMAKE_C_FLAGS="-msimd128"
 cmake --build wasm --target occjs
 ```
+
+For the threaded build, the same with `-Bwasm-mt` and `-DVALENCE_THREADS=ON`; its
+`occjs.js` and `occjs.wasm` go in `threads/`, and its `occjs.data` is the same
+file. Rebuild both whenever the source changes. (To spare the downloads, point
+each `-DCPM_<name>_SOURCE` at the first build's `wasm/_deps/<name>-src`.)
 
 Two deliberate deviations from upstream's own `scripts/build_wasm.sh`, beyond the
 patches above:
@@ -205,10 +222,9 @@ compiler (none does today).
 
 `occjs.wasm` (the engine), `occjs.js` (the emscripten glue) and `occjs.data`
 (the preloaded `share/` tree, mounted at `/`). Only the `occjs` target is
-built. The engine is single-threaded because the link carries no `-pthread`
-(see the threading note below); a threaded build needs `SharedArrayBuffer`,
-which needs COOP/COEP headers, which GitHub Pages cannot serve — single-threaded
-is what makes this deployable as a static site at all.
+built. `threads/` holds the same engine with threads, for a page that may share
+memory between them: one served with COOP and COEP headers, as Cloudflare does
+and GitHub Pages cannot. A browser downloads one or the other.
 
 Registered bindings: `core` (Molecule, Mat3N, IVec, logging, threading),
 `xtb` (the GFN2 engine), a trimmed `opt` (the optimiser the app
@@ -222,12 +238,13 @@ GFN2 parameters (`share/xtb`), the D4 tables (`share/dftd4`), def2-SVP
 
 | file | raw | gzip | md5 |
 |---|---|---|---|
-| `occjs.wasm` | 8.20 MB | 1.96 MB | `940e2b79f02ce07d32cfb8d74051705a` |
+| `occjs.wasm` | 8.20 MB | 1.96 MB | `778357e7bc39a8a14414007bb786e5e4` |
 | `occjs.data` | 0.57 MB | 0.11 MB | `8327cc219e875c83236cc0061abe2193` |
 | `occjs.js` | 0.14 MB | 0.03 MB | `6149030fef98f5f27075944c63342b4b` |
+| `threads/occjs.wasm` | 8.46 MB | 2.07 MB | `22eee4819124e3a0c4dec40efc319369` |
+| `threads/occjs.js` | 0.16 MB | 0.04 MB | `d5185ae347b9f4c3f7fc7bf7518e46a7` |
 
-About **2.1 MB gzip** in total, loaded at startup, single-threaded, on a
-static host. The two engines before it came to 2.8 MB, 1.3 of them at startup.
+About **2.1 MB gzip** in total, either way, loaded at startup. The two engines before it came to 2.8 MB, 1.3 of them at startup.
 
 ## Verification
 
@@ -376,9 +393,9 @@ The bindings are raw embind, and the units are **not** uniform:
   factory `XtbCalculator.fromMolecule(mol)`, which returns a raw pointer that the
   caller owns (`calc.delete()`). Upstream also binds `.fromDimer()` and
   `.fromCrystal()`; the xtb pruning above removes them.
-- Threading is compiled out: the link carries no `-pthread`, so the module
-  instantiates without COOP/COEP headers. `setNumThreads(1)` is still called,
-  but TBB stays linked yet idle — the engine never spawns a thread.
+- `threads/` needs `threadPool` when it is made (the most threads it will be
+  asked for), then `setNumThreads(n)` and `wakeThreads()` until it returns n
+  (step 3g). The other build has neither thread nor `wakeThreads`.
 
 - **def2 is spherical.** `AOBasis.load` gives Cartesian d and f shells unless
   `setPure(true)` is called — another basis, millihartrees from every other

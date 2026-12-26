@@ -16,10 +16,9 @@
  *     and positions() take and return BOHR. Mixing them inflates a structure
  *     by 0.529^-1 and the optimiser walks off to garbage.
  *   - the gradient is Eh/bohr, coordinate-major: Mat3N.get(coordinate, atom).
- *   - the engine is single-threaded by construction: the vendored build links
- *     without -pthread (occ-valence.patch), because a threaded build needs
- *     SharedArrayBuffer, which needs COOP/COEP headers, which GitHub Pages
- *     cannot set.
+ *   - GFN2's energy and gradient run on one thread whichever build is loaded
+ *     (load-occ.ts); only its potential, density and orbitals at points are
+ *     shared among them.
  *   - the preloaded share/ tree is mounted at '/'.
  */
 import { fillMissingHydrogens } from '../chem/fill-hydrogens';
@@ -41,7 +40,7 @@ import {
   type OptimizationResult,
 } from 'mmff94-ts';
 import { toMMFFMol } from './mmff94-molecule';
-import { loadOcc } from './load-occ';
+import { allowThreads, loadOcc } from './load-occ';
 import type { Molecule } from '../mol-parser';
 
 // The library is only the stepper here — the energy and gradient are GFN2's —
@@ -1399,8 +1398,9 @@ function describeError(error: unknown): string {
   return 'an unexpected error';
 }
 
-self.onmessage = async (e: MessageEvent<{ id: number; task: Task; molecule?: Molecule; surface?: OrbitalSurfaceRequest; key?: number }>) => {
-  const { id, task, molecule, surface, key } = e.data;
+self.onmessage = async (e: MessageEvent<{ id: number; threads: number; task: Task; molecule?: Molecule; surface?: OrbitalSurfaceRequest; key?: number }>) => {
+  const { id, threads, task, molecule, surface, key } = e.data;
+  allowThreads(threads);
   try {
     const result = await run(task, id, molecule, surface, key);
     self.postMessage({ id, result });

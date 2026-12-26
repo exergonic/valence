@@ -594,6 +594,17 @@
           </details>
 
           <details class="ctrl-group" open>
+            <summary>Engine</summary>
+            <div class="ctrl-section">
+              <label class="ctrl-slider" title="How many processor threads GFN2-xTB, Hartree–Fock and ωB97X-D may use. More is faster; fewer leaves the processor to other programs. The results are the same.">
+                <span>Threads: <output id="threads-shown"></output></span>
+                <input type="range" id="ctrl-threads" min="1" step="1" />
+              </label>
+              <p id="threads-note" class="measure-hint"></p>
+            </div>
+          </details>
+
+          <details class="ctrl-group" open>
             <summary>Tools</summary>
             <div class="ctrl-section">
               <span class="ctrl-label">Annotations</span>

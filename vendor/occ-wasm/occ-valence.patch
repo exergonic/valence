@@ -29,10 +29,25 @@ index 8117dd3d1..ef91f9185 100644
      target_link_libraries(Libxc::xc INTERFACE xc)
      target_include_directories(
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 6edb00936..707921184 100644
+index 6edb00936..0b93bbe30 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -258,6 +258,12 @@ if(BUILD_UNIFIED_LIB)
+@@ -227,6 +227,14 @@ if(${EMSCRIPTEN})
+         -fexceptions
+     )
+ 
++    # Valence: two engines from one tree. The default build carries no -pthread
++    # and runs on any static host; this one shares its memory between threads,
++    # which a page may do only when served with the COOP and COEP headers.
++    option(VALENCE_THREADS "Build occjs with threads" OFF)
++    if(VALENCE_THREADS)
++        add_compile_options(-pthread)
++    endif()
++
+     # Set Emscripten-specific linker flags
+     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -s NO_EXIT_RUNTIME=1")
+     set(CMAKE_EXE_LINKER_FLAGS
+@@ -258,6 +266,12 @@ if(BUILD_UNIFIED_LIB)
  else()
      add_subdirectory(3rdparty EXCLUDE_FROM_ALL)
  endif()
@@ -95,7 +110,7 @@ index 1d112b048..9dee3d03b 100644
  
  # Disable Unity Build for ONLY this target
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 55327bd10..933365dd8 100644
+index 55327bd10..3843f5efb 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
 @@ -88,21 +88,10 @@ endif()
@@ -131,7 +146,7 @@ index 55327bd10..933365dd8 100644
  
  # Link against the core OCC libraries
  target_link_libraries(occjs PUBLIC
-@@ -139,7 +128,7 @@ target_link_libraries(occjs PUBLIC
+@@ -139,9 +128,19 @@ target_link_libraries(occjs PUBLIC
  # serialises the threaded grid code -- urea B3LYP/6-31G(d,p) went 4.1 s -> 1.8 s
  # at 4 threads (1 thread unchanged, energy to 6e-10 Ha, +0.5% wasm size).
  set_target_properties(occjs PROPERTIES
@@ -139,8 +154,20 @@ index 55327bd10..933365dd8 100644
 +    LINK_FLAGS "-s MODULARIZE=1 -s EXPORT_NAME=\"createOccModule\" -s EXPORT_ES6=1 -s ENVIRONMENT=\"web,worker,node\" -s ALLOW_MEMORY_GROWTH=1 -s MAXIMUM_MEMORY=4GB -s STACK_SIZE=8MB -s DISABLE_EXCEPTION_CATCHING=0 -s EXPORT_EXCEPTION_HANDLING_HELPERS=1 -fexceptions --bind -s EXPORTED_RUNTIME_METHODS=['FS','getExceptionMessage'] --preload-file ${CMAKE_SOURCE_DIR}/share@/"
  )
  
++# Valence: the threaded build. A thread needs a turn of the event loop to
++# start, which an SCF, one synchronous call, never gives, so they are all
++# started with the module: Module.threadPool of them, set by the page.
++# mimalloc: the default allocator takes one lock per allocation, which
++# serialises the threaded grid code.
++if(VALENCE_THREADS)
++    set_property(TARGET occjs APPEND_STRING PROPERTY LINK_FLAGS
++        " -pthread -s PTHREAD_POOL_SIZE=Module.threadPool -s MALLOC=mimalloc")
++endif()
++
  # Set output file extension
-@@ -168,7 +157,7 @@ target_link_libraries(occ.wasm PUBLIC
+ set_target_properties(occjs PROPERTIES SUFFIX ".js")
+ 
+@@ -168,7 +167,7 @@ target_link_libraries(occ.wasm PUBLIC
  # (works identically in node, browser and workers — no global `Module` injection).
  # -lnodefs.js lets the node CLI wrapper mount the real filesystem.
  set_target_properties(occ.wasm PROPERTIES
@@ -308,10 +335,10 @@ index 42c0f64ef..feb1600cd 100644
 +}
 diff --git a/src/js/valence_qm_bindings.cpp b/src/js/valence_qm_bindings.cpp
 new file mode 100644
-index 000000000..fe1c37b2f
+index 000000000..0c6c44959
 --- /dev/null
 +++ b/src/js/valence_qm_bindings.cpp
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,223 @@
 +// VALENCE: what the app calls of OCC's Hartree-Fock and Kohn-Sham DFT, and
 +// nothing else. Upstream's qm_bindings.cpp and dft_bindings.cpp also register
 +// gradients, Hessians, external potentials and file formats; a registered
@@ -319,6 +346,9 @@ index 000000000..fe1c37b2f
 +// upstream's where upstream has the function.
 +#include "valence_qm_bindings.h"
 +#include <emscripten/bind.h>
++#include <atomic>
++#include <chrono>
++#include <occ/core/parallel.h>
 +#include <occ/dft/dft.h>
 +#include <occ/gto/density.h>
 +#include <occ/gto/gto.h>
@@ -340,8 +370,37 @@ index 000000000..fe1c37b2f
 +
 +namespace {
 +
-+// Points per block: a block's basis values are points x functions doubles.
-+constexpr Eigen::Index POINT_BLOCK = 1024;
++// Points per block: a block's basis values are points x functions doubles, and
++// a block is what one thread takes at a time.
++constexpr Eigen::Index POINT_BLOCK = 512;
++
++// The points in blocks, shared among the threads: work(first point, count).
++template <typename Work> void for_each_block(Eigen::Index points, Work &&work) {
++  occ::parallel::parallel_for(
++      size_t(0), size_t((points + POINT_BLOCK - 1) / POINT_BLOCK),
++      [&](size_t block) {
++        const Eigen::Index start = block * POINT_BLOCK;
++        work(start, std::min(POINT_BLOCK, points - start));
++      });
++}
++
++// The density at points (bohr), a row per point: rho and, with derivatives =
++// 1, d/dx, d/dy, d/dz. An open shell's alpha rows come first, then its beta.
++Mat electron_density(const Wavefunction &wfn, const Mat3N &points,
++                     int derivatives) {
++  if (derivatives > 1)
++    throw std::runtime_error("electronDensity: first derivatives at most");
++  const Eigen::Index n = points.cols();
++  const int spins = wfn.mo.kind == SpinorbitalKind::Unrestricted ? 2 : 1;
++  Mat out(spins * n, derivatives == 1 ? 4 : 1);
++  for_each_block(n, [&](Eigen::Index start, Eigen::Index count) {
++    const Mat rho = occ::density::evaluate_density_on_grid(
++        wfn, points.middleCols(start, count), derivatives);
++    for (int s = 0; s < spins; s++)
++      out.middleRows(s * n + start, count) = rho.middleRows(s * count, count);
++  });
++  return out;
++}
 +
 +// An orbital, given by its coefficients in this basis, at points (bohr): the
 +// first row is psi and, with derivatives = 1, the next three d/dx, d/dy, d/dz.
@@ -352,17 +411,16 @@ index 000000000..fe1c37b2f
 +  const Eigen::Index n = points.cols();
 +  const bool gradient = derivatives > 0;
 +  Mat out(gradient ? 4 : 1, n);
-+  for (Eigen::Index start = 0; start < n; start += POINT_BLOCK) {
-+    const Eigen::Index count = std::min(POINT_BLOCK, n - start);
++  for_each_block(n, [&](Eigen::Index start, Eigen::Index count) {
 +    const auto values = occ::gto::evaluate_basis(
 +        basis, points.middleCols(start, count), gradient ? 1 : 0);
 +    out.block(0, start, 1, count) = (values.phi * coefficients).transpose();
 +    if (!gradient)
-+      continue;
++      return;
 +    out.block(1, start, 1, count) = (values.phi_x * coefficients).transpose();
 +    out.block(2, start, 1, count) = (values.phi_y * coefficients).transpose();
 +    out.block(3, start, 1, count) = (values.phi_z * coefficients).transpose();
-+  }
++  });
 +  return out;
 +}
 +
@@ -414,9 +472,38 @@ index 000000000..fe1c37b2f
 +      .function("wavefunction", &SCF<Method>::wavefunction);
 +}
 +
++#ifdef __EMSCRIPTEN_PTHREADS__
++// How many of the threads allowed answer a call. oneTBB's workers start one
++// another, and a thread asked for by a thread can start only while the module's
++// own thread is back in its event loop: the first calculation, one long
++// synchronous call, would run on that thread alone. So the page calls this
++// between turns of the loop until everyone answers; they stay started. Each
++// task waits for the rest, 5 ms at most, so no thread can take two.
++int wake_threads() {
++  const int wanted = occ::parallel::get_num_threads();
++  std::atomic<int> here{0};
++  const auto deadline =
++      std::chrono::steady_clock::now() + std::chrono::milliseconds(5);
++  tbb::parallel_for(
++      tbb::blocked_range<int>(0, wanted, 1),
++      [&](const tbb::blocked_range<int> &) {
++        if (std::chrono::steady_clock::now() >= deadline)
++          return;
++        ++here;
++        while (here < wanted && std::chrono::steady_clock::now() < deadline) {
++        }
++      },
++      tbb::simple_partitioner());
++  return here;
++}
++#endif
++
 +} // namespace
 +
 +void register_valence_qm_bindings() {
++#ifdef __EMSCRIPTEN_PTHREADS__
++  function("wakeThreads", &wake_threads);
++#endif
 +  enum_<SpinorbitalKind>("SpinorbitalKind")
 +      .value("Restricted", SpinorbitalKind::Restricted)
 +      .value("Unrestricted", SpinorbitalKind::Unrestricted);
@@ -444,11 +531,7 @@ index 000000000..fe1c37b2f
 +                optional_override(
 +                    [](const Wavefunction &wfn) { return wfn.mo.energies; }))
 +      .function("electronDensity",
-+                optional_override([](const Wavefunction &wfn,
-+                                     const Mat3N &points, int derivatives) {
-+                  return occ::density::evaluate_density_on_grid(wfn, points,
-+                                                                derivatives);
-+                }))
++                &electron_density)
 +      // the exact potential (e/bohr) at points (bohr): each nucleus less any
 +      // ECP core, plus the electrons
 +      .function("electricPotential",
@@ -852,10 +935,12 @@ index 42a07cf09..e9f17c151 100644
        break;
      default:
 diff --git a/src/xtb/xtb_calculator.cpp b/src/xtb/xtb_calculator.cpp
-index a2491381f..3d4e0bfa5 100644
+index a2491381f..d657c4e64 100644
 --- a/src/xtb/xtb_calculator.cpp
 +++ b/src/xtb/xtb_calculator.cpp
-@@ -2,6 +2,7 @@
+@@ -1,7 +1,9 @@
+ #include <occ/core/log.h>
++#include <occ/core/parallel.h>
  #include <occ/core/units.h>
  #include <occ/crystal/crystal.h>
  #include <occ/disp/d4.h>
@@ -863,7 +948,7 @@ index a2491381f..3d4e0bfa5 100644
  #include <occ/xtb/anisotropic.h>
  #include <occ/xtb/basis.h>
  #include <occ/xtb/camm.h>
-@@ -240,6 +241,112 @@ Mat XtbCalculator::bond_orders() const {
+@@ -240,6 +242,114 @@ Mat XtbCalculator::bond_orders() const {
                                      static_cast<int>(num_atoms()));
  }
  
@@ -911,8 +996,9 @@ index a2491381f..3d4e0bfa5 100644
 +  }
 +  const Eigen::Index n = points_bohr.cols();
 +  Mat out(4, n);
-+  constexpr Eigen::Index block = 4096;
-+  for (Eigen::Index start = 0; start < n; start += block) {
++  constexpr Eigen::Index block = 512; // what one thread takes at a time
++  occ::parallel::parallel_for(size_t(0), size_t((n + block - 1) / block), [&](size_t b) {
++    const Eigen::Index start = b * block;
 +    const Eigen::Index count = std::min(block, n - start);
 +    const auto values =
 +        occ::gto::evaluate_basis(basis, points_bohr.middleCols(start, count), 1);
@@ -920,7 +1006,7 @@ index a2491381f..3d4e0bfa5 100644
 +    out.block(1, start, 1, count) = (values.phi_x * coefficients).transpose();
 +    out.block(2, start, 1, count) = (values.phi_y * coefficients).transpose();
 +    out.block(3, start, 1, count) = (values.phi_z * coefficients).transpose();
-+  }
++  });
 +  return out;
 +}
 +
@@ -933,12 +1019,13 @@ index a2491381f..3d4e0bfa5 100644
 +  }
 +  const Eigen::Index n = points_bohr.cols();
 +  Vec out(n);
-+  constexpr Eigen::Index block = 4096;
-+  for (Eigen::Index start = 0; start < n; start += block) {
++  constexpr Eigen::Index block = 512; // what one thread takes at a time
++  occ::parallel::parallel_for(size_t(0), size_t((n + block - 1) / block), [&](size_t b) {
++    const Eigen::Index start = b * block;
 +    const Eigen::Index count = std::min(block, n - start);
 +    const auto values = occ::gto::evaluate_basis(basis, points_bohr.middleCols(start, count), 0);
 +    out.segment(start, count) = (values.phi * P).cwiseProduct(values.phi).rowwise().sum();
-+  }
++  });
 +  return out;
 +}
 +

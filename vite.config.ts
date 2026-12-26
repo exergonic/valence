@@ -28,6 +28,13 @@ const VENDOR_TYPES: Record<string, string> = {
   '.txt': 'text/plain',
 };
 
+/** What public/_headers has Cloudflare send, so that `bun run dev` and `bun run
+ *  preview` run the threaded engine too. */
+const ISOLATED = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'require-corp',
+};
+
 export default defineConfig({
   base: process.env.TAURI_ENV_PLATFORM ? '/' : '/valence/',
   build: { target: 'esnext' },
@@ -38,7 +45,9 @@ export default defineConfig({
     // Vitest's 5 s default that way. The GFN2 tests set their own, longer.
     testTimeout: 30_000,
   },
+  preview: { headers: ISOLATED },
   server: {
+    headers: ISOLATED,
     watch: {
       // The Rust build output is not the app's source, and a `tauri build`
       // holds its files locked: watching them crashed the dev server with

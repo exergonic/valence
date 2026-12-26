@@ -7,7 +7,11 @@
  * their own answer. An engine is synchronous inside its worker, so a run is
  * stopped by terminating the worker; every request in flight is rejected and
  * the next one starts a fresh worker.
+ *
+ * Each request carries the number of threads the reader allows the engine, so a
+ * change under Settings holds from the next calculation on.
  */
+import { engineThreads } from './threads';
 
 export interface WorkerClient<Progress> {
   /** Send the worker one task; the promise settles with its answer. */
@@ -67,7 +71,7 @@ export function workerClient<Progress>(start: () => Worker, unavailable: () => E
       const resolvers = Promise.withResolvers<T>();
       const id = nextId++;
       pending.set(id, { resolvers, onProgress });
-      w.postMessage({ id, ...message });
+      w.postMessage({ id, threads: engineThreads(), ...message });
       return resolvers.promise;
     },
     drop,
