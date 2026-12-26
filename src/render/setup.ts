@@ -317,7 +317,8 @@ export interface SceneContext {
   def2: Partial<Record<Def2Method, { molecule: Molecule; result: Def2SinglePoint; esp: EspSurfaceData | null }>>;
   /** Why a method's single point could not be had for this molecule; GFN2's
    *  charges, and its localized orbitals, stand in. */
-  def2Failed: Partial<Record<Def2Method, { molecule: Molecule; reason: string }>>;
+  /** `again`: nothing to do with the molecule, so it can be tried again. */
+  def2Failed: Partial<Record<Def2Method, { molecule: Molecule; reason: string; again: boolean }>>;
   /** Extracted isosurfaces, keyed by orbital and level (`mo:<index>@…`,
    *  `localized:<index>@…`, `gfn2:<run>:<orbital>@…`,
    *  `hf:<run>:<orbital>@…`, `wb97xd:…`). Each costs ~50 ms to

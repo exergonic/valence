@@ -104,8 +104,8 @@ export function setupDef2Panel(ctx: SceneContext): void {
     }
   };
 
-  const fail = (method: Def2Method, molecule: Molecule, reason: string) => {
-    ctx.def2Failed[method] = { molecule, reason };
+  const fail = (method: Def2Method, molecule: Molecule, reason: string, again = false) => {
+    ctx.def2Failed[method] = { molecule, reason, again };
     ctx.rerender();
     ctx.onDef2Orbitals();
   };
@@ -156,16 +156,32 @@ export function setupDef2Panel(ctx: SceneContext): void {
     const { name, short } = DEF2_METHOD[method];
     const failed = ctx.def2Failed[method];
     if (failed?.molecule === molecule) {
-      show(`${short} could not be run for this molecule (${failed.reason}), so GFN2-xTB’s are shown.`);
+      if (failed.again) show(`${failed.reason} GFN2-xTB’s are shown meanwhile.`, 'Try again');
+      else show(`${short} could not be run for this molecule (${failed.reason}), so GFN2-xTB’s are shown.`);
       return;
     }
     show(`Estimating the time for ${name}…`);
     let estimate = estimates.get(molecule);
     if (!estimate) {
-      estimate = def2Seconds(method, molecule).catch(() => null);
+      estimate = def2Seconds(method, molecule);
       estimates.set(molecule, estimate);
     }
-    const seconds = await estimate;
+    let seconds: number | null;
+    try {
+      seconds = await estimate;
+    } catch (error) {
+      // The engine never started. Its files are fetched when the method is first
+      // chosen, and a page open since before the app was updated asks for files
+      // that are gone: said to be the molecule's fault, it was looked for in
+      // p-cresol (2026-12-26).
+      estimates.delete(molecule);
+      if (error instanceof Def2Cancelled || ctx.currentMolecule !== molecule || chosen() !== method) return;
+      console.error(`[engine] ${name} did not start:`, error);
+      fail(method, molecule, `${short} could not be loaded. If the app has been updated since this page was opened, or its server `
+        + 'has stopped, reload the page.', true);
+      void update();
+      return;
+    }
     // the screen may have moved on while the engine loaded and measured
     if (runs[method].running || ctx.currentMolecule !== molecule || chosen() !== method || def2OnScreen(ctx, method)) return;
     if (seconds === null) {
@@ -190,6 +206,11 @@ export function setupDef2Panel(ctx: SceneContext): void {
       const method = chosen();
       if (!method) return;
       const { estimates, declined, running } = runs[method];
+      if (ctx.def2Failed[method]?.again) {
+        delete ctx.def2Failed[method];
+        void update();
+        return;
+      }
       if (running) {
         // stop the run, and put GFN2-xTB's back on screen
         declined.add(running.molecule);
@@ -204,7 +225,7 @@ export function setupDef2Panel(ctx: SceneContext): void {
       if (!molecule || !estimate) return;
       void estimate.then((seconds) => {
         if (seconds !== null && !runs[method].running && ctx.currentMolecule === molecule) void run(method, molecule, seconds);
-      });
+      }, () => {}); // one that failed is said by `update`
     });
   }
 

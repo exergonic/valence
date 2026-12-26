@@ -59,6 +59,10 @@ export interface LocalGeometry extends EmbedResult {
  *  engine loaded from disk instead, and so runs this very pipeline in Node. */
 export type Gfn2Refiner = (start: Molecule, onProgress?: (progress: Gfn2Progress) => void) => Promise<Gfn2Result | null>;
 
+/** The rings' shapes come from files fetched when they are first needed. */
+const RINGS_UNSHAPED = 'The shapes of its joined rings could not be loaded, so they started from the drawing and may be strained. '
+  + 'Reload the page and build it again.';
+
 export async function computeLocalGeometry(
   molecule: Molecule,
   onProgress?: (progress: Gfn2Progress) => void,
@@ -71,14 +75,20 @@ export async function computeLocalGeometry(
   const systems = ringsToShape(filled);
   let shapes: RingShape[] = [];
   let cancelled = false;
+  let unshaped = false;
   if (systems.length > 0) {
     try {
       shapes = await shapeRings(filled, systems);
     } catch (error) {
       cancelled = error instanceof RingSearchCancelled;
+      unshaped = !cancelled;
     }
   }
   const { sketch, placed, separated } = embed3D(filled, shapes);
+  const honour = (refined: Molecule): EmbedResult => {
+    const { molecule: finished, warnings } = honourWedges(sketch, refined);
+    return { molecule: finished, warnings: unshaped ? [...warnings, RINGS_UNSHAPED] : warnings };
+  };
   const start = finite(separated) ? separated : placed;
   // A start that is not even finite has nothing to show: refuse.
   if (!finite(start)) return null;
@@ -89,7 +99,7 @@ export async function computeLocalGeometry(
   if (start.atoms.length === 1) return { molecule: start, warnings: [], engine: 'atom' };
 
   const unrefined = (reason: string): LocalGeometry => ({
-    ...honourWedges(sketch, start),
+    ...honour(start),
     engine: 'unrefined',
     unrefinedReason: reason,
   });
@@ -115,7 +125,7 @@ export async function computeLocalGeometry(
 
   // The engine's geometry is the authority — no post-hoc repair; only the
   // drawn wedges are asserted, because the sketch is the specification.
-  const finished = honourWedges(sketch, refined.molecule);
+  const finished = honour(refined.molecule);
   // ...but it must still be the molecule drawn. GFN2 moves nuclei, not bonds
   // (bond-integrity.ts). A drawn bond that only stretched is shown, dashed, as
   // the partial bond it is. One that came apart, or a bond that formed, sets
@@ -137,7 +147,7 @@ export async function computeLocalGeometry(
   const reason = `GFN2-xTB's result no longer had the bonds drawn — ${change} — so it was set aside`;
   let instead = unrefined(reason);
   if (refined.held && finite(refined.held.molecule)) {
-    const held = honourWedges(sketch, refined.held.molecule);
+    const held = honour(refined.held.molecule);
     // the bonds that came apart in the free result are the ones held at the
     // wall: drawn dashed here too
     instead = {
