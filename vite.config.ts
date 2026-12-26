@@ -3,6 +3,16 @@ import { defineConfig } from 'vite';
 import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'fs';
 import { extname, join } from 'path';
 
+/** Whether `copy` already is the file: the same size, and no older. */
+function upToDate(file: string, copy: string): boolean {
+  if (!existsSync(copy)) return false;
+  const [source, copied] = [statSync(file), statSync(copy)];
+  return source.size === copied.size && source.mtimeMs <= copied.mtimeMs;
+}
+
+/** Copies only what has changed. Every dev server, build and test run copies
+ *  JSME as it starts, and one rewriting it under another locked the file the
+ *  dev server was about to watch, which ended it with EBUSY (2026-12-26). */
 function copyDir(src: string, dest: string) {
   // A vendored directory may legitimately be absent (e.g. the GFN2 wasm before
   // it has been built and vendored); copying nothing beats crashing the dev server.
@@ -13,7 +23,7 @@ function copyDir(src: string, dest: string) {
     const p = join(src, entry);
     const d = join(dest, entry);
     if (statSync(p).isDirectory()) copyDir(p, d);
-    else copyFileSync(p, d);
+    else if (!upToDate(p, d)) copyFileSync(p, d);
   }
 }
 
@@ -52,7 +62,8 @@ export default defineConfig({
       // The Rust build output is not the app's source, and a `tauri build`
       // holds its files locked: watching them crashed the dev server with
       // EBUSY on target/release/deps/valence.exe (2026-10-07).
-      ignored: ['**/src-tauri/target/**'],
+      // public/jsme is a copy this file makes.
+      ignored: ['**/src-tauri/target/**', '**/public/jsme/**'],
     },
   },
   worker: {
