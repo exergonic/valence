@@ -107,3 +107,17 @@ started from Valence's GFN2 minima, each a minimum.
 | phenyl-radical.xyz | C2v | 404 |
 | butadien-2-yl-radical.xyz | Cs | 203 |
 | trifluoromethyl-radical.xyz | C3v | 511 |
+
+### The NBO comparison (2026-12-25)
+
+For `tests/natural-lewis-orbitals.test.ts`; the runs are in
+`~/orca_calcs/nbo-e2/README.md`, same method, started from OpenChemLib's
+conformers (SMILES in), each a minimum.
+
+| File | Conformer | Lowest frequency (cm⁻¹) |
+|------|-----------|-------------------------|
+| formamide.xyz | | 239 |
+| methylamine.xyz | staggered | 297 |
+| boron-trifluoride.xyz | | 470 |
+| bromoethane.xyz | staggered | 250 |
+| fluoro-methoxy-methane.xyz | C–O–C–F anti (179°) | 71 |

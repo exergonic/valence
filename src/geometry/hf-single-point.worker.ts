@@ -2,7 +2,8 @@
  * Hartree–Fock/def2-SVP at a structure exactly as displayed — one single
  * point, run when the user asks for it, never a geometry engine. From its
  * density: the ESP surface as the textbook draws it, the ESP-fitted and
- * CHELPG charges, and the dipole.
+ * CHELPG charges, the dipole, and the orbitals the Lewis structure and its
+ * E(2) are read from (lewis-orbitals.ts, naturalLewisOrbitals).
  *
  * Why HF, and why def2-SVP (NOTES.md, 2026-11-10 and 11-11): GFN2-xTB's
  * density gets some ESPs qualitatively wrong — Br₂'s quadrupole is reversed,
@@ -24,10 +25,13 @@ import dataUrl from '../../vendor/occ-hf-wasm/occjs.data?url';
 import type { Molecule } from '../mol-parser';
 import { atomicNumber, isDBlock, lowestMultiplicity } from '../chem/elements';
 import { fitChargesToPotential, mkFitPoints } from '../chem/charge-model/esp-fit';
+import { minimalShells, type ShellFunction } from '../chem/localized-orbitals/natural-atomic-orbitals';
+import type { GaussianSpace } from '../chem/localized-orbitals/lewis-orbitals';
 import { densitySurface, occPoints, type DensityGrid } from './esp-surface';
 
 const ANGSTROM_PER_BOHR = 0.529177210903;
 const DEBYE_PER_E_BOHR = 2.541746473;
+const EV_PER_HARTREE = 27.211386245988;
 
 /** The basis, by its name in OCC's data. */
 export const HF_BASIS = 'def2-svp';
@@ -60,6 +64,9 @@ export interface HfSinglePoint {
   /** OCC's CHELPG: fitted on its own grid and radii (e). */
   chelpg: number[];
   surface: HfEspSurface | null;
+  /** The orbitals, for the Lewis structure's E(2); null for an open shell or
+   *  a transition metal, which a drawn Lewis structure does not describe. */
+  orbitals: GaussianSpace | null;
   /** The whole run, wall clock. */
   seconds: number;
 }
@@ -100,6 +107,44 @@ function basisFor(M: any, molecule: Molecule) {
   // millihartrees from every other program's def2-SVP
   basis.setPure(true);
   return basis;
+}
+
+/** Which atom, l and direction each basis function is. The engine's build
+ *  gives a shell's l and its centre (bohr) only in its printed form. */
+function shellFunctions(basis: any, molecule: Molecule): ShellFunction[] {
+  const functions: ShellFunction[] = [];
+  const shells = basis.shells();
+  for (let k = 0; k < shells.size(); k++) {
+    const shell = shells.get(k);
+    const [, l, x, y, z] = /l=(\d+) \[(.*), (.*), (.*)\]/.exec(shell.toString())!.map(Number);
+    shell.delete?.();
+    const atomIndex = molecule.atoms.findIndex((a) =>
+      Math.hypot(a.x / ANGSTROM_PER_BOHR - x, a.y / ANGSTROM_PER_BOHR - y, a.z / ANGSTROM_PER_BOHR - z) < 1e-3);
+    for (let m = 0; m < 2 * l + 1; m++) functions.push({ atomIndex, l, m });
+  }
+  shells.delete?.();
+  return functions;
+}
+
+/** A closed shell's orbitals in plain arrays. */
+function closedShellOrbitals(basis: any, hf: any, wfn: any, molecule: Molecule): GaussianSpace | null {
+  const shells = molecule.atoms.map((a) => minimalShells(a.element));
+  if (shells.some((s) => s === null)) return null;
+  const n = basis.nbf();
+  const S = hf.overlapMatrix();
+  const C = wfn.coefficients();
+  const energies = wfn.orbitalEnergies();
+  const orbitals = wfn.molecularOrbitals;
+  const space: GaussianSpace = {
+    basis: shellFunctions(basis, molecule),
+    overlap: Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => S.get(i, j))),
+    coefficients: Array.from({ length: C.cols() }, (_, k) => Array.from({ length: n }, (_, mu) => C.get(mu, k))),
+    energies: Array.from({ length: C.cols() }, (_, k) => energies.get(k) * EV_PER_HARTREE),
+    occupied: orbitals.numAlpha,
+    shells: shells as NonNullable<(typeof shells)[number]>[],
+  };
+  for (const matrix of [S, C, energies, orbitals]) matrix.delete?.();
+  return space;
 }
 
 /** The whole run, SCF and surface, in Coulomb-and-exchange builds of the
@@ -276,6 +321,7 @@ export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: stri
     espFitted,
     chelpg,
     surface,
+    orbitals: restricted ? closedShellOrbitals(basis, hf, wfn, molecule) : null,
     seconds: (performance.now() - started) / 1000,
   };
 }

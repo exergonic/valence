@@ -12,10 +12,11 @@
  * The recipe is NBO's, in miniature (Reed, Curtiss & Weinhold, Chem. Rev.
  * 1988, 88, 899):
  *
- *  1. Löwdin-orthogonalize the atomic orbitals (S^-1/2): the closest
- *     orthonormal set to the AOs, still each on its atom. NBO's natural atomic
- *     orbitals do the same job with occupancy weighting; for GFN2's minimal
- *     valence basis the plain version is close.
+ *  1. Take an orthonormal set of atomic orbitals, each still on its atom.
+ *     For GFN2, whose basis is minimal, the Löwdin set (S^-1/2), the closest
+ *     to the AOs themselves. For Hartree–Fock/def2-SVP, with several functions
+ *     to a shell, NBO's own natural atomic orbitals
+ *     (natural-atomic-orbitals.ts); its core orbitals are set aside first.
  *  2. Each lone pair the drawing implies (valence electrons, less the drawn
  *     bonds and charge, halved) is a top eigenvector of its atom's block of
  *     the density matrix, which is then projected out.
@@ -54,19 +55,20 @@
  */
 import type { Molecule } from '../../mol-parser';
 import { jacobiSymmetric } from '../../utils/eigen';
+import { multiply, multiplyVector, quadratic } from '../../utils/matrix';
 import { isAlkaliMetal, isDBlock, showsOnlyValenceS } from '../elements';
 import { ionicContacts } from '../vsepr/assign-orbitals';
 import { VALENCE_ELECTRONS } from '../valence-electrons';
-import { atomicPopulations, shellPopulations } from './mulliken-populations';
-import type { BasisFunction } from '../extended-huckel/assign-basis';
+import { shellPopulations } from './mulliken-populations';
+import { naturalAtomicOrbitals, type MinimalShells, type ShellFunction } from './natural-atomic-orbitals';
 import type { OrbitalSpace } from './localize-pm';
 import type { LocalizedCharacter, LocalizedOrbital } from './order-localized';
 
 export interface LewisOrbitals {
   /** The filled Lewis orbitals (lone pairs and bonds), ascending ⟨φ|F|φ⟩,
    *  then the empty ones (antibonds, empty valence orbitals), ascending. The
-   *  Rydbergs (d; an alkali metal's p) are left out: they take part in the
-   *  set, not in the list. */
+   *  core orbitals and the Rydbergs (d; an alkali metal's p; a second 2p) are
+   *  left out: they take part in the set, not in the list. */
   orbitals: LocalizedOrbital[];
   /** ⟨φᵢ|F|φⱼ⟩ in eV between the orbitals above, in their order. */
   couplings: number[][];
@@ -83,19 +85,104 @@ export interface LewisOrbitals {
 /** The orbitals, or why the drawing cannot be made into them. */
 export type LewisResult = { lewis: LewisOrbitals } | { refusal: string };
 
-/** An atom's leftover orbital counts as a d Rydberg past this d weight. */
-const RYDBERG_D_SHARE = 0.5;
-
 const refuse = (refusal: string): LewisResult => ({ refusal });
 
+/** The atomic orbitals the Lewis structure is read in: orthonormal, each on
+ *  one atom, with the density and the Fock matrix (eV) written in them. */
+interface AtomicSet {
+  orbitals: Array<{ atomIndex: number; angular: 's' | 'p' | 'd' | 'f'; kind: 'core' | 'valence' | 'rydberg' }>;
+  density: number[][];
+  fock: number[][];
+  /** Filled orbitals in all, the core's included. */
+  occupied: number;
+  /** An orbital of this set in the calculation's own basis functions. */
+  inBasis(vector: number[]): number[];
+  /** Each atom's share of an orbital, by shell. */
+  shares(vector: number[]): Array<{ s: number; p: number; d: number }>;
+}
+
 /**
- * The Lewis-structure orbitals of a closed-shell calculation, from the
+ * The Lewis-structure orbitals of a closed-shell GFN2 calculation, from the
  * molecule's drawn bonds, bond orders and formal charges.
  */
 export function lewisOrbitals(molecule: Molecule, space: OrbitalSpace): LewisResult {
+  const { basis, overlap } = space;
+  const { half, inverseHalf } = squareRoots(overlap);
+  const inBasis = (vector: number[]) => multiplyVector(inverseHalf, vector);
+  return readLewisStructure(molecule, {
+    // GFN2's d on the main group is a polarization function; an alkali
+    // metal's valence shell is its ns alone, as in NBO's natural minimal
+    // basis, so Na⁺'s 3p are Rydbergs too
+    orbitals: basis.map(({ atomIndex, angular }) => ({
+      atomIndex,
+      angular,
+      kind: angular === 'd' || (angular !== 's' && isAlkaliMetal(molecule.atoms[atomIndex].element)) ? 'rydberg' : 'valence',
+    })),
+    density: closedShellDensity(space.coefficients.slice(0, space.occupied).map((c) => multiplyVector(half, c))),
+    fock: multiply(inverseHalf, multiply(space.hamiltonian, inverseHalf)),
+    occupied: space.occupied,
+    inBasis,
+    shares: (vector) => shellPopulations(inBasis(vector), overlap, basis, molecule.atoms.length),
+  });
+}
+
+/** A closed-shell calculation in a basis with more than one function to a
+ *  shell: Hartree–Fock's, in def2-SVP. */
+export interface GaussianSpace {
+  basis: ShellFunction[];
+  overlap: number[][];
+  /** [orbital][basis function], lowest first, every orbital. */
+  coefficients: number[][];
+  /** Orbital energies, eV. */
+  energies: number[];
+  occupied: number;
+  /** Each atom's core and valence shells, less any the basis replaces with
+   *  an effective core potential. */
+  shells: MinimalShells[];
+}
+
+/** The same from a larger basis, through its natural atomic orbitals. */
+export function naturalLewisOrbitals(molecule: Molecule, space: GaussianSpace): LewisResult {
+  const { overlap, coefficients, energies, occupied } = space;
+  const natural = naturalAtomicOrbitals(space.basis, overlap, closedShellDensity(coefficients.slice(0, occupied)), space.shells);
+  if (!natural) return refuse('its natural atomic orbitals could not be built');
+  // each MO in the natural set, ⟨NAO|S|MO⟩: the density is then the filled
+  // ones' and the Fock matrix Σ ε |MO⟩⟨MO|
+  const applied = natural.map((o) => multiplyVector(overlap, o.coefficients));
+  const orbitals = coefficients.map((c) => multiplyVector(applied, c));
+  const fock = zeros(natural.length);
+  orbitals.forEach((c, k) => {
+    for (let i = 0; i < c.length; i++) for (let j = 0; j < c.length; j++) fock[i][j] += energies[k] * c[i] * c[j];
+  });
+  const angular = natural.map((o) => (['s', 'p', 'd', 'f'] as const)[o.l]);
+  return readLewisStructure(molecule, {
+    orbitals: natural.map((o, i) => ({ atomIndex: o.atomIndex, angular: angular[i], kind: o.kind })),
+    density: closedShellDensity(orbitals.slice(0, occupied)),
+    fock,
+    occupied,
+    inBasis: (vector) => overlap.map((_, mu) => natural.reduce((sum, o, i) => sum + vector[i] * o.coefficients[mu], 0)),
+    shares: (vector) => {
+      const shares = molecule.atoms.map(() => ({ s: 0, p: 0, d: 0 }));
+      vector.forEach((x, i) => { const l = angular[i]; if (l !== 'f') shares[natural[i].atomIndex][l] += x * x; });
+      return shares;
+    },
+  });
+}
+
+/** 2 Σ c cᵀ over the filled orbitals. */
+function closedShellDensity(filled: number[][]): number[][] {
+  const n = filled[0].length;
+  const density = zeros(n);
+  for (const c of filled) {
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) density[i][j] += 2 * c[i] * c[j];
+  }
+  return density;
+}
+
+function readLewisStructure(molecule: Molecule, set: AtomicSet): LewisResult {
   const { atoms } = molecule;
-  const { basis, overlap, hamiltonian } = space;
-  const n = basis.length;
+  const { density, fock } = set;
+  const n = set.orbitals.length;
   const name = (atom: number) => `${atoms[atom].element}${atom + 1}`;
 
   // ── the drawn Lewis structure: bonds and orders as drawn, lone pairs from
@@ -137,37 +224,34 @@ export function lewisOrbitals(molecule: Molecule, space: OrbitalSpace): LewisRes
     lonePairs.push(left / 2);
   }
   const drawnPairs = lonePairs.reduce((s, x) => s + x, 0) + bonds.reduce((s, b) => s + b.order, 0);
-  if (drawnPairs !== space.occupied) {
-    return refuse(`the drawing accounts for ${2 * drawnPairs} valence electrons and GFN2-xTB has ${2 * space.occupied}`);
+  const cores = set.orbitals.flatMap((o, mu) => (o.kind === 'core' ? [mu] : []));
+  const valencePairs = set.occupied - cores.length;
+  if (drawnPairs !== valencePairs) {
+    return refuse(`the drawing accounts for ${2 * drawnPairs} valence electrons and the calculation has ${2 * valencePairs}`);
   }
 
-  // ── 1. the Löwdin basis: density and Fock matrix in it
-  const { half, inverseHalf } = squareRoots(overlap);
-  const density = zeros(n);
-  for (let k = 0; k < space.occupied; k++) {
-    const c = multiplyVector(half, space.coefficients[k]);
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) density[i][j] += 2 * c[i] * c[j];
-  }
-  const fock = multiply(inverseHalf, multiply(hamiltonian, inverseHalf));
+  // ── 1. each atom's orbitals, less its core
   const onAtom: number[][] = atoms.map(() => []);
-  basis.forEach((f, mu) => onAtom[f.atomIndex].push(mu));
+  set.orbitals.forEach((o, mu) => { if (o.kind !== 'core') onAtom[o.atomIndex].push(mu); });
+  const isCore = set.orbitals.map((o) => o.kind === 'core');
+  const valenceDensity = density.map((row, i) => row.map((x, j) => (isCore[i] || isCore[j] ? 0 : x)));
 
   // ── 2. lone pairs, then project them out of the density
   const lonePairVectors: Array<{ atom: number; vector: number[] }> = [];
   for (let a = 0; a < atoms.length; a++) {
-    for (const vector of topEigenvectors(density, onAtom[a], lonePairs[a])) lonePairVectors.push({ atom: a, vector });
+    for (const vector of topEigenvectors(valenceDensity, onAtom[a], lonePairs[a])) lonePairVectors.push({ atom: a, vector });
   }
-  const left = projectOut(density, lonePairVectors.map((lp) => lp.vector));
+  const left = projectOut(valenceDensity, lonePairVectors.map((lp) => lp.vector));
 
   // ── 3. bonds from two-atom blocks; σ is the most s-rich of a multiple bond
-  const isS = basis.map((f) => (f.angular === 's' ? 1 : 0));
+  const isS = set.orbitals.map((o) => (o.angular === 's' ? 1 : 0));
   const hybrids: Array<Array<{ bond: number; rank: number; vector: number[] }>> = atoms.map(() => []);
   for (let b = 0; b < bonds.length; b++) {
     const { atom1Index: a1, atom2Index: a2, order } = bonds[b];
     const found = sigmaFirst(topEigenvectors(left, [...onAtom[a1], ...onAtom[a2]], order), isS);
     for (let rank = 0; rank < found.length; rank++) {
       for (const a of [a1, a2]) {
-        const part = found[rank].map((x, mu) => (basis[mu].atomIndex === a ? x : 0));
+        const part = found[rank].map((x, mu) => (set.orbitals[mu].atomIndex === a ? x : 0));
         const norm = Math.hypot(...part);
         if (norm < 1e-2) return refuse(`the drawn ${name(a1)}–${name(a2)} bond finds almost no density on ${name(a)}`);
         hybrids[a].push({ bond: b, rank, vector: part.map((x) => x / norm) });
@@ -213,37 +297,28 @@ export function lewisOrbitals(molecule: Molecule, space: OrbitalSpace): LewisRes
     }
   }
 
-  // ── 5. each atom's leftover orbitals, made definite by its Fock block
+  // ── 5. each atom's leftover orbitals. As many as its valence shell has room
+  //    for are empty valence orbitals, the ones the density has begun to fill
+  //    (BF₃'s fluorines give boron's p a quarter of an electron); the rest are
+  //    Rydbergs. Each group is then made definite by its Fock block.
+  const valenceCount = atoms.map((_, a) => onAtom[a].filter((mu) => set.orbitals[mu].kind === 'valence').length);
   for (let a = 0; a < atoms.length; a++) {
-    // An alkali cation keeps its own orbitals as they are: in NBO's natural
-    // minimal basis its valence shell is the ns alone, so Na⁺'s 3s is its one
-    // empty valence orbital and its 3p are Rydbergs. Mixed by the Fock block
-    // they would come out sp hybrids toward the anion, half valence and half not.
-    if (alkali(a)) {
-      for (const mu of onAtom[a]) {
-        const vector = new Array<number>(n).fill(0);
-        vector[mu] = 1;
-        const rydberg = basis[mu].angular !== 's';
-        built.push({ vector, character: rydberg ? 'virtual' : 'lone vacancy', atoms: [a], lewis: false, rydberg });
-      }
-      continue;
-    }
     const taken = [
       ...lonePairVectors.filter((lp) => lp.atom === a).map((lp) => lp.vector),
       ...hybrids[a].map((h) => h.vector),
     ];
     const count = onAtom[a].length - taken.length;
     if (count === 0) continue;
-    const complement = projectOut(identityOn(n, onAtom[a]), taken);
-    const spare = topEigenvectors(complement, onAtom[a], count);
-    const block = spare.map((u) => spare.map((v) => quadratic(fock, u, v)));
-    const { vectors } = jacobiSymmetric(block);
-    for (let k = 0; k < count; k++) {
-      const vector = new Array<number>(n).fill(0);
-      spare.forEach((u, m) => { for (let mu = 0; mu < n; mu++) vector[mu] += vectors[m][k] * u[mu]; });
-      const dShare = vector.reduce((s, x, mu) => s + (basis[mu].angular === 'd' ? x * x : 0), 0);
-      const rydberg = dShare > RYDBERG_D_SHARE;
-      built.push({ vector, character: rydberg ? 'virtual' : 'lone vacancy', atoms: [a], lewis: false, rydberg });
+    const spare = topEigenvectors(projectOut(identityOn(n, onAtom[a]), taken), onAtom[a], count);
+    const byDensity = diagonalizedIn(spare, density).map((o) => o.vector).reverse(); // the fullest first
+    const room = Math.max(0, valenceCount[a] - taken.length);
+    const empty = byDensity.slice(0, room);
+    const beyond = byDensity.slice(room);
+    for (const { vector } of diagonalizedIn(empty, fock)) {
+      built.push({ vector, character: 'lone vacancy', atoms: [a], lewis: false, rydberg: false });
+    }
+    for (const { vector } of diagonalizedIn(beyond, fock)) {
+      built.push({ vector, character: 'virtual', atoms: [a], lewis: false, rydberg: true });
     }
   }
 
@@ -265,24 +340,26 @@ export function lewisOrbitals(molecule: Molecule, space: OrbitalSpace): LewisRes
   const lewisElectrons = built.reduce((s, o) => s + (o.lewis ? occupancyOf(o.vector) : 0), 0);
 
   const orbitals: LocalizedOrbital[] = listed.map((o) => {
-    const coefficients = multiplyVector(inverseHalf, o.vector);
     return {
-      coefficients,
+      coefficients: set.inBasis(o.vector),
       energy: o.energy,
       character: o.character,
       occupied: o.lewis,
-      populations: atomicPopulations(coefficients, overlap, basis, atoms.length),
+      populations: set.shares(o.vector).map(({ s, p, d }) => s + p + d),
       atoms: o.atoms,
       occupancy: o.occupancy,
     };
   });
-  kindsOfLonePairs(orbitals, overlap, basis, atoms.length);
+  kindsOfLonePairs(orbitals, listed.map((o) => {
+    const { s, p, d } = set.shares(o.vector)[o.atoms[0]];
+    return s / (s + p + d);
+  }));
   return {
     lewis: {
       orbitals,
       couplings,
       donation,
-      lewisShare: lewisElectrons / (2 * space.occupied),
+      lewisShare: (lewisElectrons + cores.reduce((sum, mu) => sum + density[mu][mu], 0)) / (2 * set.occupied),
       rydbergs: built.filter((o) => o.rydberg).length,
     },
   };
@@ -300,24 +377,17 @@ const PI_LONE_PAIR_S = 0.05;
  * energy — the two are equivalent by symmetry in CH₃Br, and differ only by
  * a plane in bromoethane, so a prime, not a name. Only when the split is
  * clean: exactly one σ and the rest π. Otherwise they stay plain lone pairs.
+ * `sShares` is each orbital's s share on its first atom.
  */
-export function kindsOfLonePairs(
-  orbitals: LocalizedOrbital[],
-  overlap: number[][],
-  basis: BasisFunction[],
-  atomCount: number,
-): void {
+function kindsOfLonePairs(orbitals: LocalizedOrbital[], sShares: number[]): void {
   const byAtom = new Map<number, LocalizedOrbital[]>();
   for (const orbital of orbitals) {
     if (orbital.character !== 'lone pair') continue;
     byAtom.set(orbital.atoms[0], [...(byAtom.get(orbital.atoms[0]) ?? []), orbital]);
   }
-  for (const [atom, pairs] of byAtom) {
+  for (const pairs of byAtom.values()) {
     if (pairs.length < 2) continue;
-    const sShare = (orbital: LocalizedOrbital) => {
-      const { s, p, d } = shellPopulations(orbital.coefficients, overlap, basis, atomCount)[atom];
-      return s / (s + p + d);
-    };
+    const sShare = (orbital: LocalizedOrbital) => sShares[orbitals.indexOf(orbital)];
     const sigma = pairs.filter((orbital) => sShare(orbital) >= SIGMA_LONE_PAIR_S);
     const pi = pairs.filter((orbital) => sShare(orbital) <= PI_LONE_PAIR_S).sort((a, b) => a.energy - b.energy);
     if (sigma.length !== 1 || sigma.length + pi.length !== pairs.length) continue;
@@ -377,6 +447,17 @@ function topEigenvectors(M: number[][], indices: number[], count: number): numbe
   return found;
 }
 
+/** A few orthonormal orbitals recombined to diagonalize M among themselves,
+ *  each with its eigenvalue, ascending. */
+function diagonalizedIn(orbitals: number[][], M: number[][]): Array<{ value: number; vector: number[] }> {
+  if (orbitals.length === 0) return [];
+  const { values, vectors } = jacobiSymmetric(orbitals.map((u) => orbitals.map((v) => quadratic(M, u, v))));
+  return values.map((value, k) => ({
+    value,
+    vector: orbitals[0].map((_, mu) => orbitals.reduce((sum, u, m) => sum + vectors[m][k] * u[mu], 0)),
+  }));
+}
+
 /** A multiple bond's orbitals rotated so the first is the most s-rich, the σ;
  *  the rest, with no s, are the π. A single bond is returned as it is. */
 function sigmaFirst(found: number[][], isS: number[]): number[][] {
@@ -421,37 +502,4 @@ function identityOn(n: number, indices: number[]): number[][] {
   const M = zeros(n);
   for (const i of indices) M[i][i] = 1;
   return M;
-}
-
-function multiply(A: number[][], B: number[][]): number[][] {
-  const n = A.length;
-  const m = B[0].length;
-  const C = Array.from({ length: n }, () => new Array<number>(m).fill(0));
-  for (let i = 0; i < n; i++) {
-    const row = A[i];
-    for (let k = 0; k < row.length; k++) {
-      const a = row[k];
-      if (a === 0) continue;
-      const Bk = B[k];
-      for (let j = 0; j < m; j++) C[i][j] += a * Bk[j];
-    }
-  }
-  return C;
-}
-
-function multiplyVector(A: number[][], v: number[]): number[] {
-  return A.map((row) => row.reduce((s, a, k) => s + a * v[k], 0));
-}
-
-/** uᵀ M v. */
-function quadratic(M: number[][], u: number[], v: number[]): number {
-  let sum = 0;
-  for (let i = 0; i < u.length; i++) {
-    if (u[i] === 0) continue;
-    const row = M[i];
-    let inner = 0;
-    for (let j = 0; j < v.length; j++) inner += row[j] * v[j];
-    sum += u[i] * inner;
-  }
-  return sum;
 }
