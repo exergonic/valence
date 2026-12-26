@@ -3,7 +3,6 @@ import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls
 import type { Molecule } from '../mol-parser';
 import type { AtomOrbitals } from '../chem/vsepr/assign-orbitals';
 import type { DipoleResult } from '../chem/charge-model/dipole';
-import type { ResolvedCharges } from '../chem/charge-model/bci-charges';
 import type { Gfn2Properties, Gfn2ChargeSets } from '../geometry/gfn2-refine';
 import type { HfSinglePoint } from '../geometry/hf-single-point';
 import type { SymmetryElements } from '../geometry/symmetry-elements';
@@ -26,52 +25,19 @@ import { ATOM_LAYER, type AtomStyle } from './atom-styles';
 
 export type ColorScheme = 'element' | 'monochrome' | 'pedagogical' | 'complementary' | 'cool' | 'warm' | 'highcontrast' | 'custom';
 
+/** Whose electron density the charges, the ESP surface and the dipole come
+ *  from: GFN2-xTB's background single point, or Hartree–Fock/def2-SVP's, run
+ *  when it is chosen (ui/hf-panel.ts). */
+export type Method = 'gfn2' | 'hf';
+
 /**
- * Which partial charges the charge labels print. Under MMFF94 the ESP surface
- * and the dipole arrow come from the same array; under GFN2-xTB or
- * Hartree–Fock they come from that method's full electron density, whichever
- * division of it the labels show.
- *
- * GFN2-xTB's ESP-fitted charges are the default — of the point charges, the
- * ones that match the ESP surface most closely (decided with the user
- * 2026-10-12) — fitted to the single point every displayed structure gets;
- * the labels wait the moment the fit takes rather than flash other numbers,
- * and Mulliken (the engine's own SCC charges) stands in when it cannot be
- * built. MMFF94 BCI charges are there when the
- * user picks them — fitting for PubChem's MMFF94 geometries — and as the
- * fallback when the engine cannot treat the molecule.
+ * How that density is divided into the atoms' charges the labels print
+ * (decided with the user 2026-12-26): CHELPG, the point charges that best
+ * reproduce its potential — the default, as the closest to the ESP surface —
+ * or CM5, real-space shares with a correction for each bond. The surface and
+ * the dipole are the density's own under either.
  */
-export type ChargeModel = 'gfn2' | 'gfn2-esp' | 'gfn2-cm5' | 'hf-esp' | 'hf-chelpg' | 'mmff94';
-
-/** The first three divide GFN2-xTB's one electron density into atoms, three
- *  ways: Mulliken by basis function (`gfn2`), by the point charges that best
- *  reproduce its potential (`gfn2-esp`, the default), by real-space shares
- *  plus a dipole correction (`gfn2-cm5`). MMFF94 is a charge model of its own. */
-export function isGfn2ChargeModel(model: ChargeModel): boolean {
-  return model.startsWith('gfn2');
-}
-
-/** The two that divide Hartree–Fock/def2-SVP's density, from the single point
- *  run when one of them is chosen (decided with the user 2026-11-11): fitted
- *  to its potential as GFN2's ESP-fitted set is (`hf-esp`), or CHELPG on its
- *  own grid (`hf-chelpg`). */
-export function isHfChargeModel(model: ChargeModel): boolean {
-  return model.startsWith('hf');
-}
-
-/** A control's or a saved view's value as a charge model; anything else
- *  (a view saved before the selector existed) is the default. */
-export function asChargeModel(value: string | undefined): ChargeModel {
-  return value === 'gfn2' || value === 'gfn2-cm5' || value === 'hf-esp' || value === 'hf-chelpg' || value === 'mmff94'
-    ? value : 'gfn2-esp';
-}
-
-/** GFN2-xTB per-atom charges, paired with the molecule they belong to — a
- *  charge array is only valid for the geometry it was computed at. */
-export interface Gfn2Charges {
-  molecule: Molecule;
-  charges: number[];
-}
+export type ChargeSet = 'chelpg' | 'cm5';
 
 export interface ColorSettings {
   scheme: ColorScheme;
@@ -148,11 +114,12 @@ export interface DisplaySettings {
    *  picture takes precedence: an MO and the hybrid lobes are two different
    *  answers to the same question, so they never draw together. */
   showOrbitals: boolean;
-  /** The ESP surface: GFN2-xTB's density surface, or the fused van der Waals
-   *  surface under MMFF94 (see rebuildDisplay). */
+  /** The ESP surface, on the chosen method's density. */
   showEsp: boolean;
-  /** Which partial charges the labels print (see ChargeModel). */
-  chargeModel: ChargeModel;
+  /** Whose density the Charge Model view shows, and how the labels divide it
+   *  into charges (see Method and ChargeSet). */
+  method: Method;
+  chargeSet: ChargeSet;
   /** ESP surface translucency — 0.05..0.95 (1 − opacity reads as see-through). */
   espOpacity: number;
   /** Draw a selected MO as one continuous isosurface (default) rather than as
@@ -305,25 +272,16 @@ export interface SceneContext {
   display: DisplaySettings;
   currentMolecule?: Molecule;
   atomOrbitals: AtomOrbitals[] | null;
-  /** The dipole of the charges on display (computed in rebuildDisplay from
-   *  the same array as the labels and the ESP). */
+  /** The dipole of the density on display. */
   dipole: DipoleResult | null;
-  /** The MMFF94 BCI charges for the current molecule (BCI + residual
-   *  placement), for when that model is chosen or GFN2 cannot treat the
-   *  molecule; null outside the MMFF94 type space. */
-  charges: ResolvedCharges | null;
-  /** The GFN2 optimiser's own Mulliken charges, when the structure on screen
-   *  is its result — shown under Mulliken without waiting for the single
-   *  point. Paired with its molecule: buildScene drops the bundle when it does
-   *  not describe the molecule on screen, so a stale array can never be read. */
-  gfn2Charges: Gfn2Charges | null;
   /** What GFN2's single point at the displayed geometry knows — charges,
    *  Wiberg bond orders, spin, the full dipole, the orbitals. Paired with its
-   *  molecule like `gfn2Charges`, so a stale bundle is never read. */
+   *  molecule: buildScene drops the bundle when it does not describe the one
+   *  on screen, so a stale one is never read. */
   gfn2Properties: { molecule: Molecule; properties: Gfn2Properties } | null;
   /** That single point, asked for the molecule on screen once: pending while
    *  it runs, failed (with why) when the engine could not treat it — the
-   *  charges then fall back to MMFF94 and say so. */
+   *  Charge Model view then says there are none. */
   gfn2PropertiesRequest: {
     molecule: Molecule; status: 'pending' | 'failed'; reason?: string;
     /** Settles when the run does, either way — for whoever must wait on it (the SDF export). */
@@ -334,21 +292,14 @@ export interface SceneContext {
   gfn2Ladders: { properties: Gfn2Properties; ladders: { alpha: Gfn2Ladder; beta: Gfn2Ladder | null } | null } | null;
   /** Orbital surfaces asked of an engine's worker and not yet back, by mesh key. */
   surfaceRequests: Set<string>;
-  /** Cached fused vdW ESP surface for the current molecule (computed lazily
-   *  on the first ESP render; null until then or for an untypeable molecule). */
-  espSurface: EspSurfaceData | null;
-  /** The charges `espSurface` was built from — the surface is a function of
-   *  the charges as much as of the geometry, so a different array (a model
-   *  switch, or GFN2 charges arriving) re-extracts it. */
-  espSurfaceCharges: number[] | null;
   /** GFN2's ESP for the single point `key` names: the exact potential on its
    *  density surface. */
   gfn2Esp: { key: number; exact: EspSurfaceData } | null;
   /** That surface, asked of the worker: the key it was asked for, and whether
-   *  it failed (then the van der Waals surface stands in). */
+   *  it failed. */
   gfn2EspRequest: { key: number; failed: boolean } | null;
-  /** GFN2's ESP-fitted, Hirshfeld and CM5 charges for the single point `key`
-   *  names, built in the worker when one of them is first chosen. */
+  /** GFN2's CHELPG and CM5 charges for the single point `key` names, built in
+   *  the worker when they are first shown. */
   gfn2ChargeSets: { key: number; sets: Gfn2ChargeSets } | null;
   /** Those charges, asked of the worker, and whether that failed. */
   gfn2ChargeSetsRequest: { key: number; failed: boolean } | null;
@@ -357,7 +308,7 @@ export interface SceneContext {
    *  (ui/hf-panel.ts) and kept for the structure's life. */
   hf: { molecule: Molecule; result: HfSinglePoint; esp: EspSurfaceData | null } | null;
   /** Why the single point could not be had for this molecule; GFN2's
-   *  ESP-fitted charges, and its localized orbitals, stand in. */
+   *  charges, and its localized orbitals, stand in. */
   hfFailed: { molecule: Molecule; reason: string } | null;
   /** Extracted isosurfaces, keyed by orbital and level (`mo:<index>@…`,
    *  `localized:<index>@…`, `gfn2:<run>:<orbital>@…`,
@@ -592,7 +543,8 @@ export function initScene(container: HTMLElement): SceneContext {
       modelView: 'structure',
       showOrbitals: true,
       showEsp: false,
-      chargeModel: 'gfn2-esp',
+      method: 'gfn2',
+      chargeSet: 'chelpg',
       espOpacity: 0.5,
       smoothMo: true,
       moOpacity: 0.85,
@@ -610,14 +562,10 @@ export function initScene(container: HTMLElement): SceneContext {
     },
     atomOrbitals: null,
     dipole: null,
-    charges: null,
-    gfn2Charges: null,
     gfn2Properties: null,
     gfn2PropertiesRequest: null,
     gfn2Ladders: null,
     surfaceRequests: new Set(),
-    espSurface: null,
-    espSurfaceCharges: null,
     gfn2Esp: null,
     gfn2EspRequest: null,
     gfn2ChargeSets: null,

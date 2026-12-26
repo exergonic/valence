@@ -1,73 +1,75 @@
 /**
- * ESP-fitted charges, Merz–Kollman style: the point charges, one per nucleus,
- * whose potential comes closest (least squares) to the molecule's own
- * electrostatic potential on shells around it, with the total held to the net
- * charge. Singh & Kollman, J. Comput. Chem. 5, 129 (1984); Besler, Merz &
- * Kollman, J. Comput. Chem. 11, 431 (1990).
+ * CHELPG charges: the point charges, one per nucleus, whose potential comes
+ * closest (least squares) to the molecule's own electrostatic potential on a
+ * regular grid of points around it, with the total held to the net charge.
+ * Breneman & Wiberg, J. Comput. Chem. 11, 361 (1990).
  *
  * They are the answer to "which point charges best reproduce the ESP surface?"
  * — so of all the charge sets they come closest to adding up to it, and to the
  * dipole. The price is the buried atoms: a carbon wrapped in its hydrogens is
  * barely seen from outside, so its charge is poorly determined and swings with
- * conformation (what RESP's restraints were invented to tame). Unrestrained
- * here, as Merz–Kollman defined them.
+ * conformation. The regular grid is there to tame part of that: a fit on
+ * shells around each atom (Merz–Kollman's) also swings with how the shells
+ * happen to fall.
+ *
+ * One grid, one table of radii and one fit for every method, so two methods'
+ * charges differ by their densities alone. The grid and radii are Gaussian
+ * 09's, point for point (tests/charge-sets.test.ts).
  *
  * Units: Å for positions, the potential in e/Å (the app's ESP unit), charges in
  * e — V = Σ q/r closes without a constant.
  */
 
-import { getVdwRadius } from '../radii';
+import { atomicNumber } from '../elements';
 
-/** Merz–Kollman radii (Å), Singh & Kollman / Besler, Merz & Kollman; other
- *  elements take their van der Waals radius, as programs without an MK radius
- *  for them do. */
-const MK_RADII: Record<string, number> = {
-  H: 1.20, C: 1.50, N: 1.50, O: 1.40, F: 1.35, P: 1.80, S: 1.75, Cl: 1.70,
-};
+/** The grid's spacing, and how far from the nearest nucleus it reaches (Å). */
+const CHELPG_SPACING = 0.3;
+const CHELPG_REACH = 2.8;
 
-/** The four shells, as multiples of each atom's radius — Merz–Kollman's. */
-const MK_SHELLS = [1.4, 1.6, 1.8, 2.0];
-
-/** Points per Å² on each shell. Merz–Kollman's default is 1; more makes the
- *  fit steadier at no real cost at these sizes. */
-const POINTS_PER_SQUARE_ANGSTROM = 5;
-
-function mkRadius(element: string): number {
-  return MK_RADII[element] ?? getVdwRadius(element);
+/**
+ * How near a nucleus a point may come (Å): Breneman and Wiberg's radii, by
+ * period, as Gaussian 09 has them through argon. It has none beyond; those
+ * elements keep the third period's 2.0, close to the van der Waals radius of
+ * all but the alkali and alkaline-earth metals, which a compound holds as much
+ * smaller ions.
+ */
+function chelpgRadius(element: string): number {
+  const z = atomicNumber(element);
+  if (z <= 2) return 1.45;
+  if (z <= 6) return 1.5;
+  if (z <= 10) return 1.7;
+  return 2.0;
 }
 
 /**
- * The fitting points: each atom's four shells, each point kept only when no
- * other atom's shell of the same scale encloses it — so the points sit outside
- * the molecule, where the potential is something a neighbour would feel.
+ * The fitting points (flat x, y, z): a regular grid centred on the molecule,
+ * each point kept when it is outside every atom and within reach of one. It
+ * lies along the axes the atoms are given in, so an atom's charge depends on
+ * them, by thousandths of an e: the callers give the principal axes.
  */
-export function mkFitPoints(atoms: Array<{ element: string; x: number; y: number; z: number }>): number[] {
+export function chelpgPoints(atoms: Array<{ element: string; x: number; y: number; z: number }>): number[] {
+  const radii = atoms.map((a) => chelpgRadius(a.element));
+  const axis = (coordinates: number[]) => {
+    const low = Math.min(...coordinates), high = Math.max(...coordinates);
+    const count = Math.floor((high - low + 2 * CHELPG_REACH) / CHELPG_SPACING + 1e-9) + 2;
+    return Array.from({ length: count }, (_, i) => (low + high) / 2 + (i - (count - 1) / 2) * CHELPG_SPACING);
+  };
+  const xs = axis(atoms.map((a) => a.x)), ys = axis(atoms.map((a) => a.y)), zs = axis(atoms.map((a) => a.z));
   const points: number[] = [];
-  for (const scale of MK_SHELLS) {
-    const radii = atoms.map((a) => mkRadius(a.element) * scale);
-    atoms.forEach((a, i) => {
-      const count = Math.max(12, Math.round(4 * Math.PI * radii[i] ** 2 * POINTS_PER_SQUARE_ANGSTROM));
-      for (const [ux, uy, uz] of fibonacciSphere(count)) {
-        const x = a.x + radii[i] * ux, y = a.y + radii[i] * uy, z = a.z + radii[i] * uz;
-        const buried = atoms.some((b, j) => j !== i
-          && (x - b.x) ** 2 + (y - b.y) ** 2 + (z - b.z) ** 2 < radii[j] ** 2);
-        if (!buried) points.push(x, y, z);
+  for (const x of xs) {
+    for (const y of ys) {
+      for (const z of zs) {
+        let nearest = Infinity;
+        const outside = atoms.every((a, i) => {
+          const r = Math.sqrt((x - a.x) ** 2 + (y - a.y) ** 2 + (z - a.z) ** 2);
+          nearest = Math.min(nearest, r);
+          return r >= radii[i];
+        });
+        if (outside && nearest <= CHELPG_REACH) points.push(x, y, z);
       }
-    });
+    }
   }
   return points;
-}
-
-/** Evenly spread unit vectors (the golden-angle spiral). */
-export function fibonacciSphere(count: number): Array<[number, number, number]> {
-  const golden = Math.PI * (3 - Math.sqrt(5));
-  const out: Array<[number, number, number]> = [];
-  for (let k = 0; k < count; k++) {
-    const z = 1 - (2 * k + 1) / count;
-    const r = Math.sqrt(1 - z * z);
-    out.push([r * Math.cos(golden * k), r * Math.sin(golden * k), z]);
-  }
-  return out;
 }
 
 /**

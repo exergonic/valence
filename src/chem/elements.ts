@@ -93,6 +93,28 @@ export function lowestMultiplicity(atoms: Array<{ element: string; charge?: numb
   return electrons % 2 === 0 ? 1 : 2;
 }
 
+/** Ground-state multiplicities of the free atoms, H–Rn (Hund's rules, and the
+ *  promoted s electrons of Cr, Cu, Pd and their neighbours). */
+const ATOM_MULTIPLICITIES = [
+  2, 1,
+  2, 1, 2, 3, 4, 3, 2, 1,
+  2, 1, 2, 3, 4, 3, 2, 1,
+  2, 1, 2, 3, 4, 7, 6, 5, 4, 3, 2, 1, 2, 3, 4, 3, 2, 1,
+  2, 1, 2, 3, 6, 7, 6, 5, 4, 1, 2, 1, 2, 3, 4, 3, 2, 1,
+  2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 6, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 2, 3, 4, 3, 2, 1,
+];
+
+/** A free, neutral atom's ground-state multiplicity: carbon's triplet. */
+export function groundStateMultiplicity(element: string): number {
+  return ATOM_MULTIPLICITIES[atomicNumber(element) - 1];
+}
+
+/** Lanthanum to lutetium. */
+export function isLanthanide(element: string): boolean {
+  const z = atomicNumber(element);
+  return z >= 57 && z <= 71;
+}
+
 const SPIN_NAMES = ['', 'singlet', 'doublet', 'triplet', 'quartet', 'quintet', 'sextet'];
 
 /** The name a chemist reads for a spin multiplicity: "triplet" for 3. */

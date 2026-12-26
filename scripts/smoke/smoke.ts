@@ -744,7 +744,7 @@ async function hartreeFockCharges(b: Browser) {
   await b.open(url);
   await pickExample(b, 'Water (H₂O)');
   await view(b, 'charge');
-  await b.run(`const s = document.getElementById('ctrl-charge-model'); s.value = 'hf-esp'; s.dispatchEvent(new Event('change'));`);
+  await b.run(`document.querySelector('#charge-method-row [data-method="hf"]').click();`);
   let status = 'pending';
   for (let waited = 0; waited < 60_000; waited += 500) {
     await sleep(500);
@@ -757,6 +757,12 @@ async function hartreeFockCharges(b: Browser) {
     status === '' && /Dipole: \d/.test(dipole.text) && /Hartree–Fock/.test(dipole.title), status || dipole.text);
   const coverage = await sceneCoverage(b);
   check('Hartree–Fock: its ESP surface is drawn', coverage > 0.05, `${(coverage * 100).toFixed(1)}% of the scene`);
+  // no note means the labels have their charges, under either set
+  const notes = await b.run(`return ['cm5', 'chelpg'].map((set) => {
+    document.querySelector('#charge-set-row [data-charge-set="' + set + '"]').click();
+    return document.getElementById('charge-note').textContent;
+  }).join('');`);
+  check('Hartree–Fock: it has CM5 and CHELPG charges', notes === '', notes);
   const card = await b.run(`return [...document.querySelectorAll('#structure-facts .data-row')].map((r) => r.textContent).join(' | ');`);
   check('Hartree–Fock: the structure card lists the run', /HF\/def2-SVP single point/.test(card), card.slice(0, 120));
 }

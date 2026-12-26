@@ -157,9 +157,7 @@ export function snapToSymmetry(molecule: Molecule): { molecule: Molecule; info: 
  * repaired). CIR builds its 3D by rule (CORINA) and MMFF94 never touches it —
  * "Ni has no MMFF94 type" on a CIR structure left the reader asking what
  * MMFF94 had to do with anything — and a local structure is GFN2's or the
- * unoptimised start, neither MMFF94's. The dipole's caveats depend on which
- * charge model is on screen, so the dipole readout carries them
- * (render/rebuild.ts).
+ * unoptimised start, neither MMFF94's.
  */
 function mmff94ConformerCaveats(molecule: Molecule): string[] {
   return [...parameterGapWarnings(molecule), ...ringPuckerWarnings(molecule)];
@@ -272,19 +270,15 @@ function gfn2ShapeNotes(molecule: Molecule): StructureNotes {
 }
 
 /**
- * Put a geometry in the scene. `gfn2Charges` rides along only when the GFN2
- * tier produced this structure — they belong to exactly this atom list, and
- * buildScene drops the pairing if it is ever broken. `noMinimum` says why
+ * Put a geometry in the scene. `noMinimum` says why
  * optimising this structure would not give a minimum of the molecule drawn
  * (the Thermo view reads it).
  */
 export function showMolecule(
-  ctx: SceneContext, molecule: Molecule, gfn2Charges: number[] | null, vibrations: NormalMode[] | null = null,
+  ctx: SceneContext, molecule: Molecule, vibrations: NormalMode[] | null = null,
   noMinimum: string | null = null, keepCamera = false,
 ) {
   ctx.currentMolecule = molecule;
-  ctx.gfn2Charges =
-    gfn2Charges && gfn2Charges.length === molecule.atoms.length ? { molecule, charges: gfn2Charges } : null;
   // the snap moved atoms by under a milliångström, so the minimum's modes still describe it.
   // A structure that is not the molecule drawn keeps none, at any size: GFN2's
   // set-aside result below 16 atoms arrives with the Hessian verdict's modes,
@@ -528,7 +522,7 @@ export function optimiseOnScreen(): Promise<void> {
 export function showGfn2Structure(ctx: SceneContext, refined: Gfn2Result, note: string): Molecule {
   const snapped = snapToSymmetry(refined.molecule);
   const next = snapped.molecule;
-  showMolecule(ctx, next, refined.charges, refined.vibrations, null, true);
+  showMolecule(ctx, next, refined.vibrations, null, true);
   const notes = joinNotes({ info: [note] }, gfn2RunNotes(refined), gfn2ShapeNotes(next), { info: [...snapped.info, GFN2_NOTE] });
   showMoleculeHeader(next, { source: 'gfn2', ...notes });
   if (!refined.converged) offerContinue();
@@ -651,8 +645,8 @@ export function mountJsmePanel(ctx: SceneContext) {
         showMoleculeHeader(molecule, {
           ...result.info, warnings: [...(result.info.warnings ?? []), ...caveats], info: snapped.info,
         });
-        // a fetched structure brings no GFN2 charges or vibrations
-        showMolecule(ctx, molecule, null, null);
+        // a fetched structure brings no vibrations
+        showMolecule(ctx, molecule);
       } else {
         // GFN2 is the only local engine (preloaded at startup), and a larger
         // molecule takes tens of seconds, so the overlay counts as it goes and
@@ -709,10 +703,9 @@ export function mountJsmePanel(ctx: SceneContext) {
           );
           const source = shown.engine === 'unrefined' ? 'local' : shown.engine === 'atom' ? 'atom' : 'gfn2';
           showMoleculeHeader(next, { source, ...notes });
-          // a held structure has its own charges, and no vibrations (it is not a minimum)
-          const charges = shown.engine === 'held' ? shown.held?.charges ?? null : shown.gfn2?.charges ?? null;
+          // a held structure has no vibrations: it is not a minimum
           const noMinimum = onRequest ? SET_ASIDE_NO_MINIMUM : shown.engine === 'held' ? HELD_NO_MINIMUM : null;
-          showMolecule(ctx, next, charges, shown.engine === 'gfn2' ? shown.gfn2?.vibrations ?? null : null, noMinimum);
+          showMolecule(ctx, next, shown.engine === 'gfn2' ? shown.gfn2?.vibrations ?? null : null, noMinimum);
           if (shown.engine === 'gfn2' && shown.gfn2 && !shown.gfn2.converged) offerContinue();
         };
 
@@ -791,7 +784,7 @@ export function mountJsmePanel(ctx: SceneContext) {
       const show = (onRequest?: string) => {
         const snapped = snapToSymmetry(markBondingChanges(refined.molecule, verdict));
         const next = snapped.molecule;
-        showMolecule(ctx, next, refined.charges, refined.vibrations, onRequest ? SET_ASIDE_NO_MINIMUM : null);
+        showMolecule(ctx, next, refined.vibrations, onRequest ? SET_ASIDE_NO_MINIMUM : null);
         // The MMFF94 parameter-gap warnings are deliberately NOT repeated here:
         // the geometry no longer comes from MMFF94, so calling it "approximate"
         // would be stale.
@@ -817,7 +810,7 @@ export function mountJsmePanel(ctx: SceneContext) {
       const showHeld = () => {
         const snapped = snapToSymmetry(markBondingChanges(held.molecule, { stretched: verdict.stretched, formedPairs: [] }));
         const next = snapped.molecule;
-        showMolecule(ctx, next, held.charges, null, HELD_NO_MINIMUM);
+        showMolecule(ctx, next, null, HELD_NO_MINIMUM);
         const notes = heldNotes(held, refined, change);
         showMoleculeHeader(next, {
           source: 'gfn2', spinChosen: chosenSpin !== null,

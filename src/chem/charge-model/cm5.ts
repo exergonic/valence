@@ -10,15 +10,14 @@
  * basis-function answer — and it is known to come out too small, which is
  * what the CM5 correction repairs.
  *
- * Here the density is GFN2-xTB's own and the free atoms are GFN2 atoms (the
- * worker computes and spherically averages them), so the partition is
- * consistent with the model. CM5's parameters were fitted on DFT Hirshfeld
- * charges; applying them to a semiempirical density is the same liberty xtb
- * takes when it adds the CM5 correction to its GFN1 charges.
+ * The density and the free atoms come from one method, whichever it is (each
+ * worker computes its own atoms and averages them over directions), so the
+ * partition is consistent with it. CM5's parameters were fitted on DFT
+ * Hirshfeld charges; applying them to a semiempirical density is the same
+ * liberty xtb takes when it adds the CM5 correction to its GFN1 charges.
  */
 
 import { atomicNumber } from '../elements';
-import { fibonacciSphere } from './esp-fit';
 
 // --- The CM5 correction -------------------------------------------------------
 // Parameters as published (and as xtb's src/solv/cm5.f90 carries them), by
@@ -97,18 +96,57 @@ export function cm5Corrections(atoms: Array<{ element: string; x: number; y: num
 
 // --- Hirshfeld ----------------------------------------------------------------
 
-/** A spherical free-atom density on an even radial grid: rho[i] at r = i·step
- *  (bohr, e/bohr³). */
-export interface RadialDensity {
-  step: number;
-  rho: Float64Array;
+/** Evenly spread unit vectors (the golden-angle spiral). */
+export function fibonacciSphere(count: number): Array<[number, number, number]> {
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const out: Array<[number, number, number]> = [];
+  for (let k = 0; k < count; k++) {
+    const z = 1 - (2 * k + 1) / count;
+    const r = Math.sqrt(1 - z * z);
+    out.push([r * Math.cos(golden * k), r * Math.sin(golden * k), z]);
+  }
+  return out;
 }
 
-function radialDensityAt(atom: RadialDensity, r: number): number {
-  const t = r / atom.step;
+/** The free atoms' radial grid: how far it reaches (bohr), its points, and the
+ *  directions each radius is averaged over. */
+const FREE_ATOM_REACH = 16;
+const FREE_ATOM_RADII = 1601;
+const FREE_ATOM_DIRECTIONS = 62;
+
+/** A spherical free-atom density (e/bohr³) at r = 16·(i/1600)² bohr: fine at
+ *  the nucleus, where an all-electron method's 1s is steep. */
+export type RadialDensity = Float64Array;
+
+/**
+ * A free atom at the origin, spherically averaged — Hirshfeld's reference
+ * atom. An open p shell (carbon's 2p²) is not spherical as computed, so each
+ * radius is the average over many directions. `density` is the atom's own, at
+ * a flat [x,y,z,…] list of points in bohr.
+ */
+export function sphericalDensity(density: (points: Float64Array) => ArrayLike<number>): RadialDensity {
+  const directions = fibonacciSphere(FREE_ATOM_DIRECTIONS);
+  const points = new Float64Array(3 * FREE_ATOM_RADII * directions.length);
+  let p = 0;
+  for (let i = 0; i < FREE_ATOM_RADII; i++) {
+    const r = FREE_ATOM_REACH * (i / (FREE_ATOM_RADII - 1)) ** 2;
+    for (const direction of directions) for (const u of direction) points[p++] = r * u;
+  }
+  const values = density(points);
+  return Float64Array.from({ length: FREE_ATOM_RADII }, (_, i) => {
+    let sum = 0;
+    for (let k = 0; k < directions.length; k++) sum += values[i * directions.length + k];
+    return sum / directions.length;
+  });
+}
+
+function radialDensityAt(rho: RadialDensity, r: number): number {
+  const t = Math.sqrt(r / FREE_ATOM_REACH) * (FREE_ATOM_RADII - 1);
   const i = Math.floor(t);
-  if (i >= atom.rho.length - 1) return 0;
-  return atom.rho[i] + (t - i) * (atom.rho[i + 1] - atom.rho[i]);
+  if (i >= FREE_ATOM_RADII - 1) return 0;
+  // linear in r between two radii; r goes as the square of t
+  const f = (t * t - i * i) / (2 * i + 1);
+  return rho[i] + f * (rho[i + 1] - rho[i]);
 }
 
 /** Radial points per atom grid, the Mura–Knowles scale (bohr), and the

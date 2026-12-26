@@ -100,8 +100,8 @@ export function renderSpinLabels(group: THREE.Group, molecule: Molecule, spin: n
 
 // Partial-charge labels — the element-label treatment (shadowed circle at
 // the atom center, pushed toward the camera per-frame) because the two label
-// modes are mutually exclusive and occupy the same spot. Values come from
-// resolveCharges, so a label and the dipole arrow always agree.
+// modes are mutually exclusive and occupy the same spot. The values
+// are the charge set chosen in the Charge Model view (rebuild.ts).
 export function renderChargeLabels(group: THREE.Group, molecule: Molecule, charges: number[]): void {
   placeAtomLabels(group, molecule, (i) => {
     const q = charges[i];

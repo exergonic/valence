@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { SceneContext, ColorScheme, AtomStyle } from '../render';
-import { frameCamera, syncChargeModelControl } from '../render';
-import { asChargeModel } from '../render/setup';
+import { frameCamera, syncChargeControls } from '../render';
 import { hexToHsv, COLOR_PRESETS } from '../render/color-schemes';
 import { kekulizeSmiles } from '../chem/kekulize-smiles';
 import { espColor } from '../chem/charge-model/esp';
@@ -96,17 +95,21 @@ export function setupControls(ctx: SceneContext): { measure: MeasureTool } {
     rerender();
   });
 
-  // Charge model — which partial charges the labels print (under MMFF94 the
-  // ESP surface and the dipole are those charges' too). The selection is
-  // intent only: syncChargeModelControl re-reads it per molecule, because any
-  // model can lack charges for one.
-  const chargeModelSelect = document.querySelector<HTMLSelectElement>('#ctrl-charge-model')!;
-  chargeModelSelect.value = ctx.display.chargeModel;
-  chargeModelSelect.addEventListener('change', () => {
-    ctx.display.chargeModel = asChargeModel(chargeModelSelect.value);
-    rerender();
-  });
-  syncChargeModelControl(ctx);
+  // Charge Model — whose density, and how the labels divide it into charges.
+  // The run a method needs is hf-panel.ts's, which listens to the same buttons.
+  for (const button of document.querySelectorAll<HTMLButtonElement>('#charge-method-row [data-method]')) {
+    button.addEventListener('click', () => {
+      ctx.display.method = button.dataset.method === 'hf' ? 'hf' : 'gfn2';
+      rerender();
+    });
+  }
+  for (const button of document.querySelectorAll<HTMLButtonElement>('#charge-set-row [data-charge-set]')) {
+    button.addEventListener('click', () => {
+      ctx.display.chargeSet = button.dataset.chargeSet === 'cm5' ? 'cm5' : 'chelpg';
+      rerender();
+    });
+  }
+  syncChargeControls(ctx);
 
   // Labels, under Settings: as each view sets them, or one kind in every view
   const labelModeSelect = document.querySelector<HTMLSelectElement>('#ctrl-label-mode')!;

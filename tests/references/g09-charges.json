@@ -1,0 +1,102 @@
+{
+ "method": "Gaussian 09 B.01, HF and wB97X-D (UltraFine grid) at def2-SVP, NoSymm, Pop=(CHelpG,Hirshfeld), on the geometries of tests/references/dft. gridPoints is how many points its CHELPG grid keeps, laid along the coordinate axes as given. It has no CHELPG radius for bromine.",
+ "molecules": {
+  "water": {
+   "geometry": "water.xyz",
+   "gridPoints": 3980,
+   "HF": {
+    "chelpg": [-0.775667, 0.388006, 0.387661],
+    "hirshfeld": [-0.333303, 0.16665, 0.166653]
+   },
+   "wB97X-D": {
+    "chelpg": [-0.738301, 0.369329, 0.368972],
+    "hirshfeld": [-0.324889, 0.162444, 0.162445]
+   }
+  },
+  "hydrogen-fluoride": {
+   "geometry": "hydrogen-fluoride.xyz",
+   "gridPoints": 3404,
+   "HF": {
+    "chelpg": [-0.455504, 0.455504],
+    "hirshfeld": [-0.249749, 0.24975]
+   }
+  },
+  "hydrogen-chloride": {
+   "geometry": "hydrogen-chloride.xyz",
+   "gridPoints": 3168,
+   "HF": {
+    "chelpg": [-0.253335, 0.253335],
+    "hirshfeld": [-0.14105, 0.141058]
+   },
+   "wB97X-D": {
+    "chelpg": [-0.246548, 0.246548],
+    "hirshfeld": [-0.140972, 0.140972]
+   }
+  },
+  "tetraphosphorus": {
+   "geometry": "tetraphosphorus.xyz",
+   "gridPoints": 4180,
+   "HF": {
+    "chelpg": [-0.000351, -0.000363, 0.000301, 0.000414],
+    "hirshfeld": [7e-06, -2.1e-05, -3e-06, 1.2e-05]
+   }
+  },
+  "sulfur-tetrafluoride": {
+   "geometry": "sulfur-tetrafluoride.xyz",
+   "gridPoints": 5459,
+   "HF": {
+    "chelpg": [-0.340846, 0.850735, -0.341016, -0.084256, -0.084617],
+    "hirshfeld": [-0.253148, 0.709731, -0.253011, -0.101833, -0.10167]
+   }
+  },
+  "boron-trifluoride": {
+   "geometry": "boron-trifluoride.xyz",
+   "gridPoints": 4815,
+   "HF": {
+    "chelpg": [-0.401744, 1.205898, -0.401982, -0.402171],
+    "hirshfeld": [-0.183657, 0.550902, -0.183571, -0.183676]
+   }
+  },
+  "disiloxane": {
+   "geometry": "disiloxane.xyz",
+   "gridPoints": 9533,
+   "HF": {
+    "chelpg": [0.962323, -0.62097, 0.968069, -0.215559, -0.218484, -0.218646, -0.21757, -0.22, -0.219163],
+    "hirshfeld": [0.525841, -0.407025, 0.525849, -0.104714, -0.109093, -0.108553, -0.104606, -0.108754, -0.10893]
+   }
+  },
+  "formamide": {
+   "geometry": "formamide.xyz",
+   "gridPoints": 6005,
+   "HF": {
+    "chelpg": [-0.919304, 0.790236, -0.634397, 0.378206, 0.411346, -0.026087],
+    "hirshfeld": [-0.178603, 0.238823, -0.379419, 0.136392, 0.140876, 0.041925]
+   },
+   "wB97X-D": {
+    "chelpg": [-0.818511, 0.641491, -0.540501, 0.358533, 0.38615, -0.027162],
+    "hirshfeld": [-0.164915, 0.171285, -0.326319, 0.140063, 0.143276, 0.03661]
+   }
+  },
+  "methanol": {
+   "geometry": "methanol.xyz",
+   "gridPoints": 5917,
+   "HF": {
+    "chelpg": [0.344978, -0.679966, -0.043427, -0.043411, 0.015478, 0.406348],
+    "hirshfeld": [0.050348, -0.28954, 0.020674, 0.02067, 0.033574, 0.164273]
+   },
+   "wB97X-D": {
+    "chelpg": [0.269667, -0.623306, -0.03176, -0.031747, 0.027717, 0.389429],
+    "hirshfeld": [0.010975, -0.26569, 0.025683, 0.025678, 0.039871, 0.163483]
+   }
+  },
+  "hydrogen-bromide": {
+   "geometry": "hydrogen-bromide.xyz",
+   "HF": {
+    "hirshfeld": [-0.108291, 0.108302]
+   },
+   "wB97X-D": {
+    "hirshfeld": [-0.109921, 0.109922]
+   }
+  }
+ }
+}

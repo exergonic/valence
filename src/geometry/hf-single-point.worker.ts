@@ -1,9 +1,9 @@
 /**
  * Hartree–Fock/def2-SVP at a structure exactly as displayed — one single
  * point, run when the user asks for it, never a geometry engine. From its
- * density: the ESP surface as the textbook draws it, the ESP-fitted and
- * CHELPG charges, the dipole, and the orbitals the Localized view lists, in
- * their natural atomic orbitals (natural-atomic-orbitals.ts), and draws.
+ * density: the ESP surface as the textbook draws it, the CHELPG and CM5
+ * charges, the dipole, and the orbitals the Localized view lists, in their
+ * natural atomic orbitals (natural-atomic-orbitals.ts), and draws.
  *
  * Why HF, and why def2-SVP (NOTES.md, 2026-11-10 and 11-11): GFN2-xTB's
  * density gets some ESPs qualitatively wrong — Br₂'s quadrupole is reversed,
@@ -19,8 +19,10 @@
  * each such atom at Z less its core electrons).
  */
 import type { Molecule } from '../mol-parser';
-import { atomicNumber, isDBlock, lowestMultiplicity } from '../chem/elements';
-import { fitChargesToPotential, mkFitPoints } from '../chem/charge-model/esp-fit';
+import { atomicNumber, groundStateMultiplicity, isDBlock, isLanthanide, lowestMultiplicity } from '../chem/elements';
+import { cm5Corrections, cm5Covers, hirshfeldCharges, sphericalDensity, type RadialDensity } from '../chem/charge-model/cm5';
+import { chelpgPoints, fitChargesToPotential } from '../chem/charge-model/esp-fit';
+import { alignToPrincipalAxes } from '../chem/extended-huckel/align-principal-axes';
 import { naturalSpace, type GaussianSpace, type NaturalSpace, type ShellFunction } from '../chem/localized-orbitals/natural-atomic-orbitals';
 import { loadOcc } from './load-occ';
 import { densitySurface, occPoints, type DensityGrid } from './esp-surface';
@@ -56,10 +58,13 @@ export interface HfSinglePoint {
   /** The density's dipole about the coordinate origin, Debye, in the
    *  molecule's axes (GFN2's convention: p + Q·r for an ion). */
   dipole: [number, number, number];
-  /** Fitted to HF's potential, as GFN2's ESP-fitted set is to GFN2's (e). */
-  espFitted: number[];
-  /** OCC's CHELPG: fitted on its own grid and radii (e). */
+  /** Fitted to HF's potential, as GFN2's set is to GFN2's (e). */
   chelpg: number[];
+  /** Hirshfeld charges on HF's density, with HF free atoms (e); null when a
+   *  free atom's SCF gives nothing. */
+  hirshfeld: number[] | null;
+  /** Hirshfeld plus the CM5 correction (e). */
+  cm5: number[] | null;
   surface: HfEspSurface | null;
   /** The orbitals, for the Localized view; null for an open shell or a
    *  transition metal, whose orbitals it takes from GFN2 (render/rebuild.ts). */
@@ -81,6 +86,17 @@ function basisFor(M: any, molecule: Molecule) {
   // millihartrees from every other program's def2-SVP
   basis.setPure(true);
   return basis;
+}
+
+/** The SCF itself: restricted for a singlet, unrestricted otherwise. `wfn` is
+ *  null when it gives no energy. */
+function runScf(M: any, molecule: Molecule, netCharge: number, multiplicity: number) {
+  const basis = basisFor(M, molecule);
+  const hf = new M.HartreeFock(basis);
+  const scf = new M.HartreeFockSCF(hf, multiplicity === 1 ? M.SpinorbitalKind.Restricted : M.SpinorbitalKind.Unrestricted);
+  scf.setChargeMultiplicity(netCharge, multiplicity);
+  const energy: number = scf.run();
+  return { basis, hf, energy, wfn: Number.isFinite(energy) ? scf.wavefunction() : null };
 }
 
 /** Which atom, l and direction each basis function is; a shell's directions
@@ -234,6 +250,53 @@ function potentialAt(M: any, wfn: any, pointsBohr: number[]): number[] {
   return out;
 }
 
+/** CHELPG charges, on the grid GFN2's take: laid along the principal axes, so
+ *  the two methods' differ by their potentials alone. */
+function chelpgCharges(molecule: Molecule, netCharge: number, potentialAtBohr: (points: number[]) => number[]): number[] {
+  const { atoms, axes, origin } = alignToPrincipalAxes(molecule);
+  const points = chelpgPoints(atoms);
+  const inMolecule: number[] = [];
+  for (let p = 0; p < points.length; p += 3) {
+    for (let c = 0; c < 3; c++) {
+      inMolecule.push((origin[c] + points[p] * axes[0][c] + points[p + 1] * axes[1][c] + points[p + 2] * axes[2][c]) / ANGSTROM_PER_BOHR);
+    }
+  }
+  // Eh/e to the app's e/Å
+  const potentials = potentialAtBohr(inMolecule).map((v) => v / ANGSTROM_PER_BOHR);
+  return fitChargesToPotential(atoms, points, potentials, netCharge);
+}
+
+/** The free atoms, by element: computed once per worker. */
+const freeAtoms = new Map<string, RadialDensity | null>();
+
+/** A neutral atom in its ground state at the same level of theory, spherically
+ *  averaged — Hirshfeld's reference atom. An atom with an effective core
+ *  potential lacks its core here as it does in the molecule. */
+function freeAtomDensity(M: any, element: string): RadialDensity | null {
+  if (!freeAtoms.has(element)) {
+    let density: RadialDensity | null = null;
+    try {
+      const { wfn } = runScf(M, { atoms: [{ element, x: 0, y: 0, z: 0 }], bonds: [] }, 0, groundStateMultiplicity(element));
+      density = wfn && sphericalDensity((points) => densityAt(M, wfn, Array.from(points)));
+    } catch {
+      density = null; // the engine could not converge the atom on its own
+    }
+    freeAtoms.set(element, density);
+  }
+  return freeAtoms.get(element)!;
+}
+
+/** Hirshfeld charges of the density, or null without a free atom to share by.
+ *  A lanthanide's 4f shell takes its free atom half a minute or more to
+ *  converge, so a molecule holding one goes without. */
+function hirshfeldOf(M: any, atoms: Molecule['atoms'], netCharge: number, wfn: any): number[] | null {
+  if (!cm5Covers(atoms) || atoms.some((a) => isLanthanide(a.element))) return null;
+  const free = atoms.map((a) => freeAtomDensity(M, a.element));
+  if (!free.every((f): f is RadialDensity => f !== null)) return null;
+  const bohr = atoms.map((a) => ({ x: a.x / ANGSTROM_PER_BOHR, y: a.y / ANGSTROM_PER_BOHR, z: a.z / ANGSTROM_PER_BOHR }));
+  return hirshfeldCharges(bohr, free, (points) => densityAt(M, wfn, Array.from(points)), netCharge).charges;
+}
+
 /**
  * The single point: restricted for a singlet, unrestricted otherwise, at the
  * structure's own charge and the spin the app gives it (its own, or the
@@ -246,27 +309,16 @@ export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: stri
   const netCharge = atoms.reduce((sum, a) => sum + (a.charge ?? 0), 0);
   const multiplicity = molecule.multiplicity ?? lowestMultiplicity(atoms);
   const restricted = multiplicity === 1;
-  const basis = basisFor(M, molecule);
-  const hf = new M.HartreeFock(basis);
-  const scf = new M.HartreeFockSCF(hf, restricted ? M.SpinorbitalKind.Restricted : M.SpinorbitalKind.Unrestricted);
-  scf.setChargeMultiplicity(netCharge, multiplicity);
-  const energy = scf.run();
-  if (!Number.isFinite(energy)) return null;
-  const wfn = scf.wavefunction();
+  const { basis, hf, energy, wfn } = runScf(M, molecule, netCharge, multiplicity);
+  if (!wfn) return null;
 
   const mu = wfn.dipoleMoment();
   const dipole = [0, 1, 2].map((c) => mu.get(c) * DEBYE_PER_E_BOHR) as [number, number, number];
   mu.delete?.();
 
-  const chelpgCharges = wfn.chelpgCharges();
-  const chelpg = atoms.map((_, i) => chelpgCharges.get(i) as number);
-  chelpgCharges.delete?.();
-
-  // the same Merz–Kollman points and fit as GFN2's ESP-fitted set, on HF's
-  // potential: a change of density, not of method
-  const fitPoints = mkFitPoints(atoms);
-  const fitted = potentialAt(M, wfn, fitPoints.map((x) => x / ANGSTROM_PER_BOHR)).map((v) => v / ANGSTROM_PER_BOHR);
-  const espFitted = fitChargesToPotential(atoms, fitPoints, fitted, netCharge);
+  const chelpg = chelpgCharges(molecule, netCharge, (points) => potentialAt(M, wfn, points));
+  const hirshfeld = hirshfeldOf(M, atoms, netCharge, wfn);
+  const correction = cm5Corrections(atoms);
 
   const soup = densitySurface(atoms, {
     densityOnGrid: (grid) => densityOnGrid(M, wfn, grid),
@@ -288,8 +340,9 @@ export async function hfSinglePoint(molecule: Molecule, locateFile?: (path: stri
     multiplicity,
     basisFunctions: basis.nbf(),
     dipole,
-    espFitted,
     chelpg,
+    hirshfeld,
+    cm5: hirshfeld && hirshfeld.map((q, a) => q + correction[a]),
     surface,
     orbitals: restricted ? naturalSpace(molecule, closedShellOrbitals(basis, hf, wfn)) : null,
     key: kept.key,
@@ -316,11 +369,7 @@ export async function orbitalSurface(request: OrbitalSurfaceRequest): Promise<Or
 export async function electronsOnGrid(molecule: Molecule, locateFile: (path: string) => string, step = 0.1, reach = 6): Promise<number> {
   const M = await loadOcc(locateFile);
   const multiplicity = molecule.multiplicity ?? lowestMultiplicity(molecule.atoms);
-  const basis = basisFor(M, molecule);
-  const scf = new M.HartreeFockSCF(new M.HartreeFock(basis), multiplicity === 1 ? M.SpinorbitalKind.Restricted : M.SpinorbitalKind.Unrestricted);
-  scf.setChargeMultiplicity(molecule.atoms.reduce((s, a) => s + (a.charge ?? 0), 0), multiplicity);
-  scf.run();
-  const wfn = scf.wavefunction();
+  const { wfn } = runScf(M, molecule, molecule.atoms.reduce((s, a) => s + (a.charge ?? 0), 0), multiplicity);
   // a box `reach` bohr past the nuclei
   const lo = [0, 1, 2].map((c) => Math.min(...molecule.atoms.map((a) => [a.x, a.y, a.z][c])) / ANGSTROM_PER_BOHR - reach);
   const hi = [0, 1, 2].map((c) => Math.max(...molecule.atoms.map((a) => [a.x, a.y, a.z][c])) / ANGSTROM_PER_BOHR + reach);

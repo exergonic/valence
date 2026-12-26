@@ -1,7 +1,7 @@
 /**
  * Hartree–Fock/def2-SVP behind its own Web Worker (hf-single-point.worker.ts):
- * one single point at the structure on screen, run when the user chooses an
- * HF charge set or Hartree–Fock's localized orbitals — never a geometry, never
+ * one single point at the structure on screen, run when the user chooses its
+ * density in the Charge Model view or Hartree–Fock's localized orbitals — never a geometry, never
  * unasked.
  *
  * The engine is the one GFN2 loads at startup (load-occ.ts); this worker, with
@@ -43,7 +43,7 @@ export function hfSeconds(molecule: Molecule): Promise<number | null> {
   return engine.ask({ task: 'seconds', molecule });
 }
 
-/** The single point: energy, dipole, the ESP-fitted and CHELPG charges, the
+/** The single point: energy, dipole, the CHELPG and CM5 charges, the
  *  ESP surface, and a closed shell's orbitals. Null when the SCF gives no energy. */
 export function hfSinglePoint(molecule: Molecule): Promise<HfSinglePoint | null> {
   return engine.ask({ task: 'single-point', molecule });

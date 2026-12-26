@@ -293,20 +293,20 @@ describe('GFN2-xTB', () => {
     expect(surface.potentials[highest]).toBeGreaterThan(0);
   }, 180_000);
 
-  // The charge sets beyond Mulliken, three ways of dividing the same density.
-  // ESP-fitted charges are fitted to the potential outside, so they give back
-  // the full dipole; Hirshfeld's real-space shares are famously small, and
-  // CM5's bond correction roughly doubles them (DFT water: about −0.33 and
-  // −0.66 on the O). The Hirshfeld grid must hold the net charge by itself.
-  it("divides water's density three ways: ESP-fitted, Hirshfeld, CM5", async () => {
+  // Two ways of dividing the same density. CHELPG's charges are fitted to the
+  // potential outside, so they give back the full dipole; Hirshfeld's
+  // real-space shares are famously small, and CM5's bond correction roughly
+  // doubles them (DFT water: about −0.33 and −0.66 on the O). The Hirshfeld
+  // grid must hold the net charge by itself.
+  it("divides water's density: CHELPG, Hirshfeld, CM5", async () => {
     const { propertiesAt, chargeSets } = await import('../src/geometry/gfn2-refine.worker');
     const p = (await propertiesAt(water, vendorFile))!;
     const sets = (await chargeSets(p.key))!;
-    const esp = sets.espFitted!, hirshfeld = sets.hirshfeld!, cm5 = sets.cm5!;
-    for (const q of [esp, hirshfeld, cm5]) expect(q.reduce((a, b) => a + b, 0)).toBeCloseTo(0, 6);
+    const chelpg = sets.chelpg!, hirshfeld = sets.hirshfeld!, cm5 = sets.cm5!;
+    for (const q of [chelpg, hirshfeld, cm5]) expect(q.reduce((a, b) => a + b, 0)).toBeCloseTo(0, 6);
     expect(Math.abs(sets.hirshfeldResidual!)).toBeLessThan(2e-3);
     const debye = Math.hypot(...[0, 1, 2].map((c) =>
-      esp.reduce((sum, q, i) => sum + q * [water.atoms[i].x, water.atoms[i].y, water.atoms[i].z][c], 0) * 4.80320));
+      chelpg.reduce((sum, q, i) => sum + q * [water.atoms[i].x, water.atoms[i].y, water.atoms[i].z][c], 0) * 4.80320));
     expect(debye).toBeCloseTo(Math.hypot(...p.dipole!), 1);
     expect(hirshfeld[0]).toBeGreaterThan(-0.45);
     expect(hirshfeld[0]).toBeLessThan(-0.25);
@@ -613,19 +613,14 @@ describe('the claims AGENTS.md makes of GFN2-xTB', () => {
     expect(Math.abs(debye(pyridine, p.charges) - 1.050)).toBeLessThan(0.02);
   }, 180_000);
 
-  // At GFN2's own minimum: oracle Mulliken C −0.029; MMFF94's BCI model puts
-  // −0.15 on the same carbons. GFN2's charges are not comparable to BCI's in
-  // magnitude.
-  it("gives benzene's carbons a fifth of the BCI model's charge", async () => {
+  // At GFN2's own minimum: oracle Mulliken C −0.029.
+  it("gives benzene's carbons the oracle's Mulliken charge", async () => {
     const { optimisedExample } = await import('./helpers/local-geometry');
     const { propertiesAt } = await import('../src/geometry/gfn2-refine.worker');
-    const { chargeModelResult } = await import('../src/chem/charge-model/bci-charges');
     const benzene = await optimisedExample('Benzene');
     const p = (await propertiesAt(benzene, vendorFile))!;
     const carbons = benzene.atoms.map((a, i) => (a.element === 'C' ? i : -1)).filter((i) => i >= 0);
     for (const c of carbons) expect(p.charges[c]).toBeCloseTo(-0.029, 2);
-    const bci = chargeModelResult(benzene)!.charges;
-    for (const c of carbons) expect(bci[c]).toBeCloseTo(-0.15, 2);
   }, 180_000);
 
   // From the oracle's minimum (154.6°, −4.7806745 Eh; linear 0.40 kcal/mol

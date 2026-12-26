@@ -133,7 +133,7 @@ export function gfn2EspSurface(key: number): Promise<Gfn2EspSurface | null> {
 }
 
 /**
- * The ESP-fitted, Hirshfeld and CM5 charges of the properties run `key`
+ * The CHELPG, Hirshfeld and CM5 charges of the properties run `key`
  * names, built in the worker from its calculator (the potential and the
  * density need the engine). Null when that run is no longer the worker's
  * latest.

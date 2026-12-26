@@ -1,6 +1,6 @@
 /**
- * The Hartree–Fock single point, as two views offer it: the Charge Model's HF
- * charge sets (decided with the user 2026-11-11) and the Localized view's
+ * The Hartree–Fock single point, as two views offer it: the Charge Model's
+ * density (decided with the user 2026-11-11) and the Localized view's
  * "HF/def2-SVP" (2026-12-25). Choosing either runs HF/def2-SVP at the
  * structure on screen, once for both: the labels, the ESP surface and the
  * dipole follow to its density, and the localized orbitals and their E(2) to
@@ -15,7 +15,6 @@
  * where the method strains (the user's call).
  */
 import { hfOrbitalsRefusal, type SceneContext } from '../render';
-import { isHfChargeModel } from '../render/setup';
 import type { Molecule } from '../mol-parser';
 import { cancelHf, hfSeconds, hfSinglePoint, HfCancelled, HF_METHOD } from '../geometry/hf-single-point';
 import { espVmax } from '../chem/charge-model/esp';
@@ -26,20 +25,16 @@ const METAL_NOTE = 'A note: Hartree–Fock leaves out electron correlation, whic
   + 'complex than in a main-group molecule, so read this surface and these charges as a rougher guide.';
 
 export function setupHfPanel(ctx: SceneContext): void {
-  const select = document.getElementById('ctrl-charge-model') as HTMLSelectElement;
   const note = document.getElementById('hf-note')!;
   /** Where the run is offered. The charges are on screen in every view (the
-   *  dipole in the header), so a chosen HF set keeps to its structure in all
-   *  of them; the orbitals are wanted only where they are listed. */
+   *  dipole in the header), so a chosen HF density is run for in all of
+   *  them; the orbitals are wanted only where they are listed. */
   const places = [
     {
       status: document.getElementById('hf-status')!,
       button: document.getElementById('hf-compute') as HTMLButtonElement,
-      wants: () => isHfChargeModel(ctx.display.chargeModel),
-      giveWay: () => {
-        ctx.display.chargeModel = 'gfn2-esp';
-        select.value = 'gfn2-esp';
-      },
+      wants: () => ctx.display.method === 'hf',
+      giveWay: () => { ctx.display.method = 'gfn2'; },
     },
     {
       status: document.getElementById('mo-hf-status')!,
@@ -126,7 +121,7 @@ export function setupHfPanel(ctx: SceneContext): void {
     writeCardRow();
     const chosen = places.some(({ wants }) => wants());
     note.textContent = METAL_NOTE;
-    note.classList.toggle('hidden', !isHfChargeModel(ctx.display.chargeModel) || !molecule || !molecule.atoms.some((a) => isDBlock(a.element)));
+    note.classList.toggle('hidden', ctx.display.method !== 'hf' || !molecule || !molecule.atoms.some((a) => isDBlock(a.element)));
     if (running) {
       running.tick(); // in the view that has just asked for it, too
       return;
@@ -134,7 +129,7 @@ export function setupHfPanel(ctx: SceneContext): void {
     show('');
     if (!molecule || !chosen || ctx.hf?.molecule === molecule) return;
     if (ctx.hfFailed?.molecule === molecule) {
-      show(`Hartree–Fock could not be run for this molecule (${ctx.hfFailed.reason}), so GFN2-xTB’s ESP-fitted charges are shown.`);
+      show(`Hartree–Fock could not be run for this molecule (${ctx.hfFailed.reason}), so GFN2-xTB’s are shown.`);
       return;
     }
     show(`Estimating the time for ${HF_METHOD}…`);
@@ -185,8 +180,7 @@ export function setupHfPanel(ctx: SceneContext): void {
   // a new choice of charges or orbitals, a new view or a new structure, is
   // looked at afresh; the view and the choice are set by the time these run,
   // since their own panels listened first (main.ts)
-  select.addEventListener('change', () => void update());
-  for (const chooser of document.querySelectorAll('#model-views [data-model], #mo-source-row [data-localized-from]')) {
+  for (const chooser of document.querySelectorAll('#model-views [data-model], #charge-method-row [data-method], #mo-source-row [data-localized-from]')) {
     chooser.addEventListener('click', () => void update());
   }
   const sceneBuilt = ctx.onSceneBuilt;

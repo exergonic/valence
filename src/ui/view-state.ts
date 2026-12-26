@@ -6,7 +6,6 @@ import * as THREE from 'three';
 import type { SceneContext } from '../render';
 import type { Bond } from '../mol-parser';
 import { buildScene, labelModeOnScreen } from '../render';
-import { asChargeModel } from '../render/setup';
 import type { Annotation } from './annotations';
 import { downloadFile, syncRepresentationControl } from './controls';
 
@@ -28,7 +27,10 @@ export interface ViewState {
     /** what was on screen; 'axial' in views saved while it was one of these */
     labelMode: string;
     axialLabels?: boolean;
-    /** Absent in views saved before the charge-model selector existed. */
+    /** Whose density, and which charges; absent in older views */
+    method?: string;
+    chargeSet?: string;
+    /** Views saved before 2026-12-26 named the two together: 'hf-esp', 'gfn2-cm5' */
     chargeModel?: string;
     orbitalPreset: string;
     atomStyle: string;
@@ -65,7 +67,8 @@ function serializeView(ctx: SceneContext, annotations: Annotation[]): ViewState 
       bondScale: ctx.display.bondScale,
       labelMode: labelModeOnScreen(ctx),
       axialLabels: ctx.display.axialLabels,
-      chargeModel: ctx.display.chargeModel,
+      method: ctx.display.method,
+      chargeSet: ctx.display.chargeSet,
       orbitalPreset: ctx.display.orbitalPreset,
       atomStyle: ctx.display.atomStyle,
       bgColor: ctx.display.bgColor,
@@ -105,9 +108,10 @@ export function applyViewState(ctx: SceneContext, state: ViewState, annotations:
   if (labels) labels.value = 'view';
   const axial = document.getElementById('ctrl-axial-labels') as HTMLInputElement | null;
   if (axial) axial.checked = ctx.display.axialLabels;
-  // The default (GFN2-xTB ESP-fitted) unless the view chose another: views
-  // saved before the selector existed never chose, so they get it too.
-  ctx.display.chargeModel = asChargeModel(d.chargeModel);
+  // A set no longer offered (ESP-fitted, Mulliken, MMFF94's) opens as CHELPG
+  // on the same density.
+  ctx.display.method = d.method === 'hf' || d.chargeModel?.startsWith('hf') ? 'hf' : 'gfn2';
+  ctx.display.chargeSet = d.chargeSet === 'cm5' || d.chargeModel === 'gfn2-cm5' ? 'cm5' : 'chelpg';
   ctx.display.orbitalPreset = d.orbitalPreset as any;
   // Views saved before atom styles existed fall back to the classic look.
   ctx.display.atomStyle = (d.atomStyle ?? 'classic') as any;

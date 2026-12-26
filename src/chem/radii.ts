@@ -1,7 +1,5 @@
 // Van der Waals radii (Å), H–Rn — the chemistry data the space-filling
-// renderer, the atom balls (0.3 ×), the van der Waals ESP surface and the
-// Merz–Kollman fallback share. Lives here (the chem layer) so the ESP field
-// construction doesn't reach into render. The 26 elements the app always had
+// renderer and the atom balls (0.3 ×) share. The 26 elements the app always had
 // keep their values (Bondi and Mantina's extension of it for the main group;
 // larger crystallographic values for Mn, Fe, Cu, Zn); the rest are PubChem's
 // periodic table, which uses the same Bondi–Mantina set for the main group.
@@ -19,7 +17,7 @@ const VDW_RADII: Record<string, number> = {
   Tl: 1.96, Pb: 2.02, Bi: 2.07, Po: 1.97, At: 2.02, Rn: 2.20,
 };
 
-/** Van der Waals radius — used for space-filling (CPK) and the ESP surface. */
+/** Van der Waals radius — used for space-filling (CPK) and the atom balls. */
 export function getVdwRadius(element: string): number {
   return VDW_RADII[element] ?? 1.50;
 }

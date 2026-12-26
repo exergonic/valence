@@ -41,7 +41,6 @@ interface Origin {
   molecule: Molecule;
   /** Its header, taken at the first turn: by then it has been written. */
   header: HeaderInfo | null;
-  gfn2Charges: number[] | null;
   vibrations: NonNullable<SceneContext['vibrations']>['modes'] | null;
   noMinimum: string | null;
   energy: Promise<number | null>;
@@ -122,7 +121,6 @@ export function setupTurnPanel(ctx: SceneContext): void {
     return {
       molecule,
       header: null,
-      gfn2Charges: ctx.gfn2Charges?.molecule === molecule ? ctx.gfn2Charges.charges : null,
       vibrations: ctx.vibrations?.molecule === molecule ? ctx.vibrations.modes : null,
       noMinimum: ctx.noMinimum?.molecule === molecule ? ctx.noMinimum.reason : null,
       energy: known !== null ? Promise.resolve(known) : energyOf(molecule),
@@ -203,7 +201,7 @@ export function setupTurnPanel(ctx: SceneContext): void {
       return;
     }
     ours = turned;
-    showMolecule(ctx, turned, null, null, origin.noMinimum, true);
+    showMolecule(ctx, turned, null, origin.noMinimum, true);
     writeHeader(turned, undefined);
     void origin.energy.then((e) => {
       lastOriginEnergy = e;
@@ -216,7 +214,7 @@ export function setupTurnPanel(ctx: SceneContext): void {
     const start = origin;
     turns.clear();
     ours = start.molecule;
-    showMolecule(ctx, start.molecule, start.gfn2Charges, start.vibrations, start.noMinimum, true);
+    showMolecule(ctx, start.molecule, start.vibrations, start.noMinimum, true);
     if (start.header) showMoleculeHeader(start.molecule, start.header);
     render();
   };

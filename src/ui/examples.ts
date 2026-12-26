@@ -573,15 +573,16 @@ const ISOCYANATE_BENT: InfoNote = {
 
 // GFN2-xTB's full dipole does not fall down group 17 as experiment's does
 // (2.52, 1.05, 2.51, 2.37 D for HF to HI; xtb 6.7.1 agrees — NOTES.md,
-// 2026-10-29), and neither do the ESP-fitted charges, fitted to the same
-// potential (X −0.57, −0.20, −0.38, −0.32). Mulliken's (−0.39, −0.33, −0.27,
-// −0.19) and CM5's (−0.36, −0.27, −0.26, −0.21) do. The lesson is read from
-// those (the user's call, 2026-10-30); the note gives experiment's dipoles.
+// 2026-10-29), and neither do its CHELPG charges, fitted to the same
+// potential (X −0.57, −0.20, −0.38, −0.31). CM5's do (−0.36, −0.27, −0.26,
+// −0.21), and so do Hartree–Fock's dipoles and charges, either set. The lesson
+// is read from those (the user's call, 2026-10-30); the note gives
+// experiment's dipoles.
 const HALIDE_DIPOLES: InfoNote = {
   text: 'Experiment\'s dipoles fall down the group: HF 1.83, HCl 1.09, HBr 0.83, HI 0.45 D. '
-    + 'GFN2-xTB\'s computed dipole does not follow them for HBr and HI, nor do its ESP-fitted '
-    + 'charges, fitted to the same potential. Read the trend from the Mulliken or CM5 charges '
-    + '(Charge Model, "Charges from"), which do.',
+    + 'GFN2-xTB\'s computed dipole does not follow them for HBr and HI, nor do its CHELPG '
+    + 'charges, fitted to the same potential. Read the trend from the CM5 charges, or choose '
+    + 'HF/def2-SVP (both in the Charge Model view), whose dipoles do.',
   link: {
     label: 'NIST CCCBDB, experimental dipoles',
     href: 'https://cccbdb.nist.gov/diplistx.asp',

@@ -34,7 +34,6 @@ async function input(prefix: string): Promise<SdfDataInput> {
     molecule, header, properties,
     ladders: gfn2Ladders(molecule, properties),
     chargeSets: await chargeSets(properties.key),
-    mmff94Charges: null,
     atomOrbitals: assignOrbitals(molecule),
     vibrations: null,
   };
@@ -50,7 +49,7 @@ describe('the SDF data fields', () => {
     expect(field(fields, 'GFN2_SPIN_MULTIPLICITY')).toBe('1');
     expect(field(fields, 'GFN2_DIPOLE_DEBYE')).toMatch(/\|μ\| 2\.\d{4}$/);
     expect(Number(field(fields, 'GFN2_HOMO_LUMO_GAP_EV'))).toBeGreaterThan(0);
-    for (const name of ['ESP_FITTED', 'MULLIKEN', 'CM5', 'HIRSHFELD']) {
+    for (const name of ['CHELPG', 'CM5']) {
       const values = field(fields, `atom.dprop.GFN2_${name}_CHARGE`)!.split(' ').map(Number);
       expect(values).toHaveLength(3);
       expect(values.reduce((s, v) => s + v, 0)).toBeCloseTo(0, 2); // neutral
@@ -92,11 +91,10 @@ describe('the SDF data fields', () => {
     const molecule = example('Water');
     const fields = sdfDataFields({
       molecule, header, properties: null, ladders: null, chargeSets: null,
-      mmff94Charges: [-0.86, 0.43, 0.43], atomOrbitals: assignOrbitals(molecule), vibrations: null,
+      atomOrbitals: assignOrbitals(molecule), vibrations: null,
     });
     expect(fields.map((f) => f.name)).toEqual([
-      'VALENCE_STRUCTURE_SOURCE', 'TOTAL_CHARGE', 'atom.dprop.MMFF94_BCI_CHARGE',
-      'atom.prop.VSEPR_HYBRIDIZATION', 'atom.iprop.VSEPR_LONE_PAIRS',
+      'VALENCE_STRUCTURE_SOURCE', 'TOTAL_CHARGE', 'atom.prop.VSEPR_HYBRIDIZATION', 'atom.iprop.VSEPR_LONE_PAIRS',
     ]);
   });
 });

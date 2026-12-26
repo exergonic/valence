@@ -220,18 +220,20 @@
           </section>
 
           <section class="inspector-section for-charge">
-            <span class="ctrl-label">Charges from</span>
-            <select id="ctrl-charge-model" class="label-mode-select">
-              <option value="gfn2-esp">GFN2-xTB (ESP-fitted)</option>
-              <option value="gfn2">GFN2-xTB (Mulliken)</option>
-              <option value="gfn2-cm5">GFN2-xTB (CM5)</option>
-              <option value="hf-esp">HF/def2-SVP (ESP-fitted)</option>
-              <option value="hf-chelpg">HF/def2-SVP (CHELPG)</option>
-              <option value="mmff94">MMFF94 (BCI)</option>
-            </select>
+            <span class="ctrl-label">Density from</span>
+            <div id="charge-method-row" class="preset-row" role="group" aria-label="Which calculation the density comes from">
+              <button class="view-preset-btn active" data-method="gfn2" title="GFN2-xTB: semiempirical, there at once, for any structure.">GFN2-xTB</button>
+              <button class="view-preset-btn" data-method="hf" title="Hartree–Fock/def2-SVP: an ab initio single point at this geometry, run when you choose it.">HF/def2-SVP</button>
+            </div>
             <p id="hf-status" class="measure-hint hidden"></p>
             <button id="hf-compute" class="refine-btn hidden"></button>
             <p id="hf-note" class="measure-hint hidden"></p>
+            <span class="ctrl-label">Charges</span>
+            <div id="charge-set-row" class="preset-row" role="group" aria-label="How the density is divided into charges">
+              <button class="view-preset-btn active" data-charge-set="chelpg" title="CHELPG: the point charges that best reproduce the potential around the molecule, so the closest to the ESP surface and the dipole. A buried atom’s is poorly determined.">CHELPG</button>
+              <button class="view-preset-btn" data-charge-set="cm5" title="CM5: each atom’s real-space share of the density, corrected bond by bond. Steady from one conformation to the next.">CM5</button>
+            </div>
+            <p id="charge-note" class="measure-hint hidden"></p>
             <label class="ctrl-toggle">
               <input type="checkbox" id="ctrl-show-esp" />
               <span>Electrostatic potential</span>
@@ -249,9 +251,9 @@
             <details class="view-notes" id="charge-reading">
               <summary>Reading this view</summary>
               <div class="view-notes-body">
-                <p>The labels print point charges: one way of dividing the electron density among the atoms, and there are several.</p>
-                <p>Under GFN2-xTB or Hartree–Fock the ESP surface and the dipole come from that method’s full density, which no set of point charges can hold. They stay the same whichever of its charges the labels print, and need not add up from them.</p>
-                <p>Hartree–Fock/def2-SVP is an ab initio single point at the geometry on screen, run when you choose one of its charge sets, or its orbitals in the Localized view. Where GFN2-xTB’s semiempirical density misleads — Br₂’s σ-holes are missing from it — Hartree–Fock’s shows them.</p>
+                <p>The labels print point charges: one way of dividing the electron density among the atoms, and there are several. CHELPG asks which charges best make the potential outside; CM5, how much of the density each atom holds.</p>
+                <p>The ESP surface and the dipole come from the method’s full density, which no set of point charges can hold. They stay the same whichever charges the labels print, and need not add up from them.</p>
+                <p>Hartree–Fock/def2-SVP is an ab initio single point at the geometry on screen, run when you choose it here, or its orbitals in the Localized view. Where GFN2-xTB’s semiempirical density misleads — Br₂’s σ-holes are missing from it — Hartree–Fock’s shows them.</p>
               </div>
             </details>
             <details class="view-notes" id="charge-computed">

@@ -1,17 +1,23 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseMolBlock } from '../src/mol-parser';
-import { fitChargesToPotential, mkFitPoints } from '../src/chem/charge-model/esp-fit';
-import { cm5Corrections } from '../src/chem/charge-model/cm5';
+import { fitChargesToPotential, chelpgPoints } from '../src/chem/charge-model/esp-fit';
+import { cm5Corrections, hirshfeldCharges, sphericalDensity } from '../src/chem/charge-model/cm5';
 import { PUBCHEM_CHLOROETHOXIDE_SDF } from './fixtures';
 
 const chloroethoxide = parseMolBlock(PUBCHEM_CHLOROETHOXIDE_SDF);
 
+const gaussian = JSON.parse(readFileSync(fileURLToPath(new URL('./references/g09-charges.json', import.meta.url)), 'utf-8')) as {
+  molecules: Record<string, { geometry: string; gridPoints?: number }>;
+};
+
 // The fit itself: potentials made by known point charges must give those
-// charges back, on the Merz–Kollman points around a real conformer.
-describe('ESP-fitted charges', () => {
+// charges back, on the CHELPG grid around a real conformer.
+describe('CHELPG charges', () => {
   it('recovers the point charges that made the potential', () => {
     const made = [-0.4, -0.9, 0.1, 0.3, 0.02, 0.02, -0.07, -0.07];
-    const points = mkFitPoints(chloroethoxide.atoms);
+    const points = chelpgPoints(chloroethoxide.atoms);
     const potentials: number[] = [];
     for (let p = 0; p < points.length / 3; p++) {
       potentials.push(chloroethoxide.atoms.reduce((v, a, j) =>
@@ -21,15 +27,19 @@ describe('ESP-fitted charges', () => {
     fitted.forEach((q, j) => expect(q).toBeCloseTo(made[j], 6));
   });
 
-  it('keeps every point outside the molecule, on four shells', () => {
-    const points = mkFitPoints(chloroethoxide.atoms);
-    expect(points.length / 3).toBeGreaterThan(1000);
-    for (let p = 0; p < points.length; p += 3) {
-      const nearest = Math.min(...chloroethoxide.atoms.map((a) =>
-        Math.hypot(points[p] - a.x, points[p + 1] - a.y, points[p + 2] - a.z)));
-      expect(nearest).toBeGreaterThan(1.4 * 1.2 - 1e-9); // 1.4 × the smallest radius (H)
-    }
-  });
+  // the count is a fine check on both the grid and the radii: a radius 0.05 Å
+  // off changes it by tens
+  for (const [name, { geometry, gridPoints }] of Object.entries(gaussian.molecules)) {
+    if (gridPoints === undefined) continue;
+    it(`fits ${name} on as many points as Gaussian 09`, () => {
+      const xyz = readFileSync(fileURLToPath(new URL(`./references/dft/${geometry}`, import.meta.url)), 'utf-8');
+      const atoms = xyz.trim().split('\n').slice(2).map((line) => {
+        const [element, x, y, z] = line.trim().split(/\s+/);
+        return { element, x: Number(x), y: Number(y), z: Number(z) };
+      });
+      expect(chelpgPoints(atoms).length / 3).toBe(gridPoints);
+    });
+  }
 });
 
 // The CM5 correction against the Fortran xTB oracle: xtb --gfn 1 prints its
@@ -43,5 +53,26 @@ describe('CM5 correction', () => {
     const correction = cm5Corrections(chloroethoxide.atoms);
     correction.forEach((c, a) => expect(c).toBeCloseTo(cm5[a] - mulliken[a], 4));
     expect(correction.reduce((s, c) => s + c, 0)).toBeCloseTo(0, 10);
+  });
+});
+
+// Two free atoms side by side: no charge has moved, so the partition must find
+// none — and a full electron taken off one is that atom's whole charge.
+describe('Hirshfeld charges', () => {
+  it('finds no charge in a promolecule, and all of one where it was taken', () => {
+    const slater = (zeta: number, electrons: number) => (r: number) => (electrons * zeta ** 3 / Math.PI) * Math.exp(-2 * zeta * r);
+    const atoms = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 12 }]; // bohr, too far apart to share
+    const shapes = [slater(1.6, 6), slater(1.0, 1)];
+    const at = (rho: (r: number) => number, z: number) => (points: Float64Array) =>
+      Array.from({ length: points.length / 3 }, (_, p) => rho(Math.hypot(points[3 * p], points[3 * p + 1], points[3 * p + 2] - z)));
+    const free = shapes.map((rho) => sphericalDensity(at(rho, 0)));
+    const molecule = (second: number) => (points: Float64Array) => {
+      const a = at(shapes[0], 0)(points), b = at(shapes[1], 12)(points);
+      return a.map((rho, i) => rho + second * b[i]);
+    };
+    for (const q of hirshfeldCharges(atoms, free, molecule(1), 0).charges) expect(q).toBeCloseTo(0, 3);
+    const cation = hirshfeldCharges(atoms, free, molecule(0), 1).charges;
+    expect(cation[0]).toBeCloseTo(0, 2);
+    expect(cation[1]).toBeCloseTo(1, 2);
   });
 });

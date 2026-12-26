@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { activeIsoValue, isGfn2ChargeModel, isHfChargeModel, type ChargeModel, type LabelMode, type LocalizedList, type OrbitalTag, type SceneContext } from './setup';
+import { activeIsoValue, type ChargeSet, type LabelMode, type LocalizedList, type Method, type OrbitalTag, type SceneContext } from './setup';
 import { renderAtoms } from './atoms';
 import { renderBonds } from './bonds';
 import { renderHybridOrbitals } from './hybrid-orbitals';
@@ -10,16 +10,13 @@ import { renderPiSystems, tintPiSystemLobes } from './pi-systems';
 import { renderDipole } from './dipole';
 import { renderEsp } from './esp';
 import { renderMoOrbitals, MO_PHASE_PAIRS } from './mo-lobes';
-import { computeEspSurface, espVmax } from '../chem/charge-model/esp';
+import { espVmax } from '../chem/charge-model/esp';
 import { computeMoField, levelForFraction, marchMoField } from '../chem/extended-huckel/mo-surface';
 import { renderMoIsosurface } from './mo-isosurface';
 import { applyAtomStyle } from './atom-styles';
 import { hsvToHex } from './color-schemes';
 import { assignOrbitals, isVseprElement } from '../chem/vsepr/assign-orbitals';
-import {
-  dipoleFromCharges, dipoleFromFullGfn2, DIPOLE_APPROXIMATE, DIPOLE_RESIDUAL_CHARGE, type DipoleResult,
-} from '../chem/charge-model/dipole';
-import { parameterGapWarnings } from '../geometry/parameter-warnings';
+import { dipoleAboutCentreOfMass, type DipoleResult } from '../chem/charge-model/dipole';
 import {
   gfn2PropertiesAt, gfn2OrbitalSurface, gfn2EspSurface, gfn2ChargeSets,
   type Gfn2EspSurface, type Gfn2ChargeSets, type Gfn2Properties,
@@ -38,7 +35,6 @@ import type { OrbitalSurface, OrbitalSurfaceRequest } from '../geometry/orbital-
 import { firstView, framingDistance } from './view-orientation';
 import type { Molecule } from '../mol-parser';
 import type { BasisFunction } from '../chem/extended-huckel/assign-basis';
-import { resolveCharges } from '../chem/charge-model/bci-charges';
 import { labelPaletteFor } from './label-colors';
 import { renderSymmetryElements, clearSymmetryElements } from './symmetry-elements';
 import { renderNmrEnvironments, clearNmrEnvironments } from './nmr-environments';
@@ -68,9 +64,9 @@ function clearGroup(g: THREE.Group) {
   }
 }
 
-/** True when the engine was asked for this molecule's charges and could not
- *  give them (an element outside GFN2's table, no Worker, a failed SCC). */
-function gfn2ChargesFailed(ctx: SceneContext): boolean {
+/** True when GFN2 was asked for this molecule's single point and could not
+ *  give it (an element outside GFN2's table, no Worker, a failed SCC). */
+function gfn2Failed(ctx: SceneContext): boolean {
   const request = ctx.gfn2PropertiesRequest;
   return request !== null && request.molecule === ctx.currentMolecule && request.status === 'failed';
 }
@@ -78,7 +74,7 @@ function gfn2ChargesFailed(ctx: SceneContext): boolean {
 /** True while the structure on screen waits on its GFN2 single point — the
  *  orbitals GFN2's ladder and the localized list are built from. */
 export function singlePointPending(ctx: SceneContext): boolean {
-  return !gfn2PropertiesOnScreen(ctx) && !gfn2ChargesFailed(ctx);
+  return !gfn2PropertiesOnScreen(ctx) && !gfn2Failed(ctx);
 }
 
 /** True when the Hartree–Fock single point could not be had for this molecule. */
@@ -112,108 +108,85 @@ export function hfOrbitalsRefusal(ctx: SceneContext): string | null {
   return null;
 }
 
-/** The charges each GFN2 option beyond Mulliken reads from its charge sets. */
-const CHARGE_SET: Partial<Record<ChargeModel, 'espFitted' | 'cm5'>> = {
-  'gfn2-esp': 'espFitted',
-  'gfn2-cm5': 'cm5',
-};
-
-/** True when this GFN2 option cannot have charges for the molecule on screen:
- *  the worker failed to build its set, or built it without this one. */
-function chargeSetMissing(ctx: SceneContext, model: ChargeModel): boolean {
-  const field = CHARGE_SET[model];
-  if (!field) return false;
-  const key = ctx.gfn2Properties?.molecule === ctx.currentMolecule ? ctx.gfn2Properties?.properties.key : undefined;
-  if (key === undefined) return false;
-  if (ctx.gfn2ChargeSetsRequest?.key === key && ctx.gfn2ChargeSetsRequest.failed) return true;
-  return ctx.gfn2ChargeSets?.key === key && ctx.gfn2ChargeSets.sets[field] === null;
+/** The calculation the charges, the ESP surface and the dipole on screen come
+ *  from: the one chosen, or GFN2-xTB's where Hartree–Fock could not be run. */
+function methodOnScreen(ctx: SceneContext): Method {
+  return ctx.display.method === 'hf' && hfFailed(ctx) ? 'gfn2' : ctx.display.method;
 }
 
-/**
- * The charge model on screen for this molecule: the one the control selects,
- * or another when the selected one has no charges for it — MMFF94 when the
- * engine failed, the default (ESP-fitted) when the molecule is outside
- * MMFF94's type space, Mulliken when an ESP-fitted or CM5 set could not be
- * built. The selection itself is left alone (it is the user's intent, and the
- * next molecule may honour it).
- */
-function effectiveChargeModel(ctx: SceneContext): ChargeModel {
-  let chosen = ctx.display.chargeModel;
-  // HF's sets wait on their run; when it could not be had, GFN2's default
-  if (isHfChargeModel(chosen)) return hfFailed(ctx) ? 'gfn2-esp' : chosen;
-  if (isGfn2ChargeModel(chosen) && gfn2ChargesFailed(ctx) && ctx.charges) return 'mmff94';
-  if (chosen === 'mmff94' && !ctx.charges && ctx.currentMolecule && !gfn2ChargesFailed(ctx)) chosen = 'gfn2-esp';
-  if (chargeSetMissing(ctx, chosen)) return 'gfn2';
-  return chosen;
+/** The chosen charges of the density on screen: null while its run, or the
+ *  division of it, is still on, and when it has none (chargesRefusal). */
+function displayedCharges(ctx: SceneContext): number[] | null {
+  const set = ctx.display.chargeSet;
+  if (methodOnScreen(ctx) === 'hf') return hfOnScreen(ctx)?.result[set] ?? null;
+  const properties = gfn2PropertiesOnScreen(ctx);
+  return (properties && gfn2ChargeSetsOnScreen(ctx, properties)?.[set]) ?? null;
 }
 
-/** What each charge set is, for the Charge Model view's "How it was
- *  computed" fold: a paragraph or two each. */
-const CHARGE_MODEL_ABOUT: Record<ChargeModel, string[]> = {
-  gfn2: [
-    'Mulliken: each basis function’s electrons go to the atom it sits on, and a pair shared between two atoms is '
-      + 'split evenly. These are the charges GFN2-xTB’s own energy uses.',
-  ],
-  'gfn2-esp': [
-    'ESP-fitted (Merz–Kollman): the point charges that best reproduce GFN2-xTB’s potential on shells outside the '
-      + 'molecule, the closest any point charges come to the surface and the dipole.',
+const CHARGE_SET_NAME: Record<ChargeSet, string> = { chelpg: 'CHELPG', cm5: 'CM5' };
+
+/** Why the labels have no charges to print, or null when they have, or will.
+ *  Nothing stands in: a number from another model would answer another
+ *  question. */
+function chargesRefusal(ctx: SceneContext): string | null {
+  const set = ctx.display.chargeSet;
+  if (methodOnScreen(ctx) === 'hf') {
+    const run = hfOnScreen(ctx);
+    return run && !run.result[set]
+      ? `No ${CHARGE_SET_NAME[set]} charges here: they compare each atom with its free atom, and Hartree–Fock could not give `
+        + 'one for every element.'
+      : null;
+  }
+  if (gfn2Failed(ctx)) {
+    return `No charges, ESP or dipole: GFN2-xTB could not treat this molecule (${ctx.gfn2PropertiesRequest?.reason ?? 'the engine failed'}).`;
+  }
+  const missing = ctx.gfn2ChargeSets ? ctx.gfn2ChargeSets.sets[set] === null : ctx.gfn2ChargeSetsRequest?.failed;
+  return missing ? `No ${CHARGE_SET_NAME[set]} charges here: GFN2-xTB could not build them for this molecule.` : null;
+}
+
+/** What each charge set and each method is, for the Charge Model view's "How
+ *  it was computed" fold: a paragraph or two each. */
+const CHARGE_SET_ABOUT: Record<ChargeSet, string[]> = {
+  chelpg: [
+    'CHELPG: the point charges that best reproduce the density’s potential on a regular grid of points around the '
+      + 'molecule, the closest any point charges come to the surface and the dipole. The grid and the fit are the '
+      + 'same for every method, so two methods’ charges differ by their densities alone.',
     'An atom buried among its neighbours (a CH₂ carbon) is barely seen from outside, so its charge is poorly '
       + 'determined and swings with the conformation.',
   ],
-  'gfn2-cm5': [
-    'CM5: Hirshfeld charges (the density at each point shared among the atoms as their free atoms would claim it) '
-      + 'plus a correction for each bond, fitted to reproduce dipole moments. Real-space, and steady from one '
-      + 'conformation to the next.',
-  ],
-  'hf-esp': [
-    'ESP-fitted (Merz–Kollman) on Hartree–Fock/def2-SVP: the same fit as GFN2-xTB’s, to an ab initio density. '
-      + 'The ESP surface and the dipole are that density’s own.',
-    'Hartree–Fock leaves out electron correlation, and so over-polarises: dipoles come out too large, by a '
-      + 'similar margin from one molecule to the next, so their order holds. The single point runs at the geometry '
-      + 'on screen, which stays GFN2-xTB’s (or PubChem’s).',
-  ],
-  'hf-chelpg': [
-    'CHELPG on Hartree–Fock/def2-SVP: point charges fitted to the potential on a regular grid of points around '
-      + 'the molecule, rather than on shells. A cousin of the ESP-fitted set; the two differ most on buried atoms.',
-    'The ESP surface and the dipole are the Hartree–Fock density’s own, whichever of its charge sets the labels '
-      + 'print.',
-  ],
-  mmff94: [
-    'MMFF94 BCI: a force field’s charges, from bond-charge increments by atom type, with no electronic structure. '
-      + 'Here the ESP surface and the dipole are these charges’ own.',
+  cm5: [
+    'CM5: Hirshfeld charges (the density at each point shared among the atoms as their free atoms, by the same '
+      + 'method, would claim it) plus a correction for each bond, fitted to reproduce dipole moments. Real-space, and '
+      + 'steady from one conformation to the next.',
   ],
 };
+const METHOD_ABOUT: Record<Method, string> = {
+  gfn2: 'The density is GFN2-xTB’s, a semiempirical method’s, at the geometry on screen.',
+  hf: 'The density is Hartree–Fock/def2-SVP’s, at the geometry on screen, which stays GFN2-xTB’s (or PubChem’s). '
+    + 'Hartree–Fock leaves out electron correlation, and so over-polarises: dipoles come out too large, by a similar '
+    + 'margin from one molecule to the next, so their order holds.',
+};
 
-/**
- * Keep the charge-model control honest: it shows the model on screen, and
- * disables the one with no charges for this molecule. GFN2-xTB is on offer for
- * every molecule — the engine's own charges, or a single point at the
- * displayed geometry.
- */
-export function syncChargeModelControl(ctx: SceneContext) {
-  const select = document.getElementById('ctrl-charge-model') as HTMLSelectElement | null;
-  if (!select) return;
-  const gfn2Failed = gfn2ChargesFailed(ctx);
-  const mmff94Missing = ctx.currentMolecule !== null && !ctx.charges;
-  for (const option of Array.from(select.options)) {
-    const model = option.value as ChargeModel;
-    option.disabled = model === 'mmff94' ? mmff94Missing
-      : isHfChargeModel(model) ? false
-      : gfn2Failed || chargeSetMissing(ctx, model);
+/** Keep the Charge Model's controls honest: they show the method on screen
+ *  and the charges chosen, and the note says why there are none. */
+export function syncChargeControls(ctx: SceneContext) {
+  const method = methodOnScreen(ctx);
+  const set = ctx.display.chargeSet;
+  for (const button of document.querySelectorAll<HTMLButtonElement>('#charge-method-row [data-method]')) {
+    button.classList.toggle('active', button.dataset.method === method);
   }
-  const shown = effectiveChargeModel(ctx);
-  select.title = isHfChargeModel(ctx.display.chargeModel) && hfFailed(ctx)
-    ? `Hartree–Fock could not be run for this molecule (${ctx.hfFailed!.reason}), so GFN2-xTB's ESP-fitted charges are shown.`
-    : gfn2Failed
-    ? `GFN2-xTB could not give charges for this molecule (${ctx.gfn2PropertiesRequest?.reason ?? 'the engine failed'}).`
-    : mmff94Missing
-      ? 'This molecule is outside the MMFF94 type space, so it has no MMFF94 charges.'
-      : chargeSetMissing(ctx, ctx.display.chargeModel)
-        ? 'GFN2-xTB could not build that charge set for this molecule, so its Mulliken charges are shown.'
-        : 'Which partial charges the charge labels print.';
-  select.value = shown;
+  for (const button of document.querySelectorAll<HTMLButtonElement>('#charge-set-row [data-charge-set]')) {
+    button.classList.toggle('active', button.dataset.chargeSet === set);
+  }
+  const note = document.getElementById('charge-note');
+  if (note) {
+    const noSurface = method === 'hf' ? hfOnScreen(ctx)?.esp === null : ctx.gfn2EspRequest?.failed;
+    note.textContent = !ctx.currentMolecule ? ''
+      : [chargesRefusal(ctx), noSurface ? 'The ESP surface could not be built for this molecule.' : null].filter(Boolean).join(' ');
+    note.classList.toggle('hidden', note.textContent === '');
+  }
   const about = document.querySelector('#charge-computed .view-notes-body');
-  if (about) about.replaceChildren(...CHARGE_MODEL_ABOUT[shown].map((text) => {
+  if (about) about.replaceChildren(...[...CHARGE_SET_ABOUT[set], METHOD_ABOUT[method]].map((text) => {
     const p = document.createElement('p');
     p.textContent = text;
     return p;
@@ -267,42 +240,8 @@ function requestGfn2Properties(ctx: SceneContext): void {
  *  when it failed) — asking for it if nobody has yet. */
 export function gfn2PropertiesOnScreen(ctx: SceneContext): Gfn2Properties | null {
   if (ctx.gfn2Properties && ctx.gfn2Properties.molecule === ctx.currentMolecule) return ctx.gfn2Properties.properties;
-  if (!gfn2ChargesFailed(ctx)) requestGfn2Properties(ctx);
+  if (!gfn2Failed(ctx)) requestGfn2Properties(ctx);
   return null;
-}
-
-/**
- * The partial charges on display, and which model they are — ONE array for
- * the charge labels, the ESP surface and the dipole, so the three describe one
- * charge distribution. GFN2-xTB's ESP-fitted charges by default: null while
- * the single point or the fit is still running (the labels fill in when they
- * land), MMFF94 in its place when the engine cannot treat the molecule.
- * MMFF94 when the user picks it.
- */
-function displayedCharges(ctx: SceneContext): { charges: number[] | null; model: ChargeModel; residual: boolean } {
-  const model = effectiveChargeModel(ctx);
-  if (isHfChargeModel(model)) {
-    const hf = hfOnScreen(ctx);
-    return { charges: hf ? (model === 'hf-esp' ? hf.result.espFitted : hf.result.chelpg) : null, model, residual: false };
-  }
-  if (model === 'mmff94') {
-    return { charges: ctx.charges?.charges ?? null, model: 'mmff94', residual: ctx.charges?.residualCharge ?? false };
-  }
-  // ESP-fitted or CM5: from the single point's charge sets, null while the
-  // worker builds them
-  const field = CHARGE_SET[model];
-  if (field) {
-    const properties = gfn2PropertiesOnScreen(ctx);
-    const sets = properties ? gfn2ChargeSetsOnScreen(ctx, properties) : null;
-    return { charges: sets?.[field] ?? null, model, residual: false };
-  }
-  // the optimiser's own charges when this structure is its result, else the
-  // single point's
-  if (ctx.gfn2Charges && ctx.gfn2Charges.molecule === ctx.currentMolecule) {
-    return { charges: ctx.gfn2Charges.charges, model: 'gfn2', residual: false };
-  }
-  const properties = gfn2PropertiesOnScreen(ctx);
-  return { charges: properties?.charges ?? null, model: 'gfn2', residual: false };
 }
 
 /** GFN2's orbital ladder in the spin channel the panel shows, or null while
@@ -562,9 +501,9 @@ function gfn2EspOnScreen(ctx: SceneContext, properties: Gfn2Properties): SceneCo
 }
 
 /**
- * GFN2's ESP-fitted, Hirshfeld and CM5 charges for the single point on screen,
- * or null while the worker builds them (or when it could not) — asking for
- * them if nobody has yet.
+ * GFN2's CHELPG and CM5 charges for the single point on screen, or null while
+ * the worker builds them (or when it could not) — asking for them if nobody
+ * has yet.
  */
 function gfn2ChargeSetsOnScreen(ctx: SceneContext, properties: Gfn2Properties): Gfn2ChargeSets | null {
   if (ctx.gfn2ChargeSets?.key === properties.key) return ctx.gfn2ChargeSets.sets;
@@ -581,41 +520,25 @@ function gfn2ChargeSetsOnScreen(ctx: SceneContext, properties: Gfn2Properties): 
   return null;
 }
 
-/** The header's dipole readout — which model it came from is in the hover. */
-function showDipoleReadout(ctx: SceneContext, dipole: DipoleResult | null, model: ChargeModel, pending: boolean, full: boolean) {
+/** The header's dipole readout — which method it came from is in the hover. */
+function showDipoleReadout(ctx: SceneContext, dipole: DipoleResult | null, method: Method, pending: boolean) {
   const element = document.getElementById('mol-dipole');
   if (!element) return;
   element.classList.toggle('unsupported', !dipole && !pending);
-  const convention = 'The arrow points from the positive end (δ+) toward the negative end (δ−) — the chemistry '
-    + 'convention; the physics convention draws it the other way.';
-  if (dipole && isHfChargeModel(model)) {
+  if (dipole) {
     element.textContent = `Dipole: ${dipole.debye.toFixed(2)} D`;
-    element.title = 'The Hartree–Fock/def2-SVP dipole, from its electron density — the same whichever of its charge '
-      + 'sets the labels print. Hartree–Fock over-polarises: water reads 2.12 D against experiment’s 1.85 D. '
-      + convention;
-  } else if (dipole) {
-    element.textContent = `Dipole: ${dipole.debye.toFixed(2)} D`;
-    element.title = isGfn2ChargeModel(model)
-      ? (full
-        ? (model === 'gfn2'
-          ? 'The full GFN2-xTB dipole: the Mulliken point charges the labels print, plus each atom’s own dipole '
-            + '(the lone pairs’ lopsidedness a point charge cannot hold) — the same picture the ESP surface draws, so '
-            + 'it need not add up from the labels. '
-          : 'The full GFN2-xTB dipole, from its electron density — the same whichever charges the labels print. ')
-          + 'Semiempirical: water reads 2.28 D against experiment’s 1.85 D. '
-        : 'The dipole of the GFN2-xTB Mulliken point charges alone: the engine could not give its full dipole '
-          + 'for this structure. ') + convention
-      : 'The dipole of the MMFF94 BCI partial charges (a charge model, not a quantum-mechanical dipole). '
-        // The MMFF94 caveats belong to this model only, so they ride on its
-        // readout rather than in the structure card, which outlives a model switch.
-        + (ctx.currentMolecule && parameterGapWarnings(ctx.currentMolecule).length > 0 ? DIPOLE_APPROXIMATE + '. ' : '')
-        + (dipole.residualCharge ? DIPOLE_RESIDUAL_CHARGE + ' ' : '')
-        + convention;
+    element.title = (method === 'hf'
+      ? 'The Hartree–Fock/def2-SVP dipole, from its electron density — the same whichever charges the labels print. '
+        + 'Hartree–Fock over-polarises: water reads 2.12 D against experiment’s 1.85 D. '
+      : 'The full GFN2-xTB dipole, from its electron density — the same whichever charges the labels print. '
+        + 'Semiempirical: water reads 2.28 D against experiment’s 1.85 D. ')
+      + 'The arrow points from the positive end (δ+) toward the negative end (δ−) — the chemistry convention; the '
+      + 'physics convention draws it the other way.';
   } else if (pending) {
     element.textContent = 'Dipole: …';
-    element.title = isHfChargeModel(model)
+    element.title = method === 'hf'
       ? 'Waiting on the Hartree–Fock single point (the Charge Model view says how it is going).'
-      : 'Computing GFN2-xTB charges (the first molecule loads the engine).';
+      : 'Computing the GFN2-xTB density (the first molecule loads the engine).';
   } else {
     element.textContent = ctx.currentMolecule ? 'Dipole: n/a' : '';
     element.title = '';
@@ -641,9 +564,7 @@ export function rebuildDisplay(ctx: SceneContext) {
 }
 
 function redrawScene(ctx: SceneContext) {
-  // Before the molecule guard: with no molecule on screen the GFN2 option has
-  // nothing to describe either, and the control must not offer it.
-  syncChargeModelControl(ctx);
+  syncChargeControls(ctx);
   if (!ctx.currentMolecule) return;
   // Atom lighting first — the atoms below build their materials from it.
   // Every rebuild path (dropdown, loaded view, share link) comes through here.
@@ -692,10 +613,8 @@ function redrawScene(ctx: SceneContext) {
   // background: pale tints on the dark presets, darkened hues on white/gray).
   const labelMode = labelModeOnScreen(ctx);
   const labelPalette = labelPaletteFor(ctx.display.bgColor);
-  // The partial charges on display — one array for the labels, the ESP and
-  // the dipole (see displayedCharges).
-  const shown = displayedCharges(ctx);
-  const charges = shown.charges;
+  const method = methodOnScreen(ctx);
+  const charges = displayedCharges(ctx);
   // GFN2's single point at this geometry: bond orders, spin (null while it runs)
   const properties = gfn2PropertiesOnScreen(ctx);
   syncLabelModeControl(properties);
@@ -724,7 +643,7 @@ function redrawScene(ctx: SceneContext) {
     ctx.labelGroup.visible = true;
     ctx.orbitalLabelGroup.visible = false;
   } else if (labelMode === 'charge' && charges) {
-    // Partial charges — the displayed set (GFN2-xTB ESP-fitted by default).
+    // Partial charges — the chosen set (GFN2-xTB's CHELPG by default).
     renderChargeLabels(ctx.labelGroup, ctx.currentMolecule, charges);
     ctx.labelGroup.visible = true;
     ctx.orbitalLabelGroup.visible = false;
@@ -756,28 +675,16 @@ function redrawScene(ctx: SceneContext) {
     ctx.piSystemGroup.visible = false;
   }
 
-  // The dipole arrow. Under GFN2 it is the full density's — the charges plus
-  // the atomic dipoles, which add up to it exactly: nothing until the single
-  // point lands, and the charges' own if it failed. Under MMFF94 it is the BCI
-  // charges' own, and nothing when the molecule is untypeable. Visibility
-  // belongs to the #ctrl-show-dipole checkbox, so a rebuild never flips the
-  // user's choice.
-  // Under Hartree–Fock it is its density's, nothing until the run lands.
-  const gfn2Dipole = isGfn2ChargeModel(shown.model);
-  const hfDipole = isHfChargeModel(shown.model);
-  const hf = hfDipole ? hfOnScreen(ctx) : null;
-  const fullDipole = gfn2Dipole ? properties?.dipole ?? null : hf ? hf.result.dipole : null;
-  ctx.dipole = fullDipole
-    // the density's dipole about the origin, whichever engine's
-    ? dipoleFromFullGfn2(ctx.currentMolecule, fullDipole)
-    : (gfn2Dipole && !properties && !gfn2ChargesFailed(ctx)) || hfDipole
-      ? null
-      : charges ? dipoleFromCharges(ctx.currentMolecule, charges, shown.residual) : null;
+  // The dipole arrow: the full density's, whichever engine's — nothing until
+  // its run lands. Visibility belongs to the #ctrl-show-dipole checkbox, so a
+  // rebuild never flips the user's choice.
+  const hf = method === 'hf' ? hfOnScreen(ctx) : null;
+  const dipole = method === 'hf' ? hf?.result.dipole : properties?.dipole;
+  ctx.dipole = dipole ? dipoleAboutCentreOfMass(ctx.currentMolecule, dipole) : null;
   if (ctx.dipole) {
     renderDipole(ctx.dipoleGroup, ctx.dipole);
   }
-  showDipoleReadout(ctx, ctx.dipole, shown.model,
-    ctx.dipole === null && ((gfn2Dipole && !gfn2ChargesFailed(ctx)) || hfDipole), fullDipole !== null);
+  showDipoleReadout(ctx, ctx.dipole, method, method === 'hf' ? !hf : singlePointPending(ctx));
 
   // The symmetry elements, found once per structure. Every element is built;
   // the kinds picked in the Structure view's list are visible in every view —
@@ -800,40 +707,14 @@ function redrawScene(ctx: SceneContext) {
   if (ctx.display.showStereo && stereo) renderStereodescriptors(ctx.stereoGroup, ctx.currentMolecule, stereo, ctx.display);
   ctx.stereoGroup.visible = ctx.display.showStereo;
 
-  // The ESP. Under GFN2: its own 0.001 au density surface, built in the
-  // worker, coloured by the exact potential of its charge distribution — the
-  // picture correct to the model, so it is simply the default, with no switch
-  // back to point charges. Nothing is drawn the moment it is being built.
-  // Under MMFF94, or when the engine cannot build it, the fused van der Waals
-  // surface coloured by the charges (see chem/charge-model/esp.ts), cached by
-  // charges since a model switch changes them.
-  if (ctx.display.showEsp) {
-    const gfn2 = isGfn2ChargeModel(shown.model) && properties;
-    const esp = gfn2 ? gfn2EspOnScreen(ctx, properties) : null;
-    const building = gfn2 && !esp && !ctx.gfn2EspRequest?.failed;
-    // Hartree–Fock's own density surface, nothing while the run is on
-    const hfEsp = isHfChargeModel(shown.model) ? hfOnScreen(ctx)?.esp ?? null : null;
-    if (hfEsp) {
-      renderEsp(ctx.espGroup, hfEsp, ctx.display.espOpacity);
-      ctx.espGroup.visible = true;
-    } else if (isHfChargeModel(shown.model)) {
-      ctx.espGroup.visible = false;
-    } else if (esp) {
-      renderEsp(ctx.espGroup, esp.exact, ctx.display.espOpacity);
-      ctx.espGroup.visible = true;
-    } else if (building || !charges) {
-      ctx.espGroup.visible = false;
-    } else {
-      if (!ctx.espSurface || ctx.espSurfaceCharges !== charges) {
-        ctx.espSurface = computeEspSurface(ctx.currentMolecule, charges);
-        ctx.espSurfaceCharges = charges;
-      }
-      renderEsp(ctx.espGroup, ctx.espSurface, ctx.display.espOpacity);
-      ctx.espGroup.visible = true;
-    }
-  } else {
-    ctx.espGroup.visible = false;
-  }
+  // The ESP: the 0.001 au surface of the chosen method's density, coloured by
+  // that density's exact potential, both built in its worker. Nothing is drawn
+  // while it is being built, or when it could not be.
+  const esp = !ctx.display.showEsp ? null
+    : method === 'hf' ? hf?.esp ?? null
+    : properties ? gfn2EspOnScreen(ctx, properties)?.exact ?? null : null;
+  if (esp) renderEsp(ctx.espGroup, esp, ctx.display.espOpacity);
+  ctx.espGroup.visible = esp !== null;
 
   // The selected orbitals — a canonical MO, or localized ones. One picture at
   // a time: orbitals and the VSEPR hybrid lobes answer the same question
@@ -951,25 +832,13 @@ function filterOrbitalsByPreset(group: THREE.Group, preset: string) {
 // unless `keepCamera`: a bond turned by hand is the same molecule seen from
 // where the user was looking, and re-framing at every step would swing it away.
 export function buildScene(ctx: SceneContext, keepCamera = false) {
-  // A GFN2 charge bundle belongs to one geometry: drop it when it does not
-  // describe the molecule now on screen — a new sketch, a loaded view, an
-  // example, none of which carry the engine's charges. This is what makes the
-  // pairing safe to carry at all (see SceneContext.gfn2Charges).
-  if (ctx.gfn2Charges && ctx.gfn2Charges.molecule !== ctx.currentMolecule) ctx.gfn2Charges = null;
   // Cache the per-molecule orbital assignment here so renderHybridOrbitals can
   // read it instead of recomputing on every display-setting change.
   ctx.atomOrbitals = ctx.currentMolecule ? assignOrbitals(ctx.currentMolecule) : null;
-  // The MMFF94 BCI charges (geometry-independent, so once per molecule), for
-  // when the user picks that model; the displayed set — GFN2-xTB's by default
-  // — and its dipole are chosen in rebuildDisplay.
-  ctx.charges = ctx.currentMolecule ? resolveCharges(ctx.currentMolecule) : null;
   if (ctx.gfn2PropertiesRequest && ctx.gfn2PropertiesRequest.molecule !== ctx.currentMolecule) ctx.gfn2PropertiesRequest = null;
   if (ctx.gfn2Properties && ctx.gfn2Properties.molecule !== ctx.currentMolecule) ctx.gfn2Properties = null;
   ctx.gfn2Ladders = null;
   ctx.surfaceRequests.clear();
-  // New molecule, new ESP surface (recomputed lazily on first render).
-  ctx.espSurface = null;
-  ctx.espSurfaceCharges = null;
   ctx.gfn2Esp = null;
   ctx.gfn2EspRequest = null;
   ctx.gfn2ChargeSets = null;

@@ -3,8 +3,8 @@ import type { EspSurfaceData } from '../chem/charge-model/esp';
 import { espColor } from '../chem/charge-model/esp';
 
 /**
- * The ESP surface: GFN2-xTB's 0.001 au density surface (built in its worker)
- * or the fused van der Waals surface (chem/charge-model/esp.ts) — either way a
+ * The ESP surface: the 0.001 au surface of GFN2-xTB's or Hartree–Fock's
+ * density, built in the engine's worker (geometry/esp-surface.ts) — a
  * non-indexed triangle soup with a normal and a potential per vertex, coloured
  * here by the potential. This function only turns the cached surface data into
  * Three.js geometry; the surface itself is built once per molecule (see

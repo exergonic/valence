@@ -39,8 +39,6 @@ export interface SdfDataInput {
   properties: Gfn2Properties | null;
   ladders: { alpha: Gfn2Ladder; beta: Gfn2Ladder | null } | null;
   chargeSets: Gfn2ChargeSets | null;
-  /** The MMFF94 bond-charge-increment charges, when the model can type it. */
-  mmff94Charges: number[] | null;
   atomOrbitals: AtomOrbitals[] | null;
   vibrations: NormalMode[] | null;
   /** The Hartree–Fock single point, when one was run for this structure. */
@@ -115,17 +113,14 @@ export function sdfDataFields(input: SdfDataInput): SdfField[] {
     add('GFN2_FREE_ENERGY_HARTREE', fixed(8)(thermo.freeEnergy));
   }
 
-  if (chargeSets) add('atom.dprop.GFN2_ESP_FITTED_CHARGE', perAtom(chargeSets.espFitted, charge));
-  if (properties) add('atom.dprop.GFN2_MULLIKEN_CHARGE', perAtom(properties.charges, charge));
   if (chargeSets) {
+    add('atom.dprop.GFN2_CHELPG_CHARGE', perAtom(chargeSets.chelpg, charge));
     add('atom.dprop.GFN2_CM5_CHARGE', perAtom(chargeSets.cm5, charge));
-    add('atom.dprop.GFN2_HIRSHFELD_CHARGE', perAtom(chargeSets.hirshfeld, charge));
   }
   if (input.hf) {
-    add('atom.dprop.HF_ESP_FITTED_CHARGE', perAtom(input.hf.espFitted, charge));
     add('atom.dprop.HF_CHELPG_CHARGE', perAtom(input.hf.chelpg, charge));
+    add('atom.dprop.HF_CM5_CHARGE', perAtom(input.hf.cm5, charge));
   }
-  add('atom.dprop.MMFF94_BCI_CHARGE', perAtom(input.mmff94Charges, charge));
   if (properties?.spin) add('atom.dprop.GFN2_SPIN_POPULATION', perAtom(properties.spin, charge));
   if (input.atomOrbitals) {
     // the VSEPR picture's own words, in ASCII: sp3, not sp³; a metal it does
@@ -175,7 +170,6 @@ export async function collectSdfData(ctx: SceneContext): Promise<SdfDataInput | 
     properties,
     ladders: properties ? ctx.gfn2Ladders?.ladders ?? null : null,
     chargeSets,
-    mmff94Charges: ctx.charges?.charges ?? null,
     atomOrbitals: ctx.atomOrbitals,
     vibrations: ctx.vibrations?.molecule === molecule ? ctx.vibrations.modes : null,
     hf: ctx.hf?.molecule === molecule ? ctx.hf.result : null,

@@ -4,8 +4,8 @@
  * energies to a microhartree and dipoles to 10⁻³ e·bohr — the same method and
  * basis, so they must agree, an ECP (HI) and an open shell (triplet O₂)
  * included. Then what the app draws from it: the density holds every electron
- * the SCF placed, Br₂'s surface has the σ-holes GFN2's lacks, and the charge
- * sets add up to the molecule's charge.
+ * the SCF placed, Br₂'s surface has the σ-holes GFN2's lacks, and the
+ * charges are Gaussian 09's (tests/references/g09-charges.json).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -30,12 +30,16 @@ function reference(name: string): Molecule {
     // Br₂ as the app builds it (CIR), the geometry of the GFN2 test too
     return { atoms: [{ element: 'Br', x: -1.13, y: 0, z: 0 }, { element: 'Br', x: 1.13, y: 0, z: 0 }], bonds: [], multiplicity: 1 };
   }
-  const lines = readFileSync(fileURLToPath(new URL(`./references/dft/${entry.geometry}`, import.meta.url)), 'utf-8').trim().split('\n').slice(2);
+  return { ...read(entry.geometry), multiplicity: entry.multiplicity };
+}
+
+function read(geometry: string): Molecule {
+  const lines = readFileSync(fileURLToPath(new URL(`./references/dft/${geometry}`, import.meta.url)), 'utf-8').trim().split('\n').slice(2);
   const atoms = lines.map((line) => {
     const [element, x, y, z] = line.trim().split(/\s+/);
     return { element, x: Number(x), y: Number(y), z: Number(z) };
   });
-  return { atoms, bonds: [], multiplicity: entry.multiplicity };
+  return { atoms, bonds: [] };
 }
 
 describe('HF/def2-SVP against ORCA', () => {
@@ -78,11 +82,31 @@ describe('what the app draws from the HF density', () => {
     expect(surface!.potentials[belt]).toBeLessThan(0);
   }, 180_000);
 
-  it('both charge sets add up to the molecule’s charge, and agree on water’s oxygen', async () => {
-    const { hfSinglePoint } = await import('../src/geometry/hf-single-point.worker');
-    const result = (await hfSinglePoint(reference('water'), vendorFile))!;
-    for (const charges of [result.espFitted, result.chelpg]) expect(charges.reduce((a, b) => a + b, 0)).toBeCloseTo(0, 6);
-    expect(result.espFitted[0]).toBeLessThan(-0.6);
-    expect(Math.abs(result.espFitted[0] - result.chelpg[0])).toBeLessThan(0.1);
-  }, 180_000);
+});
+
+const gaussian = JSON.parse(readFileSync(fileURLToPath(new URL('./references/g09-charges.json', import.meta.url)), 'utf-8')) as {
+  molecules: Record<string, { geometry: string; HF: { chelpg?: number[]; hirshfeld: number[] } }>;
+};
+
+describe('the HF charges against Gaussian 09', () => {
+  for (const name of ['water', 'methanol', 'formamide', 'hydrogen-chloride', 'hydrogen-bromide', 'boron-trifluoride']) {
+    it(name, async () => {
+      const { hfSinglePoint } = await import('../src/geometry/hf-single-point.worker');
+      const { cm5Corrections } = await import('../src/chem/charge-model/cm5');
+      const { geometry, HF } = gaussian.molecules[name];
+      const molecule = read(geometry);
+      const result = (await hfSinglePoint(molecule, vendorFile))!;
+      for (const charges of [result.chelpg, result.hirshfeld!, result.cm5!]) {
+        expect(charges.reduce((a, b) => a + b, 0)).toBeCloseTo(0, 6);
+      }
+      // the same grid and radii, but laid along the principal axes
+      HF.chelpg?.forEach((q, a) => expect(Math.abs(result.chelpg[a] - q)).toBeLessThan(0.01));
+      // programs disagree on a free atom by some hundredths of an e (ORCA's
+      // charge on disiloxane's Si is 0.07 below Gaussian's): ours is the
+      // ground state at the same level, spherically averaged
+      HF.hirshfeld.forEach((q, a) => expect(Math.abs(result.hirshfeld![a] - q)).toBeLessThan(0.06));
+      const correction = cm5Corrections(molecule.atoms);
+      result.cm5!.forEach((q, a) => expect(q).toBeCloseTo(result.hirshfeld![a] + correction[a], 9));
+    }, 180_000);
+  }
 });
