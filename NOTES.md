@@ -7836,3 +7836,25 @@ seeds would find reserpine's: its first 24 had not met it.
 In the app on this machine (16 threads), search included: strychnine 4.7 s,
 ginkgolide B 7.6 s, cortisol 11.7 s, tetracycline 18.5 s; baccatin III spent 10 s
 on its rings and then its 30 s, and stopped short.
+
+## Esters and amides start Z; p-cresol was not the trouble (2026-12-26)
+
+**Z.** Decided with the user after the 86 molecules above. A drawing that lays an
+ester or a secondary amide E was built E, and no optimisation crosses that
+barrier. The C-O or C-N bond now starts with its group on the side of the C=O, an
+acid's hydrogen too, and the clash pass leaves the bond alone. kcal/mol above
+PubChem's conformer, before and after: baccatin III 17.9, 1.9; oseltamivir 3.9,
+-1.0; cephalexin 2.9, 1.0; penicillin V 2.0, 0.7; imatinib -3.4, 0.2, its E form
+the lower one in GFN2-xTB's vacuum.
+
+**"The engine could not set it up."** Reported for p-cresol, with Hartree-Fock
+and omega-B97X-D alike. The dev server had crashed under the open page, and those
+two methods fetch their code when first chosen; every failure was put down to the
+molecule, and kept. Now a method that could not be loaded says so and offers
+"Try again", and joined rings whose shapes could not be fetched are said to have
+started from the drawing. A tab left open across a deploy meets the same thing.
+
+**Why the server crashed.** Every dev server, build and test run copied JSME into
+public/jsme as it started. An edit to vite.config.ts restarted the user's server
+while test runs were copying, and it died with EBUSY on a file it was about to
+watch. The copy now touches only what has changed, and the folder is not watched.

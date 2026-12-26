@@ -3,6 +3,7 @@ import { applyWedgeStereo } from './stereo-wedge';
 import { vecSub, vecDot, vecNormalize, crossProduct, rotateRodrigues, rotateToward, dihedralAngle, type Vec3 } from '../utils/vec3';
 import { vseprBondVectors, SQUARE_PLANAR_VECTORS } from '../chem/vsepr/ideal-vsepr-vectors';
 import { electronDomainCounts } from '../chem/vsepr/assign-orbitals';
+import { takesImplicitHydrogens } from '../chem/fill-hydrogens';
 import { dElectronCount } from '../chem/d-electron-count';
 import { getCovalentRadius } from '../chem/radii';
 import { newBondLimit } from './bond-integrity';
@@ -44,6 +45,29 @@ function drawnOpposite(molecule: Molecule, p: number, q: number, x: number, y: n
 }
 
 /**
+ * Whether the bond i–j is the C(=O)–O of an ester or an acid, or the C(=O)–N of
+ * an amide with one group on its nitrogen: its carbonyl carbon and oxygen, and
+ * the group beyond, an acid's being its hydrogen. These start Z, the group on
+ * the side of the C=O, however they were drawn (decided with the user
+ * 2026-12-26): E lies several kcal/mol up, behind a barrier no optimisation
+ * crosses. An amide with two groups on its nitrogen has one on either side.
+ */
+function zAcylBond(molecule: Molecule, adj: number[][], i: number, j: number): { carbon: number; oxygen: number; group: number } | null {
+  const element = (a: number) => molecule.atoms[a].element;
+  for (const [carbon, hetero] of [[i, j], [j, i]]) {
+    if (element(carbon) !== 'C' || !['O', 'N'].includes(element(hetero))) continue;
+    const oxygen = adj[carbon].find((nb) => element(nb) === 'O' && molecule.bonds.some((b) => b.order === 2
+      && ((b.atom1Index === carbon && b.atom2Index === nb) || (b.atom2Index === carbon && b.atom1Index === nb))));
+    const beyond = adj[hetero].filter((nb) => nb !== carbon);
+    const groups = element(hetero) === 'O' ? beyond : beyond.filter((nb) => element(nb) !== 'H');
+    // a metal on an oxygen is a carboxylate's ion, no ester
+    if (oxygen === undefined || groups.length !== 1 || !takesImplicitHydrogens(element(groups[0]))) continue;
+    return { carbon, oxygen, group: groups[0] };
+  }
+  return null;
+}
+
+/**
  * The torsion about the bond parent–atom, chosen rather than left to chance.
  * The reference is a neighbour of the parent (heavy if it has one, and about a
  * single bond the one drawn across from the child, so that the structure lies
@@ -62,6 +86,8 @@ function drawnOpposite(molecule: Molecule, p: number, q: number, x: number, y: n
  * the two ends are crossed at 90° over two double bonds (allene, a
  * carbodiimide) and lie in one plane over three, cis or trans as drawn. An
  * allene used to start flat, its torsion read off three atoms in a line.
+ *
+ * An ester's or an amide's C–O or C–N bond is Z, not as drawn (zAcylBond).
  */
 function torsionTurn(
   molecule: Molecule,
@@ -92,6 +118,21 @@ function torsionTurn(
     doubleBonds++;
   }
 
+  // the free direction nearest a torsion with `from`, and the turn that puts it there
+  const at = pos[atom];
+  const turnTo = (from: number, target: number) => {
+    const torsionOf = (v: Vec3) => dihedralAngle(pos[from], pos[far], at, [at[0] + v[0], at[1] + v[1], at[2] + v[2]]);
+    const gap = (angle: number) => Math.atan2(Math.sin(target - angle), Math.cos(target - angle));
+    const nearest = directions.reduce((best, v) => (Math.abs(gap(torsionOf(v))) < Math.abs(gap(torsionOf(best))) ? v : best));
+    return { angle: gap(torsionOf(nearest)), nearest };
+  };
+
+  const acyl = zAcylBond(molecule, adj, parent, atom);
+  if (acyl && order === 1) {
+    if (parent === acyl.carbon && pos[acyl.oxygen]) return turnTo(acyl.oxygen, 0);
+    if (parent !== acyl.carbon && pos[acyl.group]) return turnTo(acyl.group, lead === acyl.oxygen ? 0 : Math.PI);
+  }
+
   const others = adj[far].filter((nb) => nb !== before && pos[nb]);
   const reference = (order === 1 ? others.find((nb) => heavy(nb) && drawnOpposite(molecule, far, atom, nb, lead)) : undefined)
     ?? others.find(heavy) ?? others[0];
@@ -108,12 +149,7 @@ function torsionTurn(
     if (Math.abs(sideR) > 1e-6 && Math.abs(sideL) > 1e-6 && Math.sign(sideR) === Math.sign(sideL)) target = 0;
   }
 
-  // the free direction nearest the target, and the turn that puts it there
-  const at = pos[atom];
-  const torsionOf = (v: Vec3) => dihedralAngle(pos[reference], pos[far], at, [at[0] + v[0], at[1] + v[1], at[2] + v[2]]);
-  const gap = (angle: number) => Math.atan2(Math.sin(target - angle), Math.cos(target - angle));
-  const nearest = directions.reduce((best, v) => (Math.abs(gap(torsionOf(v))) < Math.abs(gap(torsionOf(best))) ? v : best));
-  return { angle: gap(torsionOf(nearest)), nearest };
+  return turnTo(reference, target);
 }
 
 /** An atom's free directions turned to that torsion, the lead's first. */
@@ -278,6 +314,7 @@ function turnClashingRings(molecule: Molecule, pos: Vec3[], adj: number[][], rin
     for (const bond of molecule.bonds) {
       const [a, b] = [bond.atom1Index, bond.atom2Index];
       if (bond.order !== 1 || rings.has(`${Math.min(a, b)}-${Math.max(a, b)}`)) continue;
+      if (zAcylBond(molecule, adj, a, b)) continue; // planar, and Z: the bonds either side of it can turn
       const sides = [sideOf(a, b), sideOf(b, a)].filter((side) => [...side].some((i) => ringAtoms.has(i)));
       if (sides.length === 0) continue;
       const turning = sides.reduce((small, side) => (side.size < small.size ? side : small));

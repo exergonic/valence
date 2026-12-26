@@ -224,7 +224,10 @@ Made with the user; the reasons are in NOTES.md under the date.
   weighed by those near the ring, the atom on it and the ones bonded to that
   (2026-12-26: *tert*-butyl 4, OR 2, OH 1; the textbook rule that bulky groups
   go equatorial; `tests/ring-flip.test.ts`); joined and large rings in their
-  least strained shape. Acyclic bonds keep the rule above.
+  least strained shape. **So are esters, acids and amides** with one group on
+  their nitrogen (2026-12-26, for now): they start Z, however they were drawn
+  (`tests/z-esters-amides.test.ts`). Every other acyclic bond keeps the rule
+  above.
 - **Keep optimising** (2026-10-24): a free run that stops short offers it in
   the header — another run from the best structure reached, with a fresh
   budget, as often as the user likes; no unlimited mode.
