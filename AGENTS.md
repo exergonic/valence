@@ -72,10 +72,13 @@ This code is written for **chemists who code**, not software engineers.
    - **The start**: every main-group centre in the AXₘEₙ shape the VSEPR
      picture names (lone pairs are electron domains); a metal by its
      neighbour count, a four-coordinate d⁸ singlet square planar.
-   - **Rings that share atoms, and rings of more than seven** (2026-12-26),
+   - **Rings that share atoms, rings of more than seven, and a ring of
+     seven, or of six with a double bond, that carries a group** (2026-12-26),
      start in the least strained shape of many: OpenChemLib makes them, MMFF94
-     only ranks them, in workers of their own, **48** at a time until the lowest
-     has been met **3** times, **240** at most; the same on any machine
+     only ranks them, in workers of their own, **24** at a time until the lowest
+     has been met **3** times and of all the shapes made at most **1 in 20** is
+     one met only once within **8 kcal/mol** of it (Good and Turing's estimate
+     of the chance of a new one), **240** at most; the same on any machine
      (`tests/ring-shapes.test.ts`). Each must be the rings drawn, their
      stereocentres too; where none is, the embedder's own placement stands in.
    - **The optimiser** is OCC's `GeometryOptimizer` (geomeTRIC's scheme) on
@@ -596,6 +599,9 @@ Deliberate; the evidence is in NOTES.md or the test named.
 - Where an optimisation skips the Hessian verdict as too long, the converged
   structure is a stationary point, not a verified minimum, and the structure
   card says so; the Thermo view gives the verdict at any size.
+- Where several OH groups can hydrogen-bond among themselves, the start's OH
+  directions decide which network GFN2-xTB settles in: tetracycline ends some
+  6 kcal/mol above PubChem's conformer (NOTES.md, 2026-12-26).
 - A molecule of some 80 atoms (baccatin III, taxol's core) can spend the 30 s
   budget before it converges, and is shown as not fully converged.
 - The optimiser settles a free rotor (an OH, an NH₂) in the minimum nearest

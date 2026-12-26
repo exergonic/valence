@@ -3,9 +3,12 @@
  * many (ring-shapes.ts makes them, one from each seed).
  *
  * How many is many depends on the rings. Triptycene has one shape and every
- * seed finds it; reserpine's best comes up one time in fourteen, baccatin's
- * one in a hundred, and the first to turn up can be tens of kcal/mol worse. So
- * the seeds go in rounds, until the lowest strain has been met three times.
+ * seed finds it; reserpine's best comes up a few times in a hundred, baccatin's
+ * once, and the first to turn up can be tens of kcal/mol worse. So the seeds go
+ * in rounds, and the shapes met so far say when to stop: the share of them met
+ * only once is about the chance that the next is a new one (Good and Turing's
+ * estimate). Until that is small, among those near the lowest, there may be a
+ * better one to come.
  *
  * A round is the same seeds however many workers share it, so the structure
  * does not depend on the machine.
@@ -15,9 +18,13 @@ import type { RingShape } from './ring-shapes';
 import { engineThreads } from './threads';
 import { workerClient, type WorkerClient } from './worker-client';
 
-const ROUND = 48;
-const ROUNDS = 5;
+const ROUND = 24;
+const ROUNDS = 10;
 const MET = 3;
+const MET_ONCE = 0.05;
+/** kcal/mol: a shape strained this much more than the lowest is out of the
+ *  running, however rare. */
+const IN_THE_RUNNING = 8;
 /** kcal/mol: two shapes this alike in strain are one shape met twice. */
 const SAME = 0.1;
 
@@ -37,8 +44,7 @@ export async function findRingShapes(molecule: Molecule, systems: number[][], sa
       const shapes: RingShape[] = [];
       for (let round = 0; round < ROUNDS; round++) {
         shapes.push(...await make(molecule, system, Array.from({ length: ROUND }, (_, k) => round * ROUND + k + 1)));
-        const lowest = Math.min(...shapes.map((s) => s.strain));
-        if (shapes.filter((s) => s.strain < lowest + SAME).length >= MET) break;
+        if (enough(shapes.map((s) => s.strain))) break;
       }
       if (shapes.length > 0) chosen.push(shapes.reduce((best, s) => (s.strain < best.strain ? s : best)));
     }
@@ -46,6 +52,19 @@ export async function findRingShapes(molecule: Molecule, systems: number[][], sa
   } finally {
     if (!sample) dismissWorkers(() => new Error('the search is over'));
   }
+}
+
+/** Whether the shapes met, by their strain, are likely all there is to meet:
+ *  the lowest three times, and hardly any near it only once. */
+function enough(strains: number[]): boolean {
+  const met: { strain: number; times: number }[] = [];
+  for (const strain of [...strains].sort((a, b) => a - b)) {
+    const last = met[met.length - 1];
+    if (last && strain - last.strain < SAME) last.times++;
+    else met.push({ strain, times: 1 });
+  }
+  return met.length > 0 && met[0].times >= MET
+    && met.filter((shape) => shape.times === 1 && shape.strain < met[0].strain + IN_THE_RUNNING).length <= MET_ONCE * strains.length;
 }
 
 /** Stop a search under way: its promise is rejected with RingSearchCancelled. */

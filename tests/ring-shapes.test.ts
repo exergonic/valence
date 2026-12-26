@@ -47,6 +47,11 @@ describe('which rings are given a shape', () => {
     ['decalin', 'C1CCC2CCCCC2C1', [10]],
     ['cyclodecane', 'C1CCCCCCCCC1', [10]],
     ['cyclohexane: its chair is chosen by the groups on it', 'C1CCCCC1', []],
+    ['a lactone with a group on it', 'CC1CCCC(=O)O1', [6]],
+    ['the same, bare: one shape and its mirror image', 'C1CCC(=O)OC1', []],
+    ['methylcyclopentane: a ring of five finds its own pucker', 'CC1CCCC1', []],
+    ['methylcycloheptane', 'CC1CCCCCC1', [7]],
+    ['toluene', 'Cc1ccccc1', []],
     ['naphthalene: flat, and drawn so', 'c1ccc2ccccc2c1', []],
     ['biphenyl: two rings, not joined', 'c1ccccc1-c1ccccc1', []],
   ])('%s', (_, smiles, sizes) => expect(systems(smiles)).toEqual(sizes));
@@ -56,14 +61,34 @@ describe('the search', () => {
   const shape = (strain: number): RingShape => ({ system: [0], strain, atoms: [], carried: new Map() });
   const molecule: Molecule = { atoms: [], bonds: [] };
 
-  it('stops once the lowest strain has been met three times', async () => {
+  it('stops once the lowest strain has been met three times and nothing is rare', async () => {
     let asked = 0;
     const [best] = await findRingShapes(molecule, [[0]], (_, __, seeds) => {
       asked += seeds.length;
       return seeds.map((seed) => shape(seed % 10 === 0 ? 5 : 9));
     });
     expect(best.strain).toBe(5);
-    expect(asked).toBe(48);
+    expect(asked).toBe(48); // twice in the first 24
+  });
+
+  it('goes on while shapes met only once say there are more to come', async () => {
+    let asked = 0;
+    const [best] = await findRingShapes(molecule, [[0]], (_, __, seeds) => {
+      asked += seeds.length;
+      // two common shapes, a few near them met once, and the best one late
+      return seeds.map((seed) => shape([60, 65, 70].includes(seed) ? 1 : seed < 48 && seed % 8 === 0 ? 5.5 + seed / 20 : seed % 2 ? 5 : 9));
+    });
+    expect(best.strain).toBe(1);
+    expect(asked).toBeLessThan(240);
+  });
+
+  it('does not go on for rare shapes far too strained to matter', async () => {
+    let asked = 0;
+    await findRingShapes(molecule, [[0]], (_, __, seeds) => {
+      asked += seeds.length;
+      return seeds.map((seed) => shape(seed % 2 ? 5 : 50 + seed));
+    });
+    expect(asked).toBe(24);
   });
 
   it('goes on while the lowest is a rare one, and no further than 240', async () => {

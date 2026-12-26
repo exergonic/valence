@@ -7870,3 +7870,40 @@ newest build; Reload brought back a sketch with a wedge and a charged X atom. Th
 3D structure is not brought back, only the sketch: a build can take the half
 minute it took before, so it waits for the reader. A page opened before this was
 deployed has no such line.
+
+## Reserpine, lovastatin, tetracycline, and a double bond (2026-12-26)
+
+The three left 6 kcal/mol above PubChem's conformer had three causes.
+
+**Reserpine: the search stopped too soon.** Its best shape came up 3 times in 96
+tries; another, met often, ended the search at 48. 240 tries were recorded for
+each of the 56 joined or large ring systems of the 86 molecules, and rules
+compared on them. Stopping when the lowest had been met three times missed the
+best by more than 0.3 kcal/mol of strain in three (colchicine 9.7, reserpine 7.4,
+cyclodecane 0.7). Good and Turing's estimate, the share of tries whose shape was
+met only once, says how likely the next is to be new: at 1 in 20 it missed none
+but spent a third of its time on shapes too strained to matter. Counting only
+those within 8 kcal/mol of the lowest costs a little less than the old rule and
+leaves reserpine at 1.1 and colchicine at 9.7 of strain, neither of which GFN2-xTB
+sees: the results are +0.9 and -0.2 kcal/mol against PubChem's.
+
+**Lovastatin: its lactone was not searched.** A ring on its own, neither a chair
+nor flat, kept the drawing's pucker. Rings of six with a double bond and of seven,
+with a group on them, are searched now: +6.1 to +1.3. Rings of five were tried
+and left out: by strain, sucrose went up 2.0 and raffinose 5.9. Retinol is the one
+that lost, +1.5 to +3.2.
+
+**Tetracycline: its hydrogens, not its rings.** Two of its starts with the same
+rings ended 5 kcal/mol apart, by whether an OH began toward the dimethylamino
+nitrogen. Two remedies were measured and dropped. Turning each OH to the nearest
+acceptor gained cortisol 3.0 and cost tetracycline 5.1; salicylaldehyde,
+2-nitrophenol and methyl salicylate have their hydrogen bond already. Choosing
+among the six least strained shapes by a GFN2-xTB energy at the start gained 0.15
+kcal/mol a molecule over 32, between -2.7 (galantamine) and +1.1. It stays +5.9.
+
+**A C=C between two rings could come out E or Z by chance**, with the ring search
+as first shipped the same day. The carbon beyond the ring was set beside it ahead
+of the walk, and when the walk came from its far side nothing chose which way it
+faced. RDKit read it in vitamin D3's result, once a ring of six was searched. The
+walk places such a carbon now (`tests/drawn-stereocentres.test.ts`). All 86 read
+again by RDKit: none wrong (before the 8 kcal/mol limit, which moves two of them).
