@@ -126,7 +126,7 @@ The structure appears lying as you drew it, wedges toward you.
 **See the charges.** The electrostatic potential is the exact one of the calculated density, drawn on its 0.001 au surface, and the dipole is that density's too. The labels are charges fitted to that potential, with Mulliken and CM5 a menu away. For a second opinion, ask for a Hartree–Fock/def2-SVP calculation, with ESP-fitted or CHELPG charges.
 
 **See the orbitals.**
-- **Localized:** your Lewis structure as orbitals, in the style of NBO: σ, π, lone pair, σ* and π*, each with its energy, its hybrid, and its donations. Pipek–Mezey orbitals are there too, and stand in where the Lewis picture does not reach: metals, open shells, three-centre bonds.
+- **Localized:** your Lewis structure as orbitals, in the style of NBO: σ, π, lone pair, σ* and π*, each with its energy, its hybrid, and its donations, from GFN2-xTB or, for closed-shell main-group molecules, from Hartree–Fock/def2-SVP. Pipek–Mezey orbitals are there too, and stand in where the Lewis picture does not reach: metals, open shells, three-centre bonds.
 - **Delocalized:** the GFN2-xTB molecular orbitals as a ladder, with the HOMO and LUMO marked and each level's symmetry. Extended Hückel's ladder sits beside it, as the textbook model.
 - Any orbital is drawn as a smooth surface with its two phases. Hover over a lobe to see what it is made of.
 

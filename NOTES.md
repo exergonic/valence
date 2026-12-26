@@ -7364,9 +7364,8 @@ in the way is the same for HF and DFT. `lewis-orbitals.ts` was written for
 GFN2's minimal basis; def2-SVP has several functions to a shell, and a Löwdin
 orthogonalization of them has no "the 2p" to read a lone pair from. NBO's
 answer, natural atomic orbitals, is now `natural-atomic-orbitals.ts`, and the
-Lewis code reads a drawing in either set. **It is not on screen yet**: the HF
-worker returns its orbitals (`HfSinglePoint.orbitals`), and
-`naturalLewisOrbitals` makes the list and its E(2) from them.
+Lewis code reads a drawing in either set. (On screen since the same evening:
+"HF/def2-SVP in the Localized view", below.)
 
 The oracle is NBO 3.1 in Gaussian 09 (`C:/G09W`), RHF/Def2SVP, the user's
 choice for want of NBO 7. Runs, script and results: `~/orca_calcs/nbo-e2/`.
@@ -7413,3 +7412,33 @@ Against GFN2's E(2), same geometries, kcal/mol:
 The strongest donation is the same in every one; GFN2's hyperconjugation runs
 at about half of HF's. HF is itself one level of theory: whether DFT's
 E(2) falls between the two is the question for the DFT engine.
+
+## HF/def2-SVP in the Localized view (2026-12-25)
+
+The user chose a switch for the whole view over an extra table column or
+waiting for DFT: the list, the Donations table and the drawn orbitals all from
+one method, so a picture never carries another method's number.
+
+- **One Lewis routine and one Pipek–Mezey for both methods.** Hartree–Fock's
+  orbitals reach them as an ordinary `OrbitalSpace` written in natural atomic
+  orbitals: orthonormal, so its overlap is null and the Mulliken weights drop
+  S, as avo_ibo's do. The hover's hybrids and the composition line are then in
+  NBO's terms ("C1 2px"), and only the drawing goes back to def2-SVP. The p
+  are turned to the principal axes, so 2pz means the same as under GFN2.
+- **Pipek–Mezey leaves the core out**: the occupied orbitals are first
+  recombined into those with no core natural orbital in them. An orthonormal
+  set has no overlap population, so the out-of-phase test that catches an
+  occupied antibond under GFN2 does not run there.
+- **Diborane** drawn with its bridges is refused by the Lewis reading with
+  either method, and Hartree–Fock's own Pipek–Mezey list stands in.
+- **What it does not cover** — open shells, transition metals — keeps GFN2's
+  list, the switch back on GFN2-xTB and the reason under the list. No run is
+  spent on them. UHF's two channels could be read the same way; not asked for.
+- **The run** is the Charge Model's own, one for both views. Benzene's is
+  estimated at 25 to 45 s on this machine and waits for its button;
+  formaldehyde and formamide run unasked.
+- **The engine needed a binding** for an orbital at points: upstream's
+  `AOBasis.evaluate` returns a type it never binds. The wasm-opt pass of the
+  link takes about five minutes on one core.
+  The gradient is asked for only at the surface's vertices: with ψ alone on the
+  grid, formamide's first surface takes 0.3 s in Node, not 1.2.

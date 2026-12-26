@@ -99,10 +99,12 @@ This code is written for **chemists who code**, not software engineers.
      GFN2 single point in its principal-axis frame — charges, Wiberg orders,
      spin, the full dipole, the MOs — which the views read.
    - **Hartree–Fock/def2-SVP, on request** (2026-11-11): a second OCC
-     engine, HF and nothing else, fetched the first time an HF charge set is
+     engine, HF and nothing else, fetched the first time an HF charge set, or
+     Hartree–Fock's localized orbitals (2026-12-25), are
      chosen — never at startup, never a geometry engine. One single point at
-     the structure on screen, kept for its life: the ESP surface, the
-     ESP-fitted and CHELPG charges, the dipole. RHF for a singlet, UHF
+     the structure on screen, kept for its life, serves both: the ESP
+     surface, the ESP-fitted and CHELPG charges, the dipole, and the
+     orbitals. RHF for a singlet, UHF
      otherwise. Thermo's rule for its time: estimated on this machine, run
      unasked at **15 s** or less, otherwise the button; cancellable. A
      transition-metal complex gets a plain note, not a refusal.
@@ -147,6 +149,16 @@ Made with the user; the reasons are in NOTES.md under the date.
   second LPπ′ — only when the split is clean (one σ at **25 %** s or more,
   the rest at **5 %** or less), plain LP otherwise; Pipek–Mezey's keep
   their own classes.
+- **GFN2-xTB or HF/def2-SVP in the Localized view** (2026-12-25): a switch
+  for the whole view, so the orbitals drawn are the ones its numbers came
+  from — the list, the Donations, the hover and the surfaces, under "Lewis
+  structure" and Pipek–Mezey alike. GFN2-xTB is the default. Hartree–Fock's
+  are read in NBO's natural atomic orbitals, checked against NBO 3.1
+  (`tests/natural-lewis-orbitals.test.ts`), for closed-shell main-group
+  molecules; for anything else, or a run that fails, GFN2-xTB's stand in and
+  the note says why. The run is asked for only while the view is open; until
+  it lands the list is empty, never the other method's. The reader's pick is
+  kept by name across the switch. A DFT engine is to join it.
 - **The Donations table** (2026-12-02): its columns sort; a click on an atom
   in the picture, through any orbital drawn, narrows it to the donations
   that atom takes part in, and a shift-click to those involving both —
@@ -359,6 +371,7 @@ Each module's header comment says what it does and why; this list says where.
   `.worker.ts` (the engine and the background single point),
   `hf-single-point.ts` + `.worker.ts` (the on-demand Hartree–Fock engine),
   `esp-surface.ts` (the 0.001 au surface either engine's density gives),
+  `orbital-surface.ts` (an orbital's surface, from either engine),
   `worker-client.ts` (the two engines' worker plumbing),
   `mmff94-molecule.ts`, `parameter-warnings.ts`, `stereo-wedge.ts`,
   `drawn-positions.ts` (where each atom was drawn, for the first view),
