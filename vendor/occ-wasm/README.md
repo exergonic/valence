@@ -9,7 +9,8 @@ second engine, `vendor/occ-hf-wasm/`):
 - **Hartree–Fock/def2-SVP**, a single point run on request
   (`src/geometry/def2-single-point.worker.ts`);
 - **ωB97X-D/def2-SVP** (Chai and Head-Gordon, 2008), its Kohn–Sham energy
-  without the empirical dispersion: the same worker's other method.
+  without the empirical dispersion, which Valence adds: the same worker's other
+  method.
 
 - **Upstream:** <https://github.com/peterspackman/occ>
 - **Commit:** `daa085a9aded68d11d127a608179cb9984869a05`, tag **`v0.10.1`**.
@@ -357,8 +358,8 @@ and triplet O₂ among them. CHELPG charges differ from ORCA's by up to 0.05 e:
 CHELPG is defined by its grid and radii, which the two programs choose
 differently.
 
-ωB97X-D/def2-SVP against Gaussian 09's, its dispersion taken out
-(`tests/wb97xd.test.ts`): 3 × 10⁻⁶ Eh off for water, 2 × 10⁻⁵ for formamide,
+ωB97X-D/def2-SVP against Gaussian 09's, with the dispersion term Valence adds
+(`src/chem/dispersion.ts`; `tests/wb97xd.test.ts`): 3 × 10⁻⁶ Eh off for water, 2 × 10⁻⁵ for formamide,
 the grids' difference.
 
 ## API notes for callers

@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Molecule } from '../src/mol-parser';
 import type { Def2Method } from '../src/geometry/def2-single-point';
+import { dispersionEnergy } from '../src/chem/dispersion';
 import { lewisOrbitals, type LewisOrbitals } from '../src/chem/localized-orbitals/lewis-orbitals';
 import { localizeOrbitals } from '../src/chem/localized-orbitals/localize-pm';
 import { orderLocalizedOrbitals } from '../src/chem/localized-orbitals/order-localized';
@@ -66,7 +67,8 @@ function run(name: string, method: Def2Method = 'hf') {
       const { energy, orbitals: space } = (await def2SinglePoint(method, molecule, vendorFile))!;
       const result = lewisOrbitals(molecule, space!);
       if ('refusal' in result) throw new Error(result.refusal);
-      return { energy, space: space!, lewis: result.lewis };
+      // the reference's energies are the functional's alone
+      return { energy: method === 'wb97xd' ? energy - dispersionEnergy(molecule.atoms) : energy, space: space!, lewis: result.lewis };
     })());
   }
   return runs.get(key)!;

@@ -7569,3 +7569,15 @@ Hartree–Fock's.
 run would have taken the finished Hartree–Fock run's basis with it, and its
 orbitals could no longer have been drawn. It costs the memory of a second
 instance of the engine, once both have been asked for.
+
+**The dispersion term went in the same day.** It had been left out as
+something no view reads, with a label on the energy saying so; the user asked
+why. There was no good reason: the total could not be set beside Gaussian's,
+and it was short by 0.5 kcal/mol for formamide, 1.8 for butadiene, by a different
+amount in each conformer. `src/chem/dispersion.ts` adds it. The constants are
+Grimme's D2 set, read from Quantum ESPRESSO's `mm_dispersion.f90` and checked
+against Gaussian 09's printed term for a dimer of every element H–Rn: H–Xe
+agree to its last digit. Past xenon QE's figures, rounded to bohr, are 0.1 % off, so
+those are solved from Gaussian's two separations, and come out as round
+numbers (Cs 315.275, 1.8018 Å). The lanthanides needed SDD there, Gaussian 09
+having no def2-SVP for them; the term does not depend on the basis.

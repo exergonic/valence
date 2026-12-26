@@ -22,6 +22,7 @@
  */
 import type { Molecule } from '../mol-parser';
 import { atomicNumber, groundStateMultiplicity, isDBlock, isLanthanide, lowestMultiplicity } from '../chem/elements';
+import { dispersionEnergy } from '../chem/dispersion';
 import { cm5Corrections, cm5Covers, hirshfeldCharges, sphericalDensity, type RadialDensity } from '../chem/charge-model/cm5';
 import { chelpgPoints, fitChargesToPotential } from '../chem/charge-model/esp-fit';
 import { alignToPrincipalAxes } from '../chem/extended-huckel/align-principal-axes';
@@ -55,8 +56,7 @@ export interface Def2EspSurface {
 
 export interface Def2SinglePoint {
   method: Def2Method;
-  /** The total energy, Eh — ωB97X-D's without its dispersion term, a sum over
-   *  pairs of atoms that OCC does not have and no orbital or charge feels. */
+  /** The total energy, Eh; ωB97X-D's with its dispersion term. */
   energy: number;
   /** Closed shell (RHF, RKS) or not (UHF, UKS). */
   restricted: boolean;
@@ -348,7 +348,8 @@ export async function def2SinglePoint(method: Def2Method, molecule: Molecule, lo
   kept = { key: nextKey++, basis, atoms, fields: new Map() };
   return {
     method,
-    energy,
+    // the engine's ωB97X-D stops at the functional; its dispersion is added here
+    energy: method === 'wb97xd' ? energy + dispersionEnergy(atoms) : energy,
     restricted,
     multiplicity,
     basisFunctions: basis.nbf(),

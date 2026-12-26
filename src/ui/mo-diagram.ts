@@ -878,7 +878,7 @@ export function setupMoPanel(ctx: SceneContext): MoPanel {
         `Valence · second-order donations, E(2) = q(i)·F(i,j)² / (E(j) − E(i)), between the Lewis-structure orbitals `
           + `of ${SOURCE_NAME[shown.source]}`,
         `${computeFormula(molecule.atoms.map((a) => a.element)).formula}`
-          + (energy === undefined ? '' : ` · ${SOURCE_NAME[shown.source]} energy ${energy.toFixed(6)} Eh${shown.source === 'wb97xd' ? ', without its dispersion term' : ''}`),
+          + (energy === undefined ? '' : ` · ${SOURCE_NAME[shown.source]} energy ${energy.toFixed(6)} Eh`),
         atoms.length > 0
           ? `Donations involving ${atoms.map(atomName).join(' and ')}, down to 0.05 kcal/mol`
           : 'Every donation of 0.5 kcal/mol or more (NBO’s print threshold)',

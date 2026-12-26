@@ -107,9 +107,8 @@ This code is written for **chemists who code**, not software engineers.
      otherwise. Thermo's rule for its time: estimated on this machine, run
      unasked at **15 s** or less, otherwise the button; cancellable. A
      transition-metal complex under Hartree–Fock gets a plain note, not a
-     refusal. ωB97X-D's energy is shown without its dispersion term, which the
-     engine lacks, and is labelled so wherever it appears; no D3 or D4 is put
-     in its place.
+     refusal. ωB97X-D's energy includes its own dispersion term, which the
+     engine lacks (`dispersion.ts`); never D3's or D4's in its place.
    - **MMFF94 is not a geometry engine** (NOTES.md: it inverts PCl₅'s axial
      and equatorial bonds); mmff94-ts stays as the optimiser's stepping.
      A *PubChem* structure is an MMFF94 conformer, so the
@@ -365,7 +364,7 @@ Each module's header comment says what it does and why; this list says where.
   - root — shared tables and graph fixes: `radii.ts`, `assign-mass.ts`,
     `kekulize-smiles.ts`, `kekulize-bonds.ts` (a molfile's aromatic bonds,
     order 4), `fill-hydrogens.ts`, `valence-electrons.ts`,
-    `elements.ts`, `d-electron-count.ts`, `read-openchemlib.ts` (the
+    `elements.ts`, `dispersion.ts` (ωB97X-D's own term), `d-electron-count.ts`, `read-openchemlib.ts` (the
     structure on screen as OpenChemLib reads it), `nmr-environments.ts` (the
     ¹H and ¹³C environments), `stereodescriptors.ts` (R/S, E/Z)
 - `src/geometry/` — the 3D pipeline (it consumes the VSEPR directions, so it

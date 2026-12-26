@@ -177,7 +177,7 @@ const METHOD_ABOUT: Record<Method, string> = {
   wb97xd: 'The density is ωB97X-D/def2-SVP’s, at the geometry on screen, which stays GFN2-xTB’s (or PubChem’s). ωB97X-D '
     + 'is a density functional, with exact exchange mixed in. It has the electron correlation Hartree–Fock leaves out, so '
     + 'its charges and dipoles come nearer the best calculations’. Its dispersion term is a sum over pairs of atoms, '
-    + 'which moves no electron, and is left out.',
+    + 'which adds to the energy and moves no electron.',
 };
 
 /** Keep the Charge Model's controls honest: they show the method on screen

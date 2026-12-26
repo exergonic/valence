@@ -88,7 +88,7 @@ export function setupDef2Panel(ctx: SceneContext): void {
       const dd = document.createElement('dd');
       const shell = method === 'hf' ? (result.restricted ? 'RHF' : 'UHF') : (result.restricted ? 'RKS' : 'UKS');
       dd.textContent = `${DEF2_METHOD[method].name} single point (${shell}, ${result.basisFunctions} basis functions): `
-        + `${result.energy.toFixed(6).replace('-', '−')} Eh${method === 'wb97xd' ? ' without its dispersion term' : ''}, `
+        + `${result.energy.toFixed(6).replace('-', '−')} Eh, `
         + `in ${Math.round(result.seconds)} s`;
       row.append(dt, dd);
       facts.append(row);

@@ -78,13 +78,12 @@ export function sdfDataFields(input: SdfDataInput): SdfField[] {
   }
   for (const run of input.def2 ?? []) {
     const [x, y, z] = run.dipole;
-    // ωB97X-D's own dispersion is not in the engine: the field's name says so
     if (run.method === 'hf') {
       add('HF_METHOD', `Hartree-Fock/def2-SVP single point at this geometry (${run.restricted ? 'RHF' : 'UHF'}; OCC, in the browser)`);
       add('HF_TOTAL_ENERGY_HARTREE', fixed(8)(run.energy));
     } else {
       add('WB97XD_METHOD', `wB97X-D/def2-SVP single point at this geometry (${run.restricted ? 'RKS' : 'UKS'}; OCC, in the browser)`);
-      add('WB97XD_ENERGY_WITHOUT_DISPERSION_HARTREE', fixed(8)(run.energy));
+      add('WB97XD_TOTAL_ENERGY_HARTREE', fixed(8)(run.energy));
     }
     add(`${run.method.toUpperCase()}_DIPOLE_DEBYE`, `${[x, y, z].map(fixed(4)).join(' ')}  |μ| ${fixed(4)(Math.hypot(x, y, z))}`);
   }
