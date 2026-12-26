@@ -72,6 +72,12 @@ This code is written for **chemists who code**, not software engineers.
    - **The start**: every main-group centre in the AXₘEₙ shape the VSEPR
      picture names (lone pairs are electron domains); a metal by its
      neighbour count, a four-coordinate d⁸ singlet square planar.
+   - **Rings that share atoms, and rings of more than seven** (2026-12-26),
+     start in the least strained shape of many: OpenChemLib makes them, MMFF94
+     only ranks them, in workers of their own, **48** at a time until the lowest
+     has been met **3** times, **240** at most; the same on any machine
+     (`tests/ring-shapes.test.ts`). Each must be the rings drawn, their
+     stereocentres too; where none is, the embedder's own placement stands in.
    - **The optimiser** is OCC's `GeometryOptimizer` (geomeTRIC's scheme) on
      the analytic gradient, to its own gate (ORCA's NormalOpt: each atom's
      gradient at most 3e-4 Eh/bohr); when it cannot finish,
@@ -217,7 +223,8 @@ Made with the user; the reasons are in NOTES.md under the date.
   ring on its own in the chair with the fewer heavy atoms axial, each group
   weighed by those near the ring, the atom on it and the ones bonded to that
   (2026-12-26: *tert*-butyl 4, OR 2, OH 1; the textbook rule that bulky groups
-  go equatorial; `tests/ring-flip.test.ts`). Acyclic bonds keep the rule above.
+  go equatorial; `tests/ring-flip.test.ts`); joined and large rings in their
+  least strained shape. Acyclic bonds keep the rule above.
 - **Keep optimising** (2026-10-24): a free run that stops short offers it in
   the header — another run from the best structure reached, with a fresh
   budget, as often as the user likes; no unlimited mode.
@@ -406,6 +413,8 @@ Each module's header comment says what it does and why; this list says where.
   `orbital-surface.ts` (an orbital's surface, from any of them),
   `load-occ.ts` (the one engine, loaded by each worker), `threads.ts` (how many
   threads it may use), `worker-client.ts` (the workers' plumbing),
+  `ring-shapes.ts` + `.worker.ts` (joined and large rings, from OpenChemLib) and
+  `ring-shape-search.ts` (which of them a build starts from),
   `mmff94-molecule.ts`, `parameter-warnings.ts`, `stereo-wedge.ts`,
   `drawn-positions.ts` (where each atom was drawn, for the first view),
   `bond-integrity.ts`, `ring-pucker.ts`, `symmetrize.ts`, `symmetry-elements.ts` (the
@@ -550,7 +559,8 @@ Decided with the user 2026-10-26.
   <q> --ohess vtight`) before the app's answer is blamed or trusted. An open
   shell adds `--uhf <unpaired> --tblite --spinpol`: OCC's GFN2 is
   spin-polarized, plain xtb's is not (NOTES.md, 2026-11-04). Beside
-  it: YAeHMOP `bind` (`~/yaehmop/tightbind/bind`, the extended-Hückel oracle),
+  it: RDKit (`~/ff-bench/.venv/bin/python`), the outside judge of stereochemistry
+  and ring shapes, since OpenChemLib both builds and reads them; YAeHMOP `bind` (`~/yaehmop/tightbind/bind`, the extended-Hückel oracle),
   occpy 0.9.4 (`~/opt/occ-venv`), and a spare OCC tree (`~/Code/occ`).
 
 ## Commands
@@ -577,6 +587,8 @@ Deliberate; the evidence is in NOTES.md or the test named.
 - Where an optimisation skips the Hessian verdict as too long, the converged
   structure is a stationary point, not a verified minimum, and the structure
   card says so; the Thermo view gives the verdict at any size.
+- A molecule of some 80 atoms (baccatin III, taxol's core) can spend the 30 s
+  budget before it converges, and is shown as not fully converged.
 - The optimiser settles a free rotor (an OH, an NH₂) in the minimum nearest
   its start, which can lie a kcal/mol above another.
 - The embedder knows little of metal bonding beyond d⁸ square planar: η⁵

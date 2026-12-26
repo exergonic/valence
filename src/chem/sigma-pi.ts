@@ -10,8 +10,9 @@
  * conjugated lone pair has a p orbital at right angles to its bonds, the one
  * the VSEPR picture draws (AtomOrbitals.piDirection), and an orbital is a π by
  * the share those have in it. The share is what is given, not a verdict: the
- * canonical orbitals of a large molecule mix the two, and testosterone, with a
- * C=C and a C=O, has no filled orbital that is more than 39 % π.
+ * canonical orbitals of a large molecule mix the two. Of the two filled π
+ * orbitals of testosterone's enone one stays together, and the other is spread
+ * so thin that no orbital is more than a quarter of it (tests/sigma-pi.test.ts).
  */
 import type { Molecule } from '../mol-parser';
 import { alignToPrincipalAxes } from './extended-huckel/align-principal-axes';

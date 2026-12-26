@@ -7780,7 +7780,59 @@ only had to be sorted. For the canonical one the question is whether σ and π
 exist: exactly in a flat molecule (the mirror) and a linear one (the half turn),
 and otherwise only as a share of the p orbitals at right angles to each atom's
 bonds. Measured on GFN2-xTB's orbitals, that share is near 0 or 1 in styrene,
-toluene and biphenyl but for one to three orbitals each; in testosterone the two
-filled π of the enone are spread so far into the σ frame that the most π filled
-orbital is 40 %. A cut at half would have said testosterone has none, so the
-list shows the share instead of a verdict.
+toluene and biphenyl but for one to three orbitals each. In testosterone one of
+the enone's two filled π is a single orbital, 62 %, and the other is spread into
+the σ frame, 26 % at most: a cut at half would have lost it, so the list shows
+the share instead of a verdict. (First written here as 40 % and no π orbital at
+all: that was measured on a SMILES without its stereocentres, which the embedder
+had built as another diastereomer. Corrected the same day.)
+
+## Complicated molecules: joined rings start in their own shape (2026-12-26)
+
+Asked for by the user, so that other chemists can trust the app with more than
+the simplest organic molecules. 86 molecules, their SMILES from PubChem: natural
+products, drugs, biomolecules, cages, macrocycles, main-group compounds. Each was
+built locally from OpenChemLib's drawing and compared with PubChem's 3D
+conformer optimised by the same GFN2-xTB (82 have one).
+
+**What was wrong.** A system of joined rings began as its flat drawing with a
+pucker of alternating heights. kcal/mol above PubChem's conformer, both on
+GFN2-xTB, before and after; steps to converge:
+
+| molecule | before | after | steps |
+|---|---|---|---|
+| strychnine | held, +44.9 (a new C-C bond) | 0.0 | 63 to 10 |
+| ginkgolide B | held, +104.9, three centres inverted | 0.0 | 171 to 20 |
+| galantamine | +11.8, a centre inverted (and said so) | -0.6 | 32 to 14 |
+| artemisinin | +7.1 | 0.0 | 64 to 11 |
+| triptycene, hexahelicene | no geometry found | 0.0 | 8, 10 |
+| baccatin III | set aside for a new bond, unoptimised | +17.9 | 39 |
+| muscone | +37.5 | -0.9 | 103 to 14 |
+| cyclododecane | +3.5 | 0.0 | 45 to 7 |
+
+**The first shape is not the one to take.** One conformer from OpenChemLib put
+every drawn centre right and still ended baccatin 64.5 up and S8 7.4 up, not a
+crown. Its MMFF94 strain ranks the shapes well: for reserpine and baccatin the
+one like PubChem's was the lowest of 258 and of 172. It is only rare, 7 % and 1 %
+of the seeds, hence the rounds. OpenChemLib inverts a bridgehead now and then
+(thebaine right in 26 of 60), which the check on the centres catches.
+
+**Checked from outside.** RDKit on `lenovo` read all 86 results: every centre and
+double bond the SMILES specifies is as specified, none wrong; given the old
+results it named galantamine and ginkgolide B, and nothing else. Fortran xtb
+(`--ohess vtight`) confirms strychnine, artemisinin, ginkgolide B, triptycene,
+hexahelicene and S8 as minima, energies within 5 microhartree.
+
+**What is left above PubChem's.** Mostly chains, which start as they are drawn:
+cortisol +6.8 with every ring the same, its side chain turned; baccatin's two
+acetates and the amides of penicillin V, cephalexin, imatinib and oseltamivir
+start E, where Z is the form such groups take. Ring for ring against PubChem's
+(RDKit, torsions more than 25 degrees apart): strychnine, cortisol, thebaine and
+podophyllotoxin have every ring the same; reserpine (+6.1) and baccatin have one
+six-membered ring in another shape, tetracycline (+5.9) three, and lovastatin
+(+6.1) its lactone, a ring on its own, which the search does not cover. More
+seeds would find reserpine's: its first 24 had not met it.
+
+In the app on this machine (16 threads), search included: strychnine 4.7 s,
+ginkgolide B 7.6 s, cortisol 11.7 s, tetracycline 18.5 s; baccatin III spent 10 s
+on its rings and then its 30 s, and stopped short.
