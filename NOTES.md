@@ -7858,3 +7858,15 @@ started from the drawing. A tab left open across a deploy meets the same thing.
 public/jsme as it started. An edit to vite.config.ts restarted the user's server
 while test runs were copying, and it died with EBUSY on a file it was about to
 watch. The copy now touches only what has changed, and the folder is not watched.
+
+## A page open across a deploy (2026-12-26)
+
+Asked for by the user after the p-cresol report. No version number is kept: a
+build names its script and stylesheet by their contents, so the page fetches the
+site's front page and compares the names. An answer naming none (an error page, a
+hotel's sign-in) says nothing. Tried by swapping a second and a third build in
+under an open page: told of each once, silent when waved away, offline and on the
+newest build; Reload brought back a sketch with a wedge and a charged X atom. The
+3D structure is not brought back, only the sketch: a build can take the half
+minute it took before, so it waits for the reader. A page opened before this was
+deployed has no such line.

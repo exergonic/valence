@@ -20,6 +20,7 @@ import { cancelDef2, def2Seconds, def2SinglePoint, Def2Cancelled, DEF2_METHOD, W
 import { espVmax } from '../chem/charge-model/esp';
 import { isDBlock } from '../chem/elements';
 import { writeNote } from './info-note';
+import { lookForNewVersion } from './new-version';
 import { ASK_ABOVE_SECONDS } from './long-runs';
 
 const METAL_NOTE = 'A note: Hartree–Fock leaves out electron correlation, which matters more in a transition-metal '
@@ -179,6 +180,7 @@ export function setupDef2Panel(ctx: SceneContext): void {
       console.error(`[engine] ${name} did not start:`, error);
       fail(method, molecule, `${short} could not be loaded. If the app has been updated since this page was opened, or its server `
         + 'has stopped, reload the page.', true);
+      void lookForNewVersion();
       void update();
       return;
     }

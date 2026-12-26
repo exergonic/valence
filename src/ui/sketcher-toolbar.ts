@@ -187,6 +187,20 @@ function readDrawing(applet: Window['jsmeApplet'], drawing: Drawing): void {
   restoreXAtoms(applet, drawing.xAtoms);
 }
 
+/** The drawing as text, for a reload to draw again (new-version.ts); null for
+ *  an empty sketch. */
+export function sketchToKeep(): string | null {
+  const applet = window.jsmeApplet;
+  if (!applet?.smiles()) return null;
+  const { molFile, xAtoms } = drawingNow(applet);
+  return JSON.stringify({ molFile, xAtoms: [...xAtoms] });
+}
+
+export function drawKeptSketch(kept: string): void {
+  const { molFile, xAtoms } = JSON.parse(kept) as { molFile: string; xAtoms: [number, string][] };
+  readDrawing(window.jsmeApplet, { molFile, xAtoms: new Map(xAtoms) });
+}
+
 /**
  * Give atoms back their X-atom charges after a MOL read: JSME's JME string
  * with each such atom's label bracketed ("[I-]"), which JSME reads as the X

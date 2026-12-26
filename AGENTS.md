@@ -338,6 +338,11 @@ Made with the user; the reasons are in NOTES.md under the date.
   remembered. Never more than the browser reports. Where the page may not
   share memory (GitHub Pages) it runs on one, and the slider says so. The
   results are the same on any number.
+- **A new version is announced, never imposed** (2026-12-26): a page left open
+  across a deploy says so in a line in the scene's corner, once per version,
+  with a Reload that keeps the sketch; it never reloads by itself. It asks the
+  site when the reader comes back to the tab, at most once a minute, and every
+  **30 min** in sight.
 - **Projector mode** (2026-11-16): the A+ button under Settings (or P), a
   toggle, remembered — the one global setting outside the drawer, so a
   lesson needs no detour. It enlarges what a class reads (the inspector, the
@@ -436,7 +441,8 @@ Each module's header comment says what it does and why; this list says where.
   `x-atom-labels.ts`, `periodic-table.ts`, `functional-groups.ts`,
   `mo-diagram.ts`, `donation-table.ts`, `thermo-panel.ts`, `thermo-readout.ts`, `def2-panel.ts`,
   `turn-panel.ts`, `flip-panel.ts`, `symmetry-panel.ts`, `nmr-panel.ts`, `stereo-panel.ts`, `long-runs.ts` (the 15 s gate they share), `tooltip.ts`, `context-menu.ts`, `examples.ts`, the export
-  (`sdf-data.ts`, `mo-data.ts`), `theme.ts` (the three looks)
+  (`sdf-data.ts`, `mo-data.ts`), `theme.ts` (the three looks), `new-version.ts` (the site updated under an
+  open page)
 - `src/utils/` — generic math, no chemistry: `vec3.ts`, `matrix.ts`,
   `eigen.ts`, `superpose.ts`, `march-tetrahedra.ts`
 - `vendor/mmff94-ts-0.1.0-alpha.2.tgz` — the MMFF94 engine; Vite embeds it in

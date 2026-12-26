@@ -30,6 +30,7 @@ import { withDrawnPositions } from './geometry/drawn-positions';
 import { EXAMPLE_GROUPS, EXAMPLES } from './ui/examples';
 import { preloadGfn2 } from './geometry/gfn2-refine';
 import { setupTheme } from './ui/theme';
+import { setupNewVersionNotice } from './ui/new-version';
 import { drawInSketcher, setupSketcherToolbar } from './ui/sketcher-toolbar';
 
 function setupSplitter() {
@@ -252,6 +253,7 @@ function setupAnnotationsUI(annotations: ReturnType<typeof setupAnnotations>) {
 }
 
 async function main() {
+  setupNewVersionNotice();
   const ctx = initScene(document.getElementById('canvas-container')!);
   const annotations = setupAnnotations(document.getElementById('canvas-container')!);
   mountJsmePanel(ctx);
