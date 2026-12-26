@@ -10,7 +10,7 @@
 &nbsp;
 [![Windows](https://img.shields.io/badge/Windows-desktop_app-2f6fe0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/exergonic/valence/releases)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 ![Version](https://img.shields.io/badge/version-1.0.0--beta.2-blue)
 ![No install](https://img.shields.io/badge/install-none-success)
 ![Static site](https://img.shields.io/badge/server-none-success)
@@ -257,6 +257,12 @@ The rules the code keeps are in [AGENTS.md](./AGENTS.md); the reasons and measur
 - **[OpenChemLib](https://github.com/cheminfo/openchemlib-js)**, for aromatic bonds, ring conformations, NMR environments and stereodescriptors.
 - **PubChem** and **NIH CACTUS**, for 3D structures.
 - **mmff94-ts**, the MMFF94 implementation behind the optional charge model and the fallback optimiser.
+
+---
+
+## License
+
+Valence is [MIT-licensed](./LICENSE). The two OCC engines in `vendor/` are LGPL-3.0-or-later; their READMEs say where the source is and how to rebuild them.
 
 ---
 

@@ -1,6 +1,7 @@
 {
   "name": "valence",
   "version": "1.0.0-beta.2",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

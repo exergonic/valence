@@ -960,7 +960,8 @@ Lessons, in the order they cost time:
 
 The scripts lived in the session scratchpad, not the repo (offered to the
 user as `scripts/` tooling). Also noticed: the README's MIT badge has no
-LICENSE file behind it in the repo.
+LICENSE file behind it in the repo. (It has one since 2026-12-25: MIT, the
+user's decision; `Cargo.toml` said BSD-3-Clause until then.)
 
 ## Benzene's HOMO leaned: a symmetric top's frame was the eigensolver's whim (2026-10-06)
 
