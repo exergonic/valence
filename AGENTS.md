@@ -344,7 +344,8 @@ Each module's header comment says what it does and why; this list says where.
     `normal-modes.ts`, `thermochemistry.ts`
   - `localized-orbitals/` — `localize-pm.ts`, `valence-virtuals.ts`,
     `mulliken-populations.ts`, `order-localized.ts`, `fock-couplings.ts`,
-    `lewis-orbitals.ts`
+    `lewis-orbitals.ts`, `natural-atomic-orbitals.ts` (Hartree–Fock's
+    density read as one 2s and three 2p to an atom, for the Lewis orbitals)
   - root — shared tables and graph fixes: `radii.ts`, `assign-mass.ts`,
     `kekulize-smiles.ts`, `kekulize-bonds.ts` (a molfile's aromatic bonds,
     order 4), `fill-hydrogens.ts`, `valence-electrons.ts`,
@@ -378,8 +379,8 @@ Each module's header comment says what it does and why; this list says where.
   `mo-diagram.ts`, `donation-table.ts`, `thermo-panel.ts`, `thermo-readout.ts`, `hf-panel.ts`,
   `turn-panel.ts`, `flip-panel.ts`, `symmetry-panel.ts`, `nmr-panel.ts`, `stereo-panel.ts`, `long-runs.ts` (the 15 s gate they share), `tooltip.ts`, `context-menu.ts`, `examples.ts`, the export
   (`sdf-data.ts`, `mo-data.ts`), `theme.ts` (the three looks)
-- `src/utils/` — generic math, no chemistry: `vec3.ts`, `eigen.ts`,
-  `superpose.ts`, `march-tetrahedra.ts`
+- `src/utils/` — generic math, no chemistry: `vec3.ts`, `matrix.ts`,
+  `eigen.ts`, `superpose.ts`, `march-tetrahedra.ts`
 - `vendor/mmff94-ts-0.1.0-alpha.2.tgz` — the MMFF94 engine; Vite embeds it in
   the worker chunk, so after updating it rebuild/restart the app
 - `vendor/occ-wasm/` — the GFN2-xTB engine (OCC v0.10.1, LGPL-3); its

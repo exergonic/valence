@@ -7355,3 +7355,61 @@ six browsers at once, 65 s for all twenty. What is new since:
 - The camera is aimed by three atoms; three in a line (Ni, C, N) give no plane
   and an empty picture.
 - [Ni(CN)₄]²⁻'s empty dx²−y² is GFN2's MO 26 (b1g), not its LUMO (a2u).
+
+## E(2) from Hartree–Fock, against NBO 3.1 (2026-12-25)
+
+The user wants DFT next, chiefly for better E(2). First step, agreed the same
+day: get E(2) out of the HF/def2-SVP engine already shipped, since what stood
+in the way is the same for HF and DFT. `lewis-orbitals.ts` was written for
+GFN2's minimal basis; def2-SVP has several functions to a shell, and a Löwdin
+orthogonalization of them has no "the 2p" to read a lone pair from. NBO's
+answer, natural atomic orbitals, is now `natural-atomic-orbitals.ts`, and the
+Lewis code reads a drawing in either set. **It is not on screen yet**: the HF
+worker returns its orbitals (`HfSinglePoint.orbitals`), and
+`naturalLewisOrbitals` makes the list and its E(2) from them.
+
+The oracle is NBO 3.1 in Gaussian 09 (`C:/G09W`), RHF/Def2SVP, the user's
+choice for want of NBO 7. Runs, script and results: `~/orca_calcs/nbo-e2/`.
+Total energies agree with ours to 1e-7 Eh. G09W jobs must run one at a time:
+started together, some died without a message.
+
+What agrees (16 molecules, HI with its ECP among them):
+- every atom's core, valence and Rydberg occupancy by s, p and d, to 2e-5 e,
+  about NBO's last printed digit;
+- every Lewis orbital's occupancy to 1e-4 e; energies to a few 1e-5 Eh, but
+  up to 3e-3 Eh for some σ lone pairs;
+- so the gap and coupling of every donation of 1 kcal/mol or more, as printed.
+
+Two things not in the paper, found by comparison:
+- Rydbergs under 0.01 e give way to the fuller ones before the occupancy
+  weighting. With 1e-4 the d occupancies were out by up to 0.004 e.
+- An empty valence orbital is the leftover holding the most density, not the
+  one most "valence" in make-up: boron's p in BF₃ came out at 0.2408 e by the
+  second rule, 0.2424 by the first and by NBO.
+
+**E(2) itself differs from NBO 3.1's print by its prefactor.** From the same F
+and Δε, 204 donations of 0.5 kcal/mol or more (14 molecules, the two
+heavier hydrogen halides left out) are off by 0.8 % in the median and 17 % at worst (pyridine's
+π → π*). NBO's published formula is q F²/Δε with q the donor's occupancy, and
+Valence uses it. The printed numbers do not follow it: formamide's
+n(N) → π* needs a factor of 1.99 where q is 1.81, BF₃'s F → B p needs 1.84
+where q is 1.92. The split of the pair's own 2×2 density block fits those to
+0.01 but fails for pyridine (1.70 against 1.98). Not resolved; the tests pin
+F and Δε, and E(2) to 12 %.
+
+Against GFN2's E(2), same geometries, kcal/mol:
+
+| donation | GFN2 | HF/def2-SVP | NBO 3.1 (HF) |
+|---|---|---|---|
+| formamide n(N) → π*(C=O) | 44.6 | 79.0 | 87.1 |
+| formamide n(O) → σ*(C–N) | 26.1 | 30.7 | 31.4 |
+| methyl formate n(O) → π*(C=O) | 40.8 | 60.4 | 64.7 |
+| methylamine n(N) → σ*(C–H) anti | 7.1 | 11.4 | 11.6 |
+| ethane σ(C–H) → σ*(C–H) anti | 2.1 | 4.2 | 4.2 |
+| bromoethane σ(C–H) → σ*(C–Br) anti | 3.4 | 8.1 | 8.2 |
+| BF₃ n(F) → B p | 47.3 | 54.3 | 52.2 |
+| butadiene π → π* | 9.6 | 18.5 | 18.9 |
+
+The strongest donation is the same in every one; GFN2's hyperconjugation runs
+at about half of HF's. HF is itself one level of theory: whether DFT's
+E(2) falls between the two is the question for the DFT engine.
