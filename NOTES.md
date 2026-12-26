@@ -7474,3 +7474,29 @@ def2-SVP:
 
   The gap (Eh) falls by a quarter or so and the coupling falls with it. The
   spec draft's hope that DFT's lower virtuals raise E(2) does not hold here.
+
+**Charges and orbital energies, the user's two other reasons** (same day,
+`run-charges.py` there, Gaussian 09). CHELPG and dipoles at def2-SVP against
+the MP2/aug-cc-pVTZ density, water, ammonia, formaldehyde and methanol:
+
+| | HF | ωB97X-D |
+|---|---|---|
+| CHELPG, rms error (e) | 0.058 | 0.034 |
+| formaldehyde's O (reference −0.417) | −0.486 | −0.416 |
+| methanol's O (reference −0.613) | −0.680 | −0.623 |
+| dipole error, water / ammonia (D) | +0.26 / +0.23 | +0.16 / +0.18 |
+| dipole error, formaldehyde / methanol (D) | +0.43 / +0.23 | −0.04 / +0.06 |
+
+- **Charges: better, clearly.** What is left on water and ammonia is mostly
+  the basis: def2-SVP has no diffuse functions.
+- **Filled orbitals: not better.** −ε(HOMO) against the vertical ionization
+  energy (eV), HF / ωB97X-D / measured: water 13.5 / 10.4 / 12.6, ammonia
+  11.4 / 9.1 / 10.9, methanol 12.1 / 9.6 / 11.0, butadiene 8.9 / 8.6 / 9.1.
+  HF is nearer in all four, by Koopmans' cancellation.
+- **Empty ones come down**, by 1 to 2.6 eV: formaldehyde's π* from 3.7 to 1.0 eV,
+  pyridine's 3.1 to 1.1, butadiene's 3.2 to 1.1. That is the improvement
+  expected of them.
+- **Where the smaller gap shows is the occupancy, not E(2)**: formamide's N
+  lone pair holds 1.806 e under HF and 1.755 under ωB97X-D, its π* 0.186 and
+  0.238. The coupling is a matrix element of the same operator as the gap, so
+  both shrink and F²/Δε stays; the electrons moved go as F²/Δε² and grow.
