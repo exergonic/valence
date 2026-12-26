@@ -75,6 +75,29 @@ describe('a drawn stereocentre is built as drawn', () => {
     expect(built(mol).centres).toEqual(expect.arrayContaining(drawn(mol)));
   });
 
+  // Read by RDKit in vitamin D₃'s result (2026-12-26): a C=C between two rings,
+  // reached from its far end, came out E or Z by chance.
+  it.each([
+    ['vitamin D₃', 'C[C@H](CCCC(C)C)[C@H]1CC[C@@H]2[C@@]1(CCC/C2=C\\C=C/3\\C[C@H](CCC3=C)O)C'],
+    ['its trans isomer', 'C[C@H](CCCC(C)C)[C@H]1CC[C@@H]2[C@@]1(CCC/C2=C\\C=C\\3/C[C@H](CCC3=C)O)C'],
+    ['two decalins through a diene, Z', 'C1CC[C@H]2[C@@H](C1)CCC/C2=C/C=C3\\CCC[C@H]4CCCC[C@H]34'],
+    ['two decalins through a diene, E', 'C1CC[C@H]2[C@@H](C1)CCC/C2=C/C=C3/CCC[C@H]4CCCC[C@H]34'],
+  ])('a drawn double bond between rings: %s', (_, smiles) => {
+    const molfile = drawingOf(smiles);
+    const drawing = OCL.Molecule.fromMolfile(molfile);
+    drawing.ensureHelperArrays(OCL.Molecule.cHelperCIP);
+    const wanted = Array.from({ length: drawing.getAllBonds() }, (_, b) => b).flatMap((b) => {
+      const parity = drawing.getBondCIPParity(b);
+      const [i, j] = [drawing.getBondAtom(0, b), drawing.getBondAtom(1, b)].sort((x, y) => x - y);
+      return parity === 1 || parity === 2 ? [`${i}=${j}${parity === 1 ? 'E' : 'Z'}`] : [];
+    });
+    expect(wanted).toHaveLength(2);
+    const { sketch, separated } = startOf(parseMolBlock(molfile));
+    const { molecule } = honourWedges(sketch, separated);
+    const bonds = (stereodescriptors(molecule)?.bonds ?? []).map((b) => `${b.atoms[0]}=${b.atoms[1]}${b.descriptor}`);
+    expect(bonds).toEqual(expect.arrayContaining(wanted));
+  });
+
   // two rings and nothing else on the carbon: one ring is turned over
   it.each([
     ['1,6-dioxaspiro[4.5]decane', 'C1CC[C@]2(O1)CCCCO2', 'C1CC[C@@]2(O1)CCCCO2'],

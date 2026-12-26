@@ -397,9 +397,14 @@ function squarePlanarD8(molecule: Molecule, atom: number, coordinationNumber: nu
 
 /**
  * The ring systems with a shape of their own, for ring-shape-search.ts to find:
- * rings that share atoms, or one too large for its pucker to be guessed. Not a
- * flat system drawn flat (naphthalene), and not one with a centre of more than
- * four domains, or a metal, which OpenChemLib would build as a tetrahedron.
+ * rings that share atoms, one too large for its pucker to be guessed, or one of
+ * six or seven with a group on it, whose pucker decides where the group points
+ * (lovastatin's lactone). Not a saturated ring of six, whose chair is chosen by
+ * its groups (ring-flip.ts); nor a ring of five, whose pucker moves round it
+ * almost freely, so that GFN2-xTB finds it (chosen here, by strain, it left
+ * raffinose 6 kcal/mol higher); nor a flat system drawn flat (naphthalene); nor
+ * one with a centre of more than four domains, or a metal, which OpenChemLib
+ * would build as a tetrahedron.
  */
 export function ringsToShape(molecule: Molecule): number[][] {
   const bonds = [...ringBonds(molecule)].map((key) => key.split('-').map(Number) as [number, number]);
@@ -407,7 +412,10 @@ export function ringsToShape(molecule: Molecule): number[][] {
   const unsaturated = new Set(molecule.bonds.flatMap((b) => (b.order >= 2 ? [b.atom1Index, b.atom2Index] : [])));
   return ringSystems(molecule.atoms.length, bonds).filter((system) => {
     const joined = system.some((i) => bonds.filter((bond) => bond.includes(i)).length > 2);
-    return (joined || system.length > 7)
+    const saturatedSix = system.length === 6 && !system.some((i) => unsaturated.has(i));
+    const carriesGroup = molecule.bonds.some(({ atom1Index: i, atom2Index: j }) => [[i, j], [j, i]].some(([at, group]) =>
+      system.includes(at) && !system.includes(group) && domains[at] === 4 && molecule.atoms[group].element !== 'H'));
+    return (joined || system.length > 7 || (system.length > 5 && !saturatedSix && carriesGroup))
       && system.every((i) => domains[i] > 0 && domains[i] <= 4)
       && !(system.every((i) => unsaturated.has(i)) && drawingFits(molecule, system, bonds, ringScale(molecule, bonds)));
   });
@@ -511,6 +519,12 @@ export function place3D(molecule: Molecule, shapes: RingShape[] = []): [number, 
   // the others make — so a system whose drawing is not a shape it can have
   // is placed from its bond graph instead (bridged-rings.ts).
   const fromBondGraph = new Set<number>();
+  // A C=C out of such a ring, to an atom that carries more: that atom is the
+  // walk's to place, which lays the bond cis or trans as drawn. Set beside its
+  // ring ahead of the walk, and reached from its far side, it came out as
+  // either (vitamin D₃, 2026-12-26).
+  const leavesByDoubleBond = (atom: number, nb: number) => adj[nb].length > 1 && molecule.bonds.some((b) => b.order === 2
+    && ((b.atom1Index === atom && b.atom2Index === nb) || (b.atom2Index === atom && b.atom1Index === nb)));
   const carriedBy = new Map<number, number>(); // what is placed on a ring atom ahead of the walk, and on which
   for (const system of ringSystems(n, ringBondList)) {
     // rings with a shape of their own (ring-shapes.ts), laid on the drawing
@@ -528,6 +542,7 @@ export function place3D(molecule: Molecule, shapes: RingShape[] = []): [number, 
       for (const [atom, others] of shape.carried) {
         for (const [nb, direction] of others) {
           if (ringAtoms.has(nb)) continue; // another ring system, set in place by the walk
+          if (leavesByDoubleBond(atom, nb)) continue;
           const v = vecNormalize(laid(direction));
           const length = bondLength(atom, nb);
           pos[nb] = [pos[atom][0] + length * v[0], pos[atom][1] + length * v[1], pos[atom][2] + length * v[2]];
@@ -638,7 +653,7 @@ export function place3D(molecule: Molecule, shapes: RingShape[] = []): [number, 
   // atom has none. An atom with more to carry than open slots is left to the
   // walk.
   for (const i of fromBondGraph) {
-    const unplaced = adj[i].filter((nb) => !placed.has(nb));
+    const unplaced = adj[i].filter((nb) => !placed.has(nb) && !leavesByDoubleBond(i, nb));
     if (unplaced.length === 0) continue;
     const bonds = adj[i].filter((nb) => placed.has(nb)).map((nb) => vecSub(pos[nb], pos[i]));
     const open = getLonePairDirections(bonds, Math.max(domains[i], adj[i].length));
